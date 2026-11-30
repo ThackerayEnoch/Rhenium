@@ -13,7 +13,10 @@ pub struct JudgeTaskMessage {
     pub problem_id: ProblemId,
     pub judge_version: i64,
     pub contest_id: Option<ContestId>,
-    pub is_remote_judge: bool,
+    /// Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`.
+    pub time_limit_ms: i32,
+    pub memory_limit_mb: i32,
+    pub stack_limit_mb: i32,
 }
 
 pub fn protected_routes() -> Router<CacheClient> {

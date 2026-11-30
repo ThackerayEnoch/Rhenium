@@ -33,19 +33,23 @@ pub enum RedisKey<'a> {
     IpLoginSpeed(&'a str),
 
     UserProfile(UserId),
+    UserStats(UserId),
+    UserRankPage(u32),
     NoticeInfo(NoticeId),
     NoticeList,
-    UnreadNotifications(UserId),
 
     AllLanguages,
     ProblemJudgeInfo { pid: ProblemId, version: i64 },
     ProblemTestcaseInfo { pid: ProblemId, version: i64 },
 
     ContestInfo(ContestId),
-    ContestRecords(ContestId),
+    /// Per-contest problem limit overrides (`time_limit_ms`, `memory_limit_mb`, `stack_limit_mb`),
+    /// isolated from global problem cache to prevent cross-contest cache pollution.
+    ContestProblemLimits { cid: ContestId, pid: ProblemId },
     ContestRank(ContestId),
     ContestEndNotified(ContestId),
 
+    SystemConfigPublic,
     ImageBytes { parent_dir: &'a str, file_name: &'a str },
 
     LockContestRank(ContestId),
@@ -66,9 +70,10 @@ impl<'a> RedisKey<'a> {
             Self::IpLoginSpeed(ip) => format!("rhenium:auth:ip_speed:{ip}"),
 
             Self::UserProfile(uid) => format!("rhenium:user:profile:{uid}"),
+            Self::UserStats(uid) => format!("rhenium:user:stats:{uid}"),
+            Self::UserRankPage(page) => format!("rhenium:user:rank:page:{page}"),
             Self::NoticeInfo(nid) => format!("rhenium:notice:info:{nid}"),
             Self::NoticeList => "rhenium:notice:list".to_owned(),
-            Self::UnreadNotifications(uid) => format!("rhenium:user:unread_notify:{uid}"),
 
             Self::AllLanguages => "rhenium:problem:languages:all".to_owned(),
             Self::ProblemJudgeInfo { pid, version } => {
@@ -79,10 +84,13 @@ impl<'a> RedisKey<'a> {
             }
 
             Self::ContestInfo(cid) => format!("rhenium:contest:{cid}:info"),
-            Self::ContestRecords(cid) => format!("rhenium:contest:{cid}:records"),
+            Self::ContestProblemLimits { cid, pid } => {
+                format!("rhenium:contest:{cid}:problem:{pid}:limits")
+            }
             Self::ContestRank(cid) => format!("rhenium:contest:{cid}:rank"),
             Self::ContestEndNotified(cid) => format!("rhenium:contest:{cid}:end_notified"),
 
+            Self::SystemConfigPublic => "rhenium:system:config:public".to_owned(),
             Self::ImageBytes {
                 parent_dir,
                 file_name,
@@ -104,14 +112,18 @@ impl<'a> RedisKey<'a> {
             Self::IpLoginSpeed(_) => TtlPolicy::Fixed(Duration::from_secs(60)),
 
             Self::UserProfile(_)
+            | Self::UserStats(_)
             | Self::NoticeInfo(_)
             | Self::NoticeList
-            | Self::UnreadNotifications(_)
             | Self::AllLanguages
-            | Self::ContestInfo(_) => TtlPolicy::Jittered {
+            | Self::ContestInfo(_)
+            | Self::ContestProblemLimits { .. }
+            | Self::SystemConfigPublic => TtlPolicy::Jittered {
                 base: Duration::from_secs(600),
                 jitter_ratio: 0.15,
             },
+
+            Self::UserRankPage(_) => TtlPolicy::Fixed(Duration::from_secs(15)),
 
             Self::ProblemJudgeInfo { .. } | Self::ProblemTestcaseInfo { .. } => {
                 TtlPolicy::Jittered {
@@ -120,8 +132,8 @@ impl<'a> RedisKey<'a> {
                 }
             }
 
-            Self::ContestRecords(_) | Self::ContestRank(_) => TtlPolicy::Jittered {
-                base: Duration::from_secs(120),
+            Self::ContestRank(_) => TtlPolicy::Jittered {
+                base: Duration::from_secs(30),
                 jitter_ratio: 0.15,
             },
             Self::ContestEndNotified(_) => TtlPolicy::Fixed(Duration::from_secs(86_400)),

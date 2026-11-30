@@ -13,7 +13,7 @@ dev-infra-down:
 
 # 2. Run PostgreSQL migrations & idempotent seed scripts
 db-migrate:
-    sqlx migrate run --source backend/migrations
+    sqlx migrate run --source db/migrations
 
 db-seed:
     psql "$DATABASE_URL" -f db/seed/001_init_rbac_languages.sql

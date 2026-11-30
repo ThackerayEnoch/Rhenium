@@ -3,4 +3,8 @@ import type { ContestId } from "./ContestId";
 import type { ProblemId } from "./ProblemId";
 import type { SubmissionId } from "./SubmissionId";
 
-export type JudgeTaskMessage = { submit_id: SubmissionId, problem_id: ProblemId, judge_version: bigint, contest_id: ContestId | null, is_remote_judge: boolean, };
+export type JudgeTaskMessage = { submit_id: SubmissionId, problem_id: ProblemId, judge_version: bigint, contest_id: ContestId | null, 
+/**
+ * Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`.
+ */
+time_limit_ms: number, memory_limit_mb: number, stack_limit_mb: number, };

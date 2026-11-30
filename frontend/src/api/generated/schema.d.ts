@@ -152,11 +152,19 @@ export interface components {
       | 'ISSUE_NOT_FOUND';
     JudgeTaskMessage: {
       contest_id?: null | components['schemas']['ContestId'];
-      is_remote_judge: boolean;
       /** Format: int64 */
       judge_version: number;
+      /** Format: int32 */
+      memory_limit_mb: number;
       problem_id: components['schemas']['ProblemId'];
+      /** Format: int32 */
+      stack_limit_mb: number;
       submit_id: components['schemas']['SubmissionId'];
+      /**
+       * Format: int32
+       * @description Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`.
+       */
+      time_limit_ms: number;
     };
     /**
      * Format: int64
@@ -171,12 +179,12 @@ export interface components {
     };
     /**
      * Format: int64
-     * @description Non-zero positive submission identifier (`judge.submit_id`).
+     * @description Non-zero positive submission identifier (`submission.id`).
      */
     SubmissionId: number;
     /**
      * Format: int64
-     * @description Non-zero positive user identifier (`user_info.id`).
+     * @description Non-zero positive user identifier (`user_account.id`).
      */
     UserId: number;
     UserProfileDto: {

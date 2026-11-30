@@ -43,9 +43,9 @@ macro_rules! define_id {
     };
 }
 
-define_id!(UserId, "Non-zero positive user identifier (`user_info.id`).");
+define_id!(UserId, "Non-zero positive user identifier (`user_account.id`).");
 define_id!(ProblemId, "Non-zero positive problem identifier (`problem.id`).");
 define_id!(ContestId, "Non-zero positive contest identifier (`contest.id`).");
-define_id!(SubmissionId, "Non-zero positive submission identifier (`judge.submit_id`).");
-define_id!(NoticeId, "Non-zero positive notice identifier (`notices.id`).");
+define_id!(SubmissionId, "Non-zero positive submission identifier (`submission.id`).");
+define_id!(NoticeId, "Non-zero positive notice identifier (`notice.id`).");
 define_id!(IssueId, "Non-zero positive issue identifier (`issue.id`).");

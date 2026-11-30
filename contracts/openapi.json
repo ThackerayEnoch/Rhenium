@@ -231,7 +231,9 @@
           "submit_id",
           "problem_id",
           "judge_version",
-          "is_remote_judge"
+          "time_limit_ms",
+          "memory_limit_mb",
+          "stack_limit_mb"
         ],
         "properties": {
           "contest_id": {
@@ -244,18 +246,28 @@
               }
             ]
           },
-          "is_remote_judge": {
-            "type": "boolean"
-          },
           "judge_version": {
             "type": "integer",
             "format": "int64"
           },
+          "memory_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
           "problem_id": {
             "$ref": "#/components/schemas/ProblemId"
           },
+          "stack_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
           "submit_id": {
             "$ref": "#/components/schemas/SubmissionId"
+          },
+          "time_limit_ms": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`."
           }
         }
       },
@@ -287,12 +299,12 @@
       "SubmissionId": {
         "type": "integer",
         "format": "int64",
-        "description": "Non-zero positive submission identifier (`judge.submit_id`)."
+        "description": "Non-zero positive submission identifier (`submission.id`)."
       },
       "UserId": {
         "type": "integer",
         "format": "int64",
-        "description": "Non-zero positive user identifier (`user_info.id`)."
+        "description": "Non-zero positive user identifier (`user_account.id`)."
       },
       "UserProfileDto": {
         "type": "object",
