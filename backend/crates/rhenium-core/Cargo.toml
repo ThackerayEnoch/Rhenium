@@ -3,6 +3,9 @@ name = "rhenium-core"
 edition.workspace = true
 version.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 axum.workspace = true
 serde.workspace = true

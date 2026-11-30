@@ -3,6 +3,9 @@ name = "rhenium-problem"
 edition.workspace = true
 version.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 rhenium-core.workspace = true
 rhenium-infra.workspace = true

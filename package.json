@@ -1,0 +1,21 @@
+{
+  "name": "Rhenium",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "openspec:validate": "openspec validate --all --strict",
+    "openspec:archived": "openspec validate --archived"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@fission-ai/openspec": "^2.2.0"
+  },
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22.20.0 <23"
+  }
+}

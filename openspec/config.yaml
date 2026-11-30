@@ -1,0 +1,26 @@
+schema: spec-driven
+
+context: |
+  Rhenium is a Rust + React monorepo. Specifications define observable behavior,
+  not implementation details or unverified current-state assumptions. Preserve
+  explicit security boundaries and distinguish implemented behavior from plans.
+
+rules:
+  proposal:
+    - State scope, out-of-scope items, and affected capabilities explicitly.
+    - Do not describe unverified security or deployment properties as facts.
+  specs:
+    - Use testable GIVEN/WHEN/THEN-style scenarios for observable behavior.
+    - Do not turn missing authentication or placeholder handlers into requirements.
+  tasks:
+    - Include the exact verification commands and identify any known baseline debt.
+
+operations:
+  apply:
+    guidance:
+      - Preserve existing worktree changes and inspect git status before editing.
+      - Keep generated contracts generated; verify them without rewriting during checks.
+  archive:
+    guidance:
+      - Archive only after implementation and verification are complete.
+      - Report unresolved risks and tests not run.

@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: dtolnay/rust-toolchain@efa25f7f19611383d5b0ccf2d1c8914531636bf9
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - name: Rust format check (temporary baseline warning)
+        working-directory: backend
+        shell: bash
+        run: |
+          if cargo fmt --all -- --check; then
+            echo "Rust formatting is clean."
+          else
+            echo "::warning title=Rust formatting baseline::Existing Rust files still need an approved formatting-only cleanup; this step is intentionally non-blocking and is not counted as a passed gate."
+          fi
+      - name: Clippy
+        working-directory: backend
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Rust compile check
+        working-directory: backend
+        run: cargo check --workspace --all-targets --locked
+      - name: Rust tests
+        working-directory: backend
+        run: cargo test --workspace --locked
+
+  frontend-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.1
+      - name: Activate pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.23.0 --activate
+          pnpm --version
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Frontend checks
+        working-directory: frontend
+        run: pnpm run check
+      - name: Frontend tests
+        working-directory: frontend
+        run: pnpm run test
+      - name: Frontend build
+        working-directory: frontend
+        run: pnpm run build
+
+  governance-and-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.1
+      - name: Activate pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.23.0 --activate
+          pnpm --version
+      - name: Install governance dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Validate active OpenSpec artifacts
+        run: pnpm exec openspec validate --all --strict
+      - name: Validate archived OpenSpec changes
+        run: pnpm exec openspec validate --archived
+      - name: Verify generated contracts without workspace writes
+        run: ./scripts/verify-contracts.sh

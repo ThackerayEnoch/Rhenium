@@ -1,0 +1,25 @@
+# cargo-deny 0.22.2 configuration for Rhenium backend workspace (`backend/Cargo.toml`)
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+ignore = []
+
+[bans]
+multiple-versions = "warn"
+# Keep workspace path dependencies non-blocking until internal crates add `publish = false`.
+wildcards = "warn"
+allow-wildcard-paths = true
+deny = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

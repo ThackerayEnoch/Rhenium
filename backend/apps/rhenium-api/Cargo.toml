@@ -3,6 +3,9 @@ name = "rhenium-api"
 edition.workspace = true
 version.workspace = true
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "rhenium-api"
 path = "src/main.rs"
