@@ -23,8 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let bind_addr =
-        std::env::var("JUDGER_BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8090".to_owned());
+    let bind_addr = std::env::var("JUDGER_BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8090".to_owned());
     let go_judge_url =
         std::env::var("GO_JUDGE_URL").unwrap_or_else(|_| "http://127.0.0.1:5050".to_owned());
     let max_concurrency: usize = std::env::var("JUDGER_MAX_CONCURRENCY")
@@ -69,7 +68,9 @@ async fn compile_spj() -> AppResult<ApiResponse<String>> {
 }
 
 async fn compile_interactive() -> AppResult<ApiResponse<String>> {
-    Ok(ApiResponse::ok("interactive compile endpoint reserved".to_owned()))
+    Ok(ApiResponse::ok(
+        "interactive compile endpoint reserved".to_owned(),
+    ))
 }
 
 #[allow(dead_code)]

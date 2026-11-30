@@ -39,18 +39,30 @@ pub enum RedisKey<'a> {
     NoticeList,
 
     AllLanguages,
-    ProblemJudgeInfo { pid: ProblemId, version: i64 },
-    ProblemTestcaseInfo { pid: ProblemId, version: i64 },
+    ProblemJudgeInfo {
+        pid: ProblemId,
+        version: i64,
+    },
+    ProblemTestcaseInfo {
+        pid: ProblemId,
+        version: i64,
+    },
 
     ContestInfo(ContestId),
     /// Per-contest problem limit overrides (`time_limit_ms`, `memory_limit_mb`, `stack_limit_mb`),
     /// isolated from global problem cache to prevent cross-contest cache pollution.
-    ContestProblemLimits { cid: ContestId, pid: ProblemId },
+    ContestProblemLimits {
+        cid: ContestId,
+        pid: ProblemId,
+    },
     ContestRank(ContestId),
     ContestEndNotified(ContestId),
 
     SystemConfigPublic,
-    ImageBytes { parent_dir: &'a str, file_name: &'a str },
+    ImageBytes {
+        parent_dir: &'a str,
+        file_name: &'a str,
+    },
 
     LockContestRank(ContestId),
     LockCronJob(&'a str),

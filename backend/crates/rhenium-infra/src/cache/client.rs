@@ -48,8 +48,7 @@ impl CacheClient {
             .l1_json
             .try_get_with(key_str.clone(), async move {
                 let value = loader().await?;
-                let serialized =
-                    serde_json::to_string(&value).map_err(AppError::internal)?;
+                let serialized = serde_json::to_string(&value).map_err(AppError::internal)?;
 
                 if let Some(ttl_secs) = ttl_policy.resolve_secs() {
                     let _: () = conn

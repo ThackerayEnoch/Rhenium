@@ -30,11 +30,10 @@ pub async fn auth_middleware(
     let key = RedisKey::LoginToken(&token).as_key();
     let raw: Option<String> = conn.get(&key).await.map_err(AppError::internal)?;
 
-    let session_json = raw
-        .ok_or_else(|| AppError::biz(ErrorCode::AuthTokenExpired, "登录态已过期，请重新登录"))?;
+    let session_json =
+        raw.ok_or_else(|| AppError::biz(ErrorCode::AuthTokenExpired, "登录态已过期，请重新登录"))?;
 
-    let session: AuthSession =
-        serde_json::from_str(&session_json).map_err(AppError::internal)?;
+    let session: AuthSession = serde_json::from_str(&session_json).map_err(AppError::internal)?;
 
     cache.renew_token_if_needed(&token, session.user_id).await?;
     req.extensions_mut().insert(session);
@@ -42,7 +41,11 @@ pub async fn auth_middleware(
 }
 
 fn extract_token(req: &Request) -> Option<String> {
-    if let Some(auth) = req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+    if let Some(auth) = req
+        .headers()
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
         if let Some(bearer) = auth.strip_prefix("Bearer ") {
             let trimmed = bearer.trim();
             if !trimmed.is_empty() {

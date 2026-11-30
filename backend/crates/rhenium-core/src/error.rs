@@ -75,9 +75,9 @@ impl ErrorCode {
             | Self::JudgeCompileFailed
             | Self::FilePathInvalid => StatusCode::BAD_REQUEST,
 
-            Self::AuthUnauthorized
-            | Self::AuthInvalidCredentials
-            | Self::AuthTokenExpired => StatusCode::UNAUTHORIZED,
+            Self::AuthUnauthorized | Self::AuthInvalidCredentials | Self::AuthTokenExpired => {
+                StatusCode::UNAUTHORIZED
+            }
 
             Self::AuthAccountLocked
             | Self::AuthIpBlocked

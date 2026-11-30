@@ -20,15 +20,13 @@ use utoipa::OpenApi;
         rhenium_submission::ping_submission,
         rhenium_monitor::ping_monitor,
     ),
-    components(
-        schemas(
-            ErrorCode,
-            AuthSession,
-            UserProfileDto,
-            ProblemSummaryDto,
-            ContestSummaryDto,
-            JudgeTaskMessage,
-        )
-    )
+    components(schemas(
+        ErrorCode,
+        AuthSession,
+        UserProfileDto,
+        ProblemSummaryDto,
+        ContestSummaryDto,
+        JudgeTaskMessage,
+    ))
 )]
 pub struct ApiDoc;
