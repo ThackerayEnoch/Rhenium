@@ -1,10 +1,19 @@
-.PHONY: dev-infra dev-infra-down sync-contracts verify-contracts fmt-check rust-check rust-check-write build-backend build-frontend build check check-flow menu dev-api dev-judger dev-web docker-build openspec-status openspec-list openspec-doctor openspec-validate openspec-archived openspec-check
+.PHONY: dev-infra dev-infra-only dev-infra-down dev-infra-purge db-init sync-contracts verify-contracts fmt-check rust-check rust-check-write build-backend build-frontend build check check-flow menu dev-api dev-judger dev-web docker-build openspec-status openspec-list openspec-doctor openspec-validate openspec-archived openspec-check
 
 dev-infra:
-	docker compose -f deploy/compose.infra.yml up -d
+	./scripts/infra-up.sh
+
+dev-infra-only:
+	./scripts/infra-up.sh --infra-only
 
 dev-infra-down:
-	docker compose -f deploy/compose.infra.yml down
+	./scripts/infra-down.sh
+
+dev-infra-purge:
+	./scripts/infra-down.sh --purge
+
+db-init:
+	./scripts/rhenium.sh db-init
 
 sync-contracts:
 	./scripts/sync-contracts.sh
@@ -67,6 +76,6 @@ dev-judger:
 dev-web:
 	cd frontend && pnpm run dev
 
-# Not production-ready: referenced Dockerfiles are currently absent.
+# Unverified in CI without Docker daemon; builds deploy/compose.prod.yml targets using deploy/docker/Dockerfile.*.
 docker-build:
 	docker compose -f deploy/compose.prod.yml build

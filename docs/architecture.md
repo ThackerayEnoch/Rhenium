@@ -41,4 +41,4 @@ Both `deploy/compose.infra.yml` and `deploy/compose.prod.yml` currently configur
 
 ## Deployment readiness
 
-`deploy/compose.prod.yml` references `deploy/docker/Dockerfile.api` and `deploy/docker/Dockerfile.judger`, which are absent at the status date. The production Compose stack is therefore a plan, not a verified build/deployment target. CI must not claim production-image verification until those Dockerfiles exist and the stack is validated.
+`deploy/compose.dev.yml` (8-service dev stack) and `deploy/compose.prod.yml` now reference existing Dockerfiles (`deploy/docker/Dockerfile.api`, `deploy/docker/Dockerfile.judger`, `deploy/docker/Dockerfile.frontend-dev`, and `deploy/docker/Dockerfile.web`). Live container builds and runtime health checks must still be validated on a host with Docker Compose before claiming container-stack verification.

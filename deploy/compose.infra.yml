@@ -3,39 +3,77 @@
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-rhenium}
       POSTGRES_USER: ${POSTGRES_USER:-rhenium}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rhenium_dev_pass}
     ports:
-      - "5432:5432"
+      - "${DEV_BIND_HOST:-127.0.0.1}:5432:5432"
     volumes:
       - rhenium_pg_data:/var/lib/postgresql/data
+    networks:
+      - rhenium_dev_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-rhenium} -d $${POSTGRES_DB:-rhenium}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${DEV_BIND_HOST:-127.0.0.1}:6379:6379"
     volumes:
       - rhenium_redis_data:/data
+    networks:
+      - rhenium_dev_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-rhenium}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-rhenium_mq_pass}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${DEV_BIND_HOST:-127.0.0.1}:5672:5672"
+      - "${DEV_BIND_HOST:-127.0.0.1}:15672:15672"
+    volumes:
+      - rhenium_rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - rhenium_dev_net
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
 
+  # Dev-only sandbox endpoint bound to loopback by default; do not treat as production isolation.
   go-judge:
     image: criyle/go-judge:latest
+    restart: unless-stopped
     privileged: true
     shm_size: 512m
     ports:
-      - "5050:5050"
+      - "${DEV_BIND_HOST:-127.0.0.1}:5050:5050"
+    networks:
+      - rhenium_dev_net
+
+networks:
+  rhenium_dev_net:
+    name: rhenium_dev_net
 
 volumes:
   rhenium_pg_data:
   rhenium_redis_data:
+  rhenium_rabbitmq_data:

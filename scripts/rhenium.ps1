@@ -32,6 +32,10 @@ Rhenium 开发检查与常用工具箱（Windows 11 / PowerShell）
   fmt             Rust 原地格式化并复查格式
   openspec        OpenSpec 严格合规校验（validate --all --strict + --archived）
   build           全栈构建检查（后端 Release + 契约校验 + 前端 check/build）
+  infra-up        一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库（infra-up.ps1）
+  infra-down      安全停用开发全栈容器（保留数据卷，infra-down.ps1）
+  infra-purge     彻底卸载开发全栈容器与全部持久卷（infra-down.ps1 --purge）
+  db-init         在运行中的 Postgres 容器内幂等建表并注入种子数据
   menu            进入交互式菜单
   -h, --help      显示本帮助信息并退出
 
@@ -374,16 +378,26 @@ function Invoke-BuildFlow {
 }
 
 function Invoke-DbMigrateSeed {
-    if (-not (Get-Command sqlx -ErrorAction SilentlyContinue)) {
-        [Console]::Error.WriteLine('✗ 缺少 sqlx CLI，无法执行数据库迁移。')
-        return 2
-    }
-    if (-not (Get-Command psql -ErrorAction SilentlyContinue)) {
-        [Console]::Error.WriteLine('✗ 缺少 psql 客户端，无法注入种子脚本。')
-        return 2
-    }
+    $composeFile = Join-Path (Join-Path $RootDir 'deploy') 'compose.dev.yml'
     $envPath = Join-Path $RootDir '.env'
-    $savedVars = @{}
+    $envExample = Join-Path $RootDir '.env.example'
+
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        [Console]::Error.WriteLine('✗ Docker 不可用，无法执行容器内数据库初始化。')
+        return 2
+    }
+    & docker info | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        [Console]::Error.WriteLine('✗ Docker Desktop 守护进程未运行，请先启动后重试。')
+        return 2
+    }
+
+    if (-not (Test-Path $envPath) -and (Test-Path $envExample)) {
+        Copy-Item $envExample $envPath
+    }
+
+    $pgUser = 'rhenium'
+    $pgDb = 'rhenium'
     if (Test-Path $envPath) {
         foreach ($rawLine in Get-Content -Path $envPath -Encoding UTF8) {
             $line = $rawLine.Trim()
@@ -395,29 +409,41 @@ function Invoke-DbMigrateSeed {
             if (($v.StartsWith('"') -and $v.EndsWith('"')) -or ($v.StartsWith("'") -and $v.EndsWith("'"))) {
                 if ($v.Length -ge 2) { $v = $v.Substring(1, $v.Length - 2) }
             }
-            if (-not $savedVars.ContainsKey($k)) {
-                $savedVars[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
-            }
-            [Environment]::SetEnvironmentVariable($k, $v, 'Process')
+            if ($k -eq 'POSTGRES_USER' -and -not [string]::IsNullOrEmpty($v)) { $pgUser = $v }
+            if ($k -eq 'POSTGRES_DB' -and -not [string]::IsNullOrEmpty($v)) { $pgDb = $v }
         }
     }
-    try {
-        if ([string]::IsNullOrEmpty($env:DATABASE_URL)) {
-            [Console]::Error.WriteLine('✗ 未设置 DATABASE_URL（请先初始化 .env 或设置环境变量）。')
-            return 2
-        }
-        $migDir = Join-Path (Join-Path $RootDir 'db') 'migrations'
-        $seedFile = Join-Path (Join-Path (Join-Path $RootDir 'db') 'seed') '001_init_rbac_languages.sql'
-        & sqlx migrate run --source $migDir
-        if ($LASTEXITCODE -ne 0) { return $LASTEXITCODE }
-        & psql $env:DATABASE_URL -f $seedFile
-        return $LASTEXITCODE
+
+    $runningServices = & docker compose --env-file $envPath -f $composeFile ps --services --filter 'status=running'
+    if ($LASTEXITCODE -ne 0 -or ($runningServices -notcontains 'postgres')) {
+        [Console]::Error.WriteLine('✗ postgres 开发容器尚未运行，请先执行 9) 一键启动开发底座。')
+        return 1
     }
-    finally {
-        foreach ($entry in $savedVars.GetEnumerator()) {
-            [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, 'Process')
+
+    $migSql = Join-Path (Join-Path (Join-Path $RootDir 'db') 'migrations') '0001_init.sql'
+    $seedSql = Join-Path (Join-Path (Join-Path $RootDir 'db') 'seed') '001_init_rbac_languages.sql'
+
+    Reset-Flow 2 '容器内幂等初始化数据库' '通过 postgres 容器内 psql 完成首次建表与幂等种子注入，无需宿主机装 sqlx/psql。'
+
+    Invoke-FlowStep '检测并初始化核心表结构' '空库导入 db\migrations\0001_init.sql，已有库保留数据。' 'docker compose exec -T postgres psql < db/migrations/0001_init.sql' {
+        $existsRaw = & docker compose --env-file $envPath -f $composeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb -tAc "SELECT to_regclass('public.user_account');"
+        if ($LASTEXITCODE -ne 0) { return }
+        $exists = (($existsRaw -join "`n").Trim())
+        if ([string]::IsNullOrEmpty($exists)) {
+            $sqlText = ([System.IO.File]::ReadAllText($migSql, $utf8NoBom)) -replace "`r`n", "`n"
+            $sqlText | & docker compose --env-file $envPath -f $composeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
+        }
+        else {
+            Write-Host '  ℹ 表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。'
         }
     }
+
+    Invoke-FlowStep '注入幂等初始化种子数据' '导入角色、系统配置与默认语言（ON CONFLICT DO NOTHING）。' 'docker compose exec -T postgres psql < db/seed/001_init_rbac_languages.sql' {
+        $seedText = ([System.IO.File]::ReadAllText($seedSql, $utf8NoBom)) -replace "`r`n", "`n"
+        $seedText | & docker compose --env-file $envPath -f $composeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
+    }
+
+    return (Show-FlowSummary '数据库初始化结果汇总')
 }
 
 # --- 0) 大白话讲解 ------------------------------------------------------------
@@ -459,14 +485,19 @@ function Show-ScriptGuide {
     Write-Host '     查看当前 OpenSpec 环境正不正常、有哪些进行中的需求变更，方便开工前看进度。'
     Write-Host ("  {0}8) 全栈构建检查{1}      [生成构建产物]" -f $CYAN, $RESET)
     Write-Host '     真刀真枪以 Release 模式编译 API 和判题服务，并做前端正式打包（注意这一项不跑前端单测）。'
-    Write-Host ("  {0}9) / 10) 启动与关闭基础设施容器{1}" -f $CYAN, $RESET)
-    Write-Host '     一键拉起或关停开发依赖的 4 个容器：PostgreSQL 数据库、Redis 缓存、RabbitMQ 队列、go-judge 沙箱。'
+    Write-Host ("  {0}9) 一键启动开发全栈+建库{1} [启动 8 容器 + 等待健康 + 首次自动建表灌数]" -f $CYAN, $RESET)
+    Write-Host '     构建并拉起 Nginx + 前端(Vite+ 热更新) + rhenium-api + rhenium-judger + Postgres +'
+    Write-Host '     Redis + RabbitMQ + go-judge 共 8 个容器（默认绑定 127.0.0.1），等待就绪后自动建表灌种子。'
+    Write-Host ("  {0}10) 安全停用开发全栈{1}  [保留数据卷]" -f $CYAN, $RESET)
+    Write-Host '     关闭并移除全部开发容器和网络，但保留数据库/Redis/RabbitMQ/共享文件等持久卷，下次秒恢复。'
+    Write-Host ("  {0}11) 彻底卸载开发全栈{1}  [会清数据卷，需确认]" -f $CYAN, $RESET)
+    Write-Host '     停止并删除全部开发容器、网络和持久化数据卷（含共享上传卷/容器依赖卷），适合彻底重置环境。'
 
     Write-Host ("`n{0}【低频 · 环境初始化与数据库运维】{1}" -f $BOLD, $RESET)
-    Write-Host ("  {0}11) 初始化本地环境{1}   [首次用]" -f $CYAN, $RESET)
+    Write-Host ("  {0}12) 初始化本地依赖{1}   [首次用]" -f $CYAN, $RESET)
     Write-Host '     新拉代码或新电脑用：检查 cargo/rustc/pnpm 齐不齐、自动复制 .env 配置文件并安装前端依赖。'
-    Write-Host ("  {0}12) 数据库迁移与种子{1} [建表/重灌基础数据]" -f $CYAN, $RESET)
-    Write-Host '     根据 db\migrations 把表结构建进本地 PostgreSQL，并导入默认角色和系统基础配置（可安全重复执行）。'
+    Write-Host ("  {0}13) 容器内数据库建表与种子{1} [无需本机装 psql/sqlx]" -f $CYAN, $RESET)
+    Write-Host '     直接连接运行中的 Postgres 容器：空库时执行 0001_init.sql 建表，并幂等导入默认角色、配置与语言数据。'
 
     Write-Host ("`n{0}小贴士：{1}" -f $DIM, $RESET)
     Write-Host '  - Windows 11 上推荐直接双击或执行 .\scripts\rhenium.cmd（无需手动绕过 PowerShell 执行策略）。'
@@ -495,21 +526,21 @@ function Show-Menu {
     Write-Host ("    {0}6){1} OpenSpec 严格校验 (validate --all --strict + --archived)" -f $CYAN, $RESET)
     Write-Host ("    {0}7){1} OpenSpec 状态总览 (doctor + status + list)" -f $CYAN, $RESET)
     Write-Host ("    {0}8){1} 全栈构建检查     (Release 后端 + 契约校验 + 前端 build，4 步汇总)" -f $CYAN, $RESET)
-    Write-Host ("    {0}9){1} 启动基础设施容器 (docker compose -f deploy/compose.infra.yml up -d)" -f $CYAN, $RESET)
-    Write-Host ("   {0}10){1} 关闭基础设施容器 (docker compose -f deploy/compose.infra.yml down)" -f $CYAN, $RESET)
+    Write-Host ("    {0}9){1} 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)" -f $CYAN, $RESET)
+    Write-Host ("   {0}10){1} 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)" -f $CYAN, $RESET)
+    Write-Host ("   {0}11){1} 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)" -f $CYAN, $RESET)
 
     Write-Host ("`n  {0}【低频 · 环境初始化与数据库运维】{1}" -f $BOLD, $RESET)
-    Write-Host ("   {0}11){1} 初始化本地环境   (.\scripts\bootstrap-dev.ps1)" -f $CYAN, $RESET)
-    Write-Host ("   {0}12){1} 数据库迁移与种子 (sqlx migrate run + 001_init_rbac_languages.sql)" -f $CYAN, $RESET)
+    Write-Host ("   {0}12){1} 初始化本地依赖   (.\scripts\bootstrap-dev.ps1)" -f $CYAN, $RESET)
+    Write-Host ("   {0}13){1} 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)" -f $CYAN, $RESET)
 
     Write-Host ("`n  {0}【说明与退出】{1}" -f $BOLD, $RESET)
-    Write-Host ("    {0}0){1} 生成脚本讲解     (大白话说明 1-12 项各查了什么、分别用来干嘛)" -f $CYAN, $RESET)
+    Write-Host ("    {0}0){1} 生成脚本讲解     (大白话说明 1-13 项各查了什么、分别用来干嘛)" -f $CYAN, $RESET)
     Write-Host ("    {0}q){1} 退出工具箱" -f $DIM, $RESET)
     Write-Host ("{0}{1}{2}" -f $DIM, $Rule, $RESET)
 }
 
 function Invoke-MenuChoice([string]$Choice) {
-    $composeFile = Join-Path (Join-Path $RootDir 'deploy') 'compose.infra.yml'
     switch ($Choice) {
         '0'  { return (Show-ScriptGuide) }
         '1'  { return (Invoke-ComprehensiveCheckFlow) }
@@ -520,15 +551,16 @@ function Invoke-MenuChoice([string]$Choice) {
         '6'  { return (Invoke-OpenSpecValidateBoth) }
         '7'  { return (Invoke-OpenSpecOverview) }
         '8'  { return (Invoke-BuildFlow) }
-        '9'  { & docker compose -f $composeFile up -d; return $LASTEXITCODE }
-        '10' { & docker compose -f $composeFile down; return $LASTEXITCODE }
-        '11' { & (Join-Path $ScriptDir 'bootstrap-dev.ps1'); return $LASTEXITCODE }
-        '12' { return (Invoke-DbMigrateSeed) }
+        '9'  { & (Join-Path $ScriptDir 'infra-up.ps1'); return $LASTEXITCODE }
+        '10' { & (Join-Path $ScriptDir 'infra-down.ps1'); return $LASTEXITCODE }
+        '11' { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; return $LASTEXITCODE }
+        '12' { & (Join-Path $ScriptDir 'bootstrap-dev.ps1'); return $LASTEXITCODE }
+        '13' { return (Invoke-DbMigrateSeed) }
         'q'    { return 99 }
         'Q'    { return 99 }
         'exit' { return 99 }
         default {
-            Write-Host ("{0}无效选项：{1}（请输入 0-12，或 q 退出）{2}" -f $RED, $Choice, $RESET)
+            Write-Host ("{0}无效选项：{1}（请输入 0-13，或 q 退出）{2}" -f $RED, $Choice, $RESET)
             return 2
         }
     }
@@ -537,7 +569,7 @@ function Invoke-MenuChoice([string]$Choice) {
 function Start-InteractiveMenu {
     while ($true) {
         Show-Menu
-        $choice = Read-Host '请选择要执行的操作 [0-12, q 退出]'
+        $choice = Read-Host '请选择要执行的操作 [0-13, q 退出]'
         if ($null -eq $choice) { break }
         $choice = $choice.Trim()
 
@@ -573,6 +605,10 @@ try {
         'fmt'            { exit (Invoke-RustFmtFix) }
         'openspec'       { exit (Invoke-OpenSpecValidateBoth) }
         'build'          { exit (Invoke-BuildFlow) }
+        'infra-up'       { & (Join-Path $ScriptDir 'infra-up.ps1'); exit $LASTEXITCODE }
+        'infra-down'     { & (Join-Path $ScriptDir 'infra-down.ps1'); exit $LASTEXITCODE }
+        'infra-purge'    { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; exit $LASTEXITCODE }
+        'db-init'        { exit (Invoke-DbMigrateSeed) }
         '-h'             { Show-Usage; exit 0 }
         '--help'         { Show-Usage; exit 0 }
         '-Help'          { Show-Usage; exit 0 }

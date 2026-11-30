@@ -7,8 +7,17 @@ default:
 dev-infra:
     make dev-infra
 
+dev-infra-only:
+    make dev-infra-only
+
 dev-infra-down:
     make dev-infra-down
+
+dev-infra-purge:
+    make dev-infra-purge
+
+db-init:
+    make db-init
 
 db-migrate:
     sqlx migrate run --source db/migrations

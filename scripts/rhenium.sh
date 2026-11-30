@@ -26,6 +26,10 @@ Rhenium 开发检查与常用工具箱
   fmt             Rust 原地格式化并复查格式
   openspec        OpenSpec 严格合规校验（validate --all --strict + --archived）
   build           全栈构建检查（make build）
+  infra-up        一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库（infra-up.sh）
+  infra-down      安全停用开发全栈容器（保留数据卷，infra-down.sh）
+  infra-purge     彻底卸载开发全栈容器与全部持久卷（infra-down.sh --purge）
+  db-init         在运行中的 Postgres 容器内幂等建表并注入种子数据
   menu            进入交互式菜单
   -h, --help      显示本帮助信息并退出
 
@@ -434,25 +438,62 @@ run_build_flow() {
 }
 
 run_db_migrate_seed() {
-  if ! command -v sqlx >/dev/null 2>&1; then
-    printf '%s✗ 缺少 sqlx CLI，无法执行数据库迁移。%s\n' "$RED" "$RESET" >&2
+  local compose_file="$ROOT_DIR/deploy/compose.dev.yml"
+  local env_file="$ROOT_DIR/.env"
+  local pg_user='rhenium'
+  local pg_db='rhenium'
+
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    printf '%s✗ Docker 不可用或守护进程未启动，无法执行容器内数据库初始化。%s\n' "$RED" "$RESET" >&2
     return 2
   fi
-  if ! command -v psql >/dev/null 2>&1; then
-    printf '%s✗ 缺少 psql 客户端，无法注入种子脚本。%s\n' "$RED" "$RESET" >&2
-    return 2
+
+  if [[ ! -f "$env_file" && -f "$ROOT_DIR/.env.example" ]]; then
+    cp "$ROOT_DIR/.env.example" "$env_file"
   fi
-  if [[ -f '.env' ]]; then
+  if [[ -f "$env_file" ]]; then
     set -a
-    # shellcheck disable=SC1091
-    source '.env'
+    # shellcheck disable=SC1090
+    source "$env_file"
     set +a
+    pg_user="${POSTGRES_USER:-rhenium}"
+    pg_db="${POSTGRES_DB:-rhenium}"
   fi
-  if [[ -z "${DATABASE_URL:-}" ]]; then
-    printf '%s✗ 未设置 DATABASE_URL（请先初始化 .env 或导出环境变量）。%s\n' "$RED" "$RESET" >&2
-    return 2
+
+  local running=''
+  running="$(docker compose --env-file "$env_file" -f "$compose_file" ps --services --filter 'status=running' 2>/dev/null || true)"
+  if ! printf '%s\n' "$running" | grep -qx 'postgres'; then
+    printf '%s✗ postgres 开发容器尚未运行，请先执行 9) 一键启动开发基础设施。%s\n' "$RED" "$RESET" >&2
+    return 1
   fi
-  sqlx migrate run --source db/migrations && psql "$DATABASE_URL" -f db/seed/001_init_rbac_languages.sql
+
+  flow_init 2 '容器内幂等初始化数据库' \
+    '通过 postgres 容器内 psql 完成首次建表与幂等种子注入，无需宿主机安装 sqlx/psql。'
+
+  init_schema_if_empty() {
+    local exists=''
+    exists="$(docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+      psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" -tAc "SELECT to_regclass('public.user_account');")" || return $?
+    exists="$(printf '%s' "$exists" | tr -d '[:space:]')"
+    if [[ -z "$exists" ]]; then
+      docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+        psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$ROOT_DIR/db/migrations/0001_init.sql"
+    else
+      printf '  ℹ 表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。\n'
+    fi
+  }
+
+  inject_seed() {
+    docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+      psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$ROOT_DIR/db/seed/001_init_rbac_languages.sql"
+  }
+
+  flow_step '检测并初始化核心表结构' '空库导入 db/migrations/0001_init.sql，已有库保留数据。' \
+    'docker compose exec -T postgres psql < db/migrations/0001_init.sql' init_schema_if_empty || true
+  flow_step '注入幂等初始化种子数据' '导入角色、系统配置与默认语言（ON CONFLICT DO NOTHING）。' \
+    'docker compose exec -T postgres psql < db/seed/001_init_rbac_languages.sql' inject_seed || true
+
+  flow_summary '数据库初始化结果汇总'
 }
 
 # --- 脚本通俗讲解（0 号菜单 / guide 子命令）-----------------------------------
@@ -493,14 +534,19 @@ print_script_guide() {
   printf '     查看当前 OpenSpec 环境正不正常、有哪些进行中的需求变更，方便开工前看进度。\n'
   printf '  %s8) 全栈构建检查%s      [生成构建产物]\n' "$CYAN" "$RESET"
   printf '     真刀真枪以 Release 模式编译 API 和判题服务，并做前端正式打包（注意这一项不跑前端单测）。\n'
-  printf '  %s9) / 10) 启动与关闭基础设施容器%s\n' "$CYAN" "$RESET"
-  printf '     一键拉起或关停开发依赖的 4 个容器：PostgreSQL 数据库、Redis 缓存、RabbitMQ 队列、go-judge 沙箱。\n'
+  printf '  %s9) 一键启动开发全栈+建库%s [启动 8 容器 + 等待健康 + 首次自动建表灌数]\n' "$CYAN" "$RESET"
+  printf '     构建并拉起 Nginx + 前端(Vite+ 热更新) + rhenium-api + rhenium-judger + Postgres +\n'
+  printf '     Redis + RabbitMQ + go-judge 共 8 个容器（默认绑定 127.0.0.1），等待就绪后自动建表灌种子。\n'
+  printf '  %s10) 安全停用开发全栈%s  [保留数据卷]\n' "$CYAN" "$RESET"
+  printf '     关闭并移除全部开发容器和网络，但保留数据库/Redis/RabbitMQ/共享文件等持久卷，下次秒恢复。\n'
+  printf '  %s11) 彻底卸载开发全栈%s  [会清数据卷，需确认]\n' "$CYAN" "$RESET"
+  printf '     停止并删除全部开发容器、网络和持久化数据卷（含共享上传卷/容器依赖卷），适合彻底重置环境。\n'
 
   printf '\n%s【低频 · 环境初始化与数据库运维】%s\n' "$BOLD" "$RESET"
-  printf '  %s11) 初始化本地环境%s   [首次用]\n' "$CYAN" "$RESET"
+  printf '  %s12) 初始化本地依赖%s   [首次用]\n' "$CYAN" "$RESET"
   printf '     新拉代码或新电脑用：检查 cargo/rustc/pnpm 齐不齐、自动复制 .env 配置文件并安装前端依赖。\n'
-  printf '  %s12) 数据库迁移与种子%s [建表/重灌基础数据]\n' "$CYAN" "$RESET"
-  printf '     根据 db/migrations 把表结构建进本地 PostgreSQL，并导入默认角色和系统基础配置（可安全重复执行）。\n'
+  printf '  %s13) 容器内数据库建表与种子%s [无需本机装 psql/sqlx]\n' "$CYAN" "$RESET"
+  printf '     直接连接运行中的 Postgres 容器：空库时执行 0001_init.sql 建表，并幂等导入默认角色、配置与语言数据。\n'
 
   printf '\n%s小贴士：%s\n' "$DIM" "$RESET"
   printf '  - 想在终端之外保存一份文字版讲解，可执行：./scripts/rhenium.sh guide > scripts-guide.md\n'
@@ -526,15 +572,16 @@ print_menu() {
   printf '    %s6)%s OpenSpec 严格校验 (validate --all --strict + --archived)\n' "$CYAN" "$RESET"
   printf '    %s7)%s OpenSpec 状态总览 (doctor + status + list)\n' "$CYAN" "$RESET"
   printf '    %s8)%s 全栈构建检查     (make build: Release 后端 + 契约校验 + 前端 build)\n' "$CYAN" "$RESET"
-  printf '    %s9)%s 启动基础设施容器 (docker compose -f deploy/compose.infra.yml up -d)\n' "$CYAN" "$RESET"
-  printf '   %s10)%s 关闭基础设施容器 (docker compose -f deploy/compose.infra.yml down)\n' "$CYAN" "$RESET"
+  printf '    %s9)%s 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)\n' "$CYAN" "$RESET"
+  printf '   %s10)%s 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)\n' "$CYAN" "$RESET"
+  printf '   %s11)%s 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)\n' "$CYAN" "$RESET"
 
   printf '\n  %s【低频 · 环境初始化与数据库运维】%s\n' "$BOLD" "$RESET"
-  printf '   %s11)%s 初始化本地环境   (./scripts/bootstrap-dev.sh)\n' "$CYAN" "$RESET"
-  printf '   %s12)%s 数据库迁移与种子 (sqlx migrate run + 001_init_rbac_languages.sql)\n' "$CYAN" "$RESET"
+  printf '   %s12)%s 初始化本地依赖   (./scripts/bootstrap-dev.sh)\n' "$CYAN" "$RESET"
+  printf '   %s13)%s 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)\n' "$CYAN" "$RESET"
 
   printf '\n  %s【说明与退出】%s\n' "$BOLD" "$RESET"
-  printf '    %s0)%s 生成脚本讲解     (大白话说明 1-12 项各查了什么、分别用来干嘛)\n' "$CYAN" "$RESET"
+  printf '    %s0)%s 生成脚本讲解     (大白话说明 1-13 项各查了什么、分别用来干嘛)\n' "$CYAN" "$RESET"
   printf '    %sq)%s 退出工具箱\n' "$DIM" "$RESET"
   printf '%s%s%s\n' "$DIM" "$RULE" "$RESET"
 }
@@ -551,13 +598,14 @@ dispatch_menu_choice() {
     6)  run_openspec_validate_both ;;
     7)  run_openspec_overview ;;
     8)  run_build_flow ;;
-    9)  docker compose -f deploy/compose.infra.yml up -d ;;
-    10) docker compose -f deploy/compose.infra.yml down ;;
-    11) "$ROOT_DIR/scripts/bootstrap-dev.sh" ;;
-    12) run_db_migrate_seed ;;
+    9)  "$ROOT_DIR/scripts/infra-up.sh" ;;
+    10) "$ROOT_DIR/scripts/infra-down.sh" ;;
+    11) "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
+    12) "$ROOT_DIR/scripts/bootstrap-dev.sh" ;;
+    13) run_db_migrate_seed ;;
     q|Q|exit) return 99 ;;
     *)
-      printf '%s无效选项：%s（请输入 0-12，或 q 退出）%s\n' "$RED" "$choice" "$RESET"
+      printf '%s无效选项：%s（请输入 0-13，或 q 退出）%s\n' "$RED" "$choice" "$RESET"
       return 2
       ;;
   esac
@@ -567,7 +615,7 @@ run_interactive_menu() {
   local choice='' rc=0
   while true; do
     print_menu
-    printf '请选择要执行的操作 [0-12, q 退出]: '
+    printf '请选择要执行的操作 [0-13, q 退出]: '
     if ! read -r choice; then
       printf '\n'
       break
@@ -614,6 +662,10 @@ case "${1:-menu}" in
   fmt)            run_rust_fmt_fix ;;
   openspec)       run_openspec_validate_both ;;
   build)          run_build_flow ;;
+  infra-up)       "$ROOT_DIR/scripts/infra-up.sh" ;;
+  infra-down)     "$ROOT_DIR/scripts/infra-down.sh" ;;
+  infra-purge)    "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
+  db-init)        run_db_migrate_seed ;;
   -h|--help)      usage; exit 0 ;;
   *)
     printf '未知命令：%s。使用 --help 查看用法。\n' "$1" >&2

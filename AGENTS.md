@@ -80,7 +80,7 @@ make fmt-check         # 独立 Rust 格式检查；当前基线有已知格式�
 - `go-judge` 当前在两个 Compose 文件中使用 `privileged: true`；开发 Compose 还发布 `5050:5050` 且未限定宿主机绑定地址。容器能启动不代表不可信代码已安全隔离。未完成专项威胁建模、最小权限评估与对抗测试前，禁止生产运行真实不可信提交。
 - `rhenium-judger` 的 `/internal/compile-*` 当前是无应用鉴权的占位路由，尚未消费 `GO_JUDGE_TOKEN`；禁止将其描述为已认证的判题执行服务。
 - `contracts/openapi.json` 当前未声明 submission/admin-monitor 路由的安全 scheme/requirements，尽管运行时 router 已挂载认证中间件。契约与运行行为一致性尚未完成。
-- `deploy/compose.prod.yml` 引用的 API/judger Dockerfile 当前不存在；不得宣称生产 Compose 已验证可构建。
+- `deploy/docker/Dockerfile.{api,judger,frontend-dev,web}` 与 `deploy/compose.dev.yml` 已就位，但在无 Docker 守护进程的受限环境或未跑通 `docker compose build` 前，不得宣称镜像构建与容器运行时已验证。
 
 ## 七、工作区保护
 

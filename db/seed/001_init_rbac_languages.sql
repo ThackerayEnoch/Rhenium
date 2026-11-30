@@ -38,3 +38,52 @@ VALUES
         TRUE
     )
 ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO language (name, description, compile_command, starter_code, is_spj, is_enabled, sort_order)
+VALUES
+    (
+        'C++ 17',
+        'GCC g++ 17 (-O2)',
+        '/usr/bin/g++ -DONLINE_JUDGE -O2 -std=c++17 {src} -o {exe}',
+        E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+        TRUE,
+        TRUE,
+        10
+    ),
+    (
+        'C 11',
+        'GCC gcc 11 (-O2)',
+        '/usr/bin/gcc -DONLINE_JUDGE -O2 -std=c11 {src} -o {exe} -lm',
+        E'#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n',
+        FALSE,
+        TRUE,
+        20
+    ),
+    (
+        'Python 3',
+        'CPython 3',
+        NULL,
+        E'import sys\n\ndef main() -> None:\n    pass\n\nif __name__ == "__main__":\n    main()\n',
+        FALSE,
+        TRUE,
+        30
+    ),
+    (
+        'Java 17',
+        'OpenJDK 17',
+        '/usr/bin/javac -encoding UTF-8 {src}',
+        E'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n    }\n}\n',
+        FALSE,
+        TRUE,
+        40
+    ),
+    (
+        'Rust',
+        'rustc Edition 2021 (-O)',
+        '/usr/bin/rustc -O --edition 2021 {src} -o {exe}',
+        E'use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    let _ = io::stdin().read_to_string(&mut input);\n}\n',
+        FALSE,
+        TRUE,
+        50
+    )
+ON CONFLICT (name) DO NOTHING;
