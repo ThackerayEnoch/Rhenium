@@ -1,0 +1,14 @@
+[package]
+name = "rhenium-submission"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+rhenium-core.workspace = true
+rhenium-infra.workspace = true
+axum.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+lapin.workspace = true
+utoipa.workspace = true
+ts-rs.workspace = true

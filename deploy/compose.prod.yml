@@ -1,0 +1,104 @@
+# Full Production Stack (Nginx + rhenium-api + rhenium-judger + go-judge + Backing Infra)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-rhenium}
+      POSTGRES_USER: ${POSTGRES_USER:-rhenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - rhenium_pg_data:/var/lib/postgresql/data
+    networks:
+      - backend_net
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - rhenium_redis_data:/data
+    networks:
+      - backend_net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-rhenium}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS}
+    networks:
+      - backend_net
+
+  # Process 3: Isolated Sandbox
+  go-judge:
+    image: criyle/go-judge:latest
+    privileged: true
+    shm_size: 512m
+    networks:
+      - internal_judge_net
+
+  # Process 2: Rust Judge Worker
+  rhenium-judger:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.judger # To be added in Phase 3
+    environment:
+      JUDGER_BIND_ADDR: 0.0.0.0:8090
+      GO_JUDGE_URL: http://go-judge:5050
+      JUDGER_MAX_CONCURRENCY: ${JUDGER_MAX_CONCURRENCY:-8}
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgres://${POSTGRES_USER:-rhenium}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rhenium}
+      AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/%2f
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+      - go-judge
+    volumes:
+      - rhenium_shared_data:/data/rhenium
+    networks:
+      - backend_net
+      - internal_judge_net
+
+  # Process 1: Modular Rust Business API
+  rhenium-api:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.api # To be added in Phase 1
+    environment:
+      API_BIND_ADDR: 0.0.0.0:8080
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgres://${POSTGRES_USER:-rhenium}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rhenium}
+      AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/%2f
+      JUDGER_INTERNAL_URL: http://rhenium-judger:8090
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+    volumes:
+      - rhenium_shared_data:/data/rhenium
+    networks:
+      - backend_net
+
+  # Edge Reverse Proxy + Built Frontend Static Bundle
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../frontend/dist:/usr/share/nginx/html:ro
+      - rhenium_shared_data:/data/rhenium:ro
+    depends_on:
+      - rhenium-api
+    networks:
+      - backend_net
+
+networks:
+  backend_net:
+  internal_judge_net:
+    internal: true
+
+volumes:
+  rhenium_pg_data:
+  rhenium_redis_data:
+  rhenium_shared_data:

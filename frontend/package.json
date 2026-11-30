@@ -1,0 +1,32 @@
+{
+  "name": "rhenium-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "check": "vp check",
+    "lint": "vp lint",
+    "fmt": "vp fmt",
+    "test": "vp test --run",
+    "gen:api": "openapi-typescript ../contracts/openapi.json -o src/api/generated/schema.d.ts && vp fmt src/api/generated/schema.d.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "openapi-fetch": "^0.13.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "happy-dom": "^16.8.1",
+    "openapi-typescript": "^7.4.4",
+    "typescript": "~5.7.0",
+    "vite-plus": "^1.8.0"
+  },
+  "packageManager": "pnpm@12.23.0"
+}

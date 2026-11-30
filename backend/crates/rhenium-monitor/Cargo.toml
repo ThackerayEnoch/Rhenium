@@ -1,0 +1,12 @@
+[package]
+name = "rhenium-monitor"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+rhenium-core.workspace = true
+rhenium-infra.workspace = true
+axum.workspace = true
+serde.workspace = true
+utoipa.workspace = true
+ts-rs.workspace = true

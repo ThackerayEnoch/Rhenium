@@ -1,0 +1,320 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Rhenium OJ API",
+    "description": "Rhenium modular Rust backend OpenAPI 3.1 contract (Single Source of Truth for frontend TS codegen).",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/admin/monitor/ping": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "ping_monitor",
+        "responses": {
+          "200": {
+            "description": "Monitor module health check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/contest/ping": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "ping_contest",
+        "responses": {
+          "200": {
+            "description": "Contest module health check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/problem/ping": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "ping_problem",
+        "responses": {
+          "200": {
+            "description": "Problem module health check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/submission/ping": {
+      "get": {
+        "tags": [
+          "submission"
+        ],
+        "operationId": "ping_submission",
+        "responses": {
+          "200": {
+            "description": "Submission module health check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/user/ping": {
+      "get": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "ping_user",
+        "responses": {
+          "200": {
+            "description": "User module health check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiResponse_String": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthSession": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "roles",
+          "perms"
+        ],
+        "properties": {
+          "perms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "ContestId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Non-zero positive contest identifier (`contest.id`)."
+      },
+      "ContestSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ContestId"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "description": "Collision-free semantic business error codes synchronized to `contracts/ts/`.",
+        "enum": [
+          "OK",
+          "BAD_REQUEST",
+          "VALIDATION_FAILED",
+          "RATE_LIMIT_EXCEEDED",
+          "INTERNAL_ERROR",
+          "SERVICE_UNAVAILABLE",
+          "AUTH_UNAUTHORIZED",
+          "AUTH_INVALID_CREDENTIALS",
+          "AUTH_ACCOUNT_LOCKED",
+          "AUTH_TOKEN_EXPIRED",
+          "AUTH_IP_BLOCKED",
+          "PERM_FORBIDDEN",
+          "PERM_RESOURCE_OWNERSHIP_REQUIRED",
+          "USER_NOT_FOUND",
+          "USER_ALREADY_EXISTS",
+          "USER_PASSWORD_MISMATCH",
+          "PROBLEM_NOT_FOUND",
+          "PROBLEM_HIDDEN",
+          "PROBLEM_LOCKED_BY_ACTIVE_CONTEST",
+          "PROBLEM_TESTCASE_MISSING",
+          "PROBLEM_TESTCASE_INVALID",
+          "CONTEST_NOT_FOUND",
+          "CONTEST_NOT_STARTED",
+          "CONTEST_ENDED",
+          "CONTEST_REGISTER_CLOSED",
+          "CONTEST_ALREADY_REGISTERED",
+          "CONTEST_PASSWORD_INVALID",
+          "SUBMISSION_NOT_FOUND",
+          "SUBMISSION_LANGUAGE_UNSUPPORTED",
+          "SUBMISSION_CODE_TOO_LONG",
+          "JUDGE_SANDBOX_ERROR",
+          "JUDGE_COMPILE_FAILED",
+          "FILE_NOT_FOUND",
+          "FILE_PATH_INVALID",
+          "NOTICE_NOT_FOUND",
+          "ISSUE_NOT_FOUND"
+        ]
+      },
+      "JudgeTaskMessage": {
+        "type": "object",
+        "required": [
+          "submit_id",
+          "problem_id",
+          "judge_version",
+          "is_remote_judge"
+        ],
+        "properties": {
+          "contest_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContestId"
+              }
+            ]
+          },
+          "is_remote_judge": {
+            "type": "boolean"
+          },
+          "judge_version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "submit_id": {
+            "$ref": "#/components/schemas/SubmissionId"
+          }
+        }
+      },
+      "ProblemId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Non-zero positive problem identifier (`problem.id`)."
+      },
+      "ProblemSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "judge_version"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "judge_version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SubmissionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Non-zero positive submission identifier (`judge.submit_id`)."
+      },
+      "UserId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Non-zero positive user identifier (`user_info.id`)."
+      },
+      "UserProfileDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "username"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

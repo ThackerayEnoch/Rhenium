@@ -1,0 +1,41 @@
+# Infrastructure-only Compose for fast native local development of Rust & Vite+
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-rhenium}
+      POSTGRES_USER: ${POSTGRES_USER:-rhenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rhenium_dev_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - rhenium_pg_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - rhenium_redis_data:/data
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-rhenium}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-rhenium_mq_pass}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  go-judge:
+    image: criyle/go-judge:latest
+    privileged: true
+    shm_size: 512m
+    ports:
+      - "5050:5050"
+
+volumes:
+  rhenium_pg_data:
+  rhenium_redis_data:

@@ -1,0 +1,13 @@
+[package]
+name = "rhenium-contest"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+rhenium-core.workspace = true
+rhenium-infra.workspace = true
+axum.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+utoipa.workspace = true
+ts-rs.workspace = true

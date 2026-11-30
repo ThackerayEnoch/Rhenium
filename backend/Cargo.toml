@@ -1,0 +1,59 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rhenium-core",
+    "crates/rhenium-infra",
+    "crates/rhenium-auth",
+    "crates/rhenium-user",
+    "crates/rhenium-problem",
+    "crates/rhenium-contest",
+    "crates/rhenium-submission",
+    "crates/rhenium-monitor",
+    "apps/rhenium-api",
+    "apps/rhenium-judger",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[workspace.dependencies]
+# Internal workspace crates
+rhenium-core = { path = "crates/rhenium-core" }
+rhenium-infra = { path = "crates/rhenium-infra" }
+rhenium-auth = { path = "crates/rhenium-auth" }
+rhenium-user = { path = "crates/rhenium-user" }
+rhenium-problem = { path = "crates/rhenium-problem" }
+rhenium-contest = { path = "crates/rhenium-contest" }
+rhenium-submission = { path = "crates/rhenium-submission" }
+rhenium-monitor = { path = "crates/rhenium-monitor" }
+
+# Async & Web
+tokio = { version = "1.42", features = ["full"] }
+axum = { version = "0.8", features = ["macros", "multipart"] }
+tower = { version = "0.5", features = ["timeout", "limit", "util"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "limit"] }
+
+# Serialization & Error handling
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.11", features = ["v4", "v7", "serde"] }
+rand = "0.8"
+
+# OpenAPI & Frontend TS Codegen
+utoipa = { version = "5.3", features = ["axum_extras", "chrono", "uuid"] }
+ts-rs = { version = "10.1", features = ["chrono-impl", "uuid-impl"] }
+
+# Persistence, Cache & MQ
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid", "json"] }
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+moka = { version = "0.12", features = ["future"] }
+lapin = "2.5"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# Observability & Config
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+dotenvy = "0.15"
