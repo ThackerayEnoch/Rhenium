@@ -24,20 +24,30 @@ Rhenium 开发检查与常用工具箱（Windows 11 / PowerShell）
   按「高频日常 -> 中频专项 -> 低频运维」打开交互菜单，输入 0 看通俗讲解，输入 q 退出。
 
 可用快捷子命令：
-  guide           打印全脚本大白话讲解（讲述各项检查内容与用途）
-  flow            全栈全面检查流（OpenSpec + Rust 8 项全面体检 + 契约校验 + 前端 check/test/build）
-  check           日常离线快检（Clippy + cargo test + 契约校验 + 前端 check/test）
-  contracts-sync  API 契约生成并校验（写入生成契约 -> 查看 git 变更 -> 只读复核一致性）
-  contracts       API 契约只读校验（verify-contracts.ps1，不修改工作区）
-  fmt             Rust 原地格式化并复查格式
-  openspec        OpenSpec 严格合规校验（validate --all --strict + --archived）
-  build           全栈构建检查（后端 Release + 契约校验 + 前端 check/build）
-  infra-up        一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库（infra-up.ps1）
-  infra-down      安全停用开发全栈容器（保留数据卷，infra-down.ps1）
-  infra-purge     彻底卸载开发全栈容器与全部持久卷（infra-down.ps1 --purge）
-  db-init         在运行中的 Postgres 容器内幂等建表并注入种子数据
-  menu            进入交互式菜单
-  -h, --help      显示本帮助信息并退出
+  guide               打印全脚本大白话讲解（讲述各项用途与检查内容）
+  update              一键更新全部业务（契约 -> 重编 API/Judger -> 重启前端/Nginx）
+  update-api          重编译并重启 rhenium-api 容器
+  update-judger       重编译并重启 rhenium-judger 容器
+  contracts-sync      API 契约生成并校验（写入生成契约 -> git 预览 -> 只读复核）
+  restart-frontend    重启 frontend 前端开发容器
+  reinstall-frontend  重新安装前端依赖并重建启动 frontend 容器
+  restart-nginx       重启 Nginx 反向代理容器
+  logs-api            查看 rhenium-api 容器日志
+  logs-judger         查看 rhenium-judger 容器日志
+  logs-frontend       查看 frontend 容器日志
+  logs                同屏查看 api + judger + frontend 聚合日志
+  flow                全栈全面检查流（OpenSpec + Rust 8 项体检 + 契约 + 前端全套）
+  check               日常离线快检（Clippy + cargo test + 契约校验 + 前端 check/test）
+  contracts           API 契约只读校验（verify-contracts.ps1，不修改工作区）
+  fmt                 Rust 原地格式化并复查格式
+  openspec            OpenSpec 严格合规校验（validate --all --strict + --archived）
+  build               全栈构建检查（后端 Release + 契约校验 + 前端 check/build）
+  infra-up            一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库
+  infra-down          安全停用开发全栈容器（保留数据卷，infra-down.ps1）
+  infra-purge         彻底卸载开发全栈容器与全部持久卷（infra-down.ps1 --purge）
+  db-init             在运行中的 Postgres 容器内幂等建表并注入种子数据
+  menu                进入交互式菜单
+  -h, --help          显示本帮助信息并退出
 
 环境变量与退出码：
   NO_COLOR=1      关闭终端 ANSI 颜色（重定向输出时自动关闭）
@@ -55,6 +65,16 @@ $RootDir = (Resolve-Path (Join-Path $ScriptDir '..')).Path
 $BackendDir = Join-Path $RootDir 'backend'
 $Manifest = Join-Path $BackendDir 'Cargo.toml'
 $FrontendDir = Join-Path $RootDir 'frontend'
+
+foreach ($candBin in @(
+    (Join-Path $env:USERPROFILE '.cargo\bin'),
+    (Join-Path $env:LOCALAPPDATA 'pnpm'),
+    (Join-Path $env:APPDATA 'npm')
+)) {
+    if ($candBin -and (Test-Path $candBin) -and ($env:Path -split ';' -notcontains $candBin)) {
+        $env:Path = "$candBin;$env:Path"
+    }
+}
 
 $UseColor = (-not [Console]::IsOutputRedirected) -and ([string]::IsNullOrEmpty($env:NO_COLOR))
 $Esc = [char]27
@@ -377,29 +397,132 @@ function Invoke-BuildFlow {
     return (Show-FlowSummary '全栈构建检查结果汇总')
 }
 
-function Invoke-DbMigrateSeed {
-    $composeFile = Join-Path (Join-Path $RootDir 'deploy') 'compose.dev.yml'
-    $envPath = Join-Path $RootDir '.env'
-    $envExample = Join-Path $RootDir '.env.example'
+$script:DevComposeFile = Join-Path (Join-Path $RootDir 'deploy') 'compose.dev.yml'
+$script:DevEnvFile = Join-Path $RootDir '.env'
 
+function Test-DevComposeReady {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        [Console]::Error.WriteLine('✗ Docker 不可用，无法执行容器内数据库初始化。')
-        return 2
+        [Console]::Error.WriteLine('✗ 未找到 docker 命令，请先安装 Docker Desktop。')
+        return $false
+    }
+    & docker compose version | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        [Console]::Error.WriteLine('✗ 当前 docker 不支持 Compose v2 插件。')
+        return $false
     }
     & docker info | Out-Null
     if ($LASTEXITCODE -ne 0) {
         [Console]::Error.WriteLine('✗ Docker Desktop 守护进程未运行，请先启动后重试。')
-        return 2
+        return $false
+    }
+    $envExample = Join-Path $RootDir '.env.example'
+    if (-not (Test-Path $script:DevEnvFile) -and (Test-Path $envExample)) {
+        Copy-Item $envExample $script:DevEnvFile
+        Write-Host ("  ℹ 已从 .env.example 生成 {0}" -f $script:DevEnvFile)
+    }
+    return $true
+}
+
+function Invoke-DevCompose([string[]]$ComposeArgs) {
+    & docker compose --env-file $script:DevEnvFile -f $script:DevComposeFile @ComposeArgs
+}
+
+function Restart-OrStartDevService([string]$Service) {
+    $cid = Invoke-DevCompose @('ps', '-q', $Service)
+    if ($LASTEXITCODE -ne 0) { return }
+    $cidText = (($cid -join "`n").Trim())
+    if (-not [string]::IsNullOrEmpty($cidText)) {
+        Invoke-DevCompose @('restart', $Service)
+    }
+    else {
+        Invoke-DevCompose @('up', '-d', '--no-deps', $Service)
+    }
+}
+
+function Start-RebuiltDevService([string]$Service) {
+    Invoke-DevCompose @('up', '-d', '--build', '--wait', $Service)
+}
+
+function Invoke-SingleComposeAction([string]$Title, [string]$Desc, [string]$CmdPreview, [scriptblock]$Action) {
+    if (-not (Test-DevComposeReady)) { return 2 }
+    Reset-Flow 1 $Title '直接作用于 compose.dev.yml 开发全栈容器（保留数据库与持久化数据卷）。'
+    Invoke-FlowStep $Title $Desc $CmdPreview $Action
+    return (Show-FlowSummary ("{0}结果汇总" -f $Title))
+}
+
+function Invoke-ReinstallFrontend {
+    if (-not (Test-DevComposeReady)) { return 2 }
+    Reset-Flow 3 '重新安装前端依赖并重建启动' '按最新 package.json 与 pnpm-lock.yaml 刷新 rhenium_frontend_node_modules 卷并重启 frontend。'
+
+    Invoke-FlowStep '重建 frontend 开发镜像' '确保容器内系统包与 Node/pnpm 工具链对齐最新 Dockerfile.frontend-dev。' 'docker compose -f deploy/compose.dev.yml build frontend' {
+        Invoke-DevCompose @('build', 'frontend')
+    }
+    Invoke-FlowStep '安装前端依赖 (刷新 node_modules 卷)' '在一次性容器中执行 pnpm install --frozen-lockfile 更新依赖持久卷。' 'docker compose -f deploy/compose.dev.yml run --rm --no-deps frontend pnpm install --frozen-lockfile' {
+        Invoke-DevCompose @('run', '--rm', '--no-deps', 'frontend', 'pnpm', 'install', '--frozen-lockfile')
+    }
+    Invoke-FlowStep '重建并启动 frontend 容器' '使用刷新后的依赖卷重启 Vite+ 热更新开发服务器。' 'docker compose -f deploy/compose.dev.yml up -d --force-recreate --no-deps frontend' {
+        Invoke-DevCompose @('up', '-d', '--force-recreate', '--no-deps', 'frontend')
+    }
+    return (Show-FlowSummary '重新安装前端依赖结果汇总')
+}
+
+function Invoke-UpdateAllBusiness {
+    if (-not (Test-DevComposeReady)) { return 2 }
+    Reset-Flow 5 '一键更新全部业务（契约 -> 后端双服务 -> 前端 -> Nginx）' '同步 API 契约并依次重编重启 rhenium-api / rhenium-judger，再重启 frontend 与 Nginx（保留数据卷）。'
+
+    Invoke-FlowStep '更新并同步 API 契约' '以 Rust 后端为准重新生成 openapi.json、contracts/ts/ 与 schema.d.ts（失败不阻断后续容器构建）。' '.\scripts\sync-contracts.ps1' {
+        & (Join-Path $ScriptDir 'sync-contracts.ps1')
+    }
+    Invoke-FlowStep '重编译并启动 rhenium-api' '顺序重编 API 镜像并等待健康检查通过，避免双 Rust 服务同时编译争抢内存。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-api' {
+        Start-RebuiltDevService 'rhenium-api'
+    }
+    Invoke-FlowStep '重编译并启动 rhenium-judger' '重编 Judger 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-judger' {
+        Start-RebuiltDevService 'rhenium-judger'
+    }
+    Invoke-FlowStep '重启前端容器 (frontend)' '重启 Vite+ 开发容器以刷新配置与新生成的契约类型状态。' 'docker compose -f deploy/compose.dev.yml restart frontend' {
+        Restart-OrStartDevService 'frontend'
+    }
+    Invoke-FlowStep '重启 Nginx 反向代理 (nginx)' '重启 Nginx 以同步最新 dev.conf 路由与上游容器解析。' 'docker compose -f deploy/compose.dev.yml restart nginx' {
+        Restart-OrStartDevService 'nginx'
+    }
+    return (Show-FlowSummary '一键更新全部业务结果汇总')
+}
+
+function Invoke-ViewLogs([string]$Title, [string[]]$Services) {
+    if (-not (Test-DevComposeReady)) { return 2 }
+
+    $psArgs = @('ps', '-q') + $Services
+    $cids = Invoke-DevCompose $psArgs
+    $cidsText = (($cids -join "`n").Trim())
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($cidsText)) {
+        [Console]::Error.WriteLine(("✗ 未检测到 {0} 容器（可能尚未启动），请先执行 19) 一键启动开发全栈。" -f ($Services -join ' ')))
+        return 1
     }
 
-    if (-not (Test-Path $envPath) -and (Test-Path $envExample)) {
-        Copy-Item $envExample $envPath
+    Write-Host ("`n{0}{1}[{2}] 最近 100 行日志{3}" -f $BOLD, $CYAN, $Title, $RESET)
+    Write-Host ("{0}{1}{2}" -f $DIM, $Rule, $RESET)
+    $tailArgs = @('logs', '--tail=100') + $Services
+    Invoke-DevCompose $tailArgs
+    if ($LASTEXITCODE -ne 0) { return $LASTEXITCODE }
+
+    if (-not [Console]::IsInputRedirected) {
+        $ans = Read-Host "`n是否进入实时滚动跟踪 (-f，按 Ctrl+C 停止跟踪)? [y/N]"
+        if ($ans -in @('y', 'Y', 'yes', 'YES')) {
+            Write-Host ("{0}正在实时跟踪 {1} 日志（按 Ctrl+C 停止）...{2}`n" -f $DIM, ($Services -join ' '), $RESET)
+            $followArgs = @('logs', '--tail=20', '-f') + $Services
+            Invoke-DevCompose $followArgs
+        }
     }
+    return 0
+}
+
+function Invoke-DbMigrateSeed {
+    if (-not (Test-DevComposeReady)) { return 2 }
 
     $pgUser = 'rhenium'
     $pgDb = 'rhenium'
-    if (Test-Path $envPath) {
-        foreach ($rawLine in Get-Content -Path $envPath -Encoding UTF8) {
+    if (Test-Path $script:DevEnvFile) {
+        foreach ($rawLine in Get-Content -Path $script:DevEnvFile -Encoding UTF8) {
             $line = $rawLine.Trim()
             if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) { continue }
             $eqIdx = $line.IndexOf('=')
@@ -414,9 +537,9 @@ function Invoke-DbMigrateSeed {
         }
     }
 
-    $runningServices = & docker compose --env-file $envPath -f $composeFile ps --services --filter 'status=running'
+    $runningServices = Invoke-DevCompose @('ps', '--services', '--filter', 'status=running')
     if ($LASTEXITCODE -ne 0 -or ($runningServices -notcontains 'postgres')) {
-        [Console]::Error.WriteLine('✗ postgres 开发容器尚未运行，请先执行 9) 一键启动开发底座。')
+        [Console]::Error.WriteLine('✗ postgres 开发容器尚未运行，请先执行 19) 一键启动开发全栈。')
         return 1
     }
 
@@ -426,12 +549,12 @@ function Invoke-DbMigrateSeed {
     Reset-Flow 2 '容器内幂等初始化数据库' '通过 postgres 容器内 psql 完成首次建表与幂等种子注入，无需宿主机装 sqlx/psql。'
 
     Invoke-FlowStep '检测并初始化核心表结构' '空库导入 db\migrations\0001_init.sql，已有库保留数据。' 'docker compose exec -T postgres psql < db/migrations/0001_init.sql' {
-        $existsRaw = & docker compose --env-file $envPath -f $composeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb -tAc "SELECT to_regclass('public.user_account');"
+        $existsRaw = Invoke-DevCompose @('exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', $pgUser, '-d', $pgDb, '-tAc', "SELECT to_regclass('public.user_account');")
         if ($LASTEXITCODE -ne 0) { return }
         $exists = (($existsRaw -join "`n").Trim())
         if ([string]::IsNullOrEmpty($exists)) {
             $sqlText = ([System.IO.File]::ReadAllText($migSql, $utf8NoBom)) -replace "`r`n", "`n"
-            $sqlText | & docker compose --env-file $envPath -f $composeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
+            $sqlText | & docker compose --env-file $script:DevEnvFile -f $script:DevComposeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
         }
         else {
             Write-Host '  ℹ 表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。'
@@ -440,7 +563,7 @@ function Invoke-DbMigrateSeed {
 
     Invoke-FlowStep '注入幂等初始化种子数据' '导入角色、系统配置与默认语言（ON CONFLICT DO NOTHING）。' 'docker compose exec -T postgres psql < db/seed/001_init_rbac_languages.sql' {
         $seedText = ([System.IO.File]::ReadAllText($seedSql, $utf8NoBom)) -replace "`r`n", "`n"
-        $seedText | & docker compose --env-file $envPath -f $composeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
+        $seedText | & docker compose --env-file $script:DevEnvFile -f $script:DevComposeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
     }
 
     return (Show-FlowSummary '数据库初始化结果汇总')
@@ -451,53 +574,51 @@ function Invoke-DbMigrateSeed {
 function Show-ScriptGuide {
     Write-Host ""
     Write-Host ("{0}========================================================================{1}" -f $CYAN, $RESET)
-    Write-Host ("{0}{1}  Rhenium 工具箱大白话讲解（各项查什么、用来干嘛）{2}" -f $BOLD, $CYAN, $RESET)
+    Write-Host ("{0}{1}  Rhenium 工具箱大白话讲解（各项干什么、什么时候用）{2}" -f $BOLD, $CYAN, $RESET)
     Write-Host ("{0}========================================================================{1}" -f $CYAN, $RESET)
 
     Write-Host ("`n{0}一句话选法：{1}" -f $BOLD, $RESET)
-    Write-Host ("  - 改完代码准备提交前，跑 {0}[1]{1} 把全栈安检全部过一遍；" -f $CYAN, $RESET)
-    Write-Host ("  - 断网/赶时间只想快速自测代码逻辑，跑 {0}[2]{1}；" -f $CYAN, $RESET)
-    Write-Host ("  - 只要动了后端接口路径、请求参数、返回字段或错误码，跑 {0}[3]{1} 同步给前端。" -f $CYAN, $RESET)
+    Write-Host ("  - 第一次开机还没起服务：跑 {0}[19]{1} 一键拉起 8 容器全栈+自动建库；" -f $CYAN, $RESET)
+    Write-Host ("  - 改完后端接口/业务想直接进容器看效果：懒人跑 {0}[1]{1}，精准只改单个服务跑 {0}[2]/[3]/[4]{1}；" -f $CYAN, $RESET)
+    Write-Host ("  - 改前端页面平时会自动热更新，改了 Vite 配置或新装了包才用 {0}[5]/[6]{1}，改 Nginx 跑 {0}[7]{1}；" -f $CYAN, $RESET)
+    Write-Host ("  - 服务报错或看启动日志：跑 {0}[8]-[11]{1}；提交代码前做离线快检/全量安检跑 {0}[12]/[13]{1}。" -f $CYAN, $RESET)
 
-    Write-Host ("`n{0}【高频 · 日常开发检查与契约】{1}" -f $BOLD, $RESET)
-    Write-Host ("  {0}1) 全栈全面检查流{1}  [只看不改]" -f $CYAN, $RESET)
-    Write-Host '     用来给整套项目做一次“全身大体检”，一共 14 步：'
-    Write-Host '     - 查需求规范（1-2步）：OpenSpec 规格和已归档任务写法合不合规、任务有没有勾完。'
-    Write-Host '     - 查后端代码（3-6步）：Rust 代码格式齐不齐、Clippy 有没有隐患写法、能不能编译、单元测试过不过。'
-    Write-Host '     - 查后端依赖（7-10步）：更新并扫描 RustSec 已知安全漏洞（需联网）、禁用包/来源风险、疑似多余依赖。'
-    Write-Host '     - 查接口对齐（11步）：确认后端代码和已提交的 OpenAPI / TS 类型文件完全一致。'
-    Write-Host '     - 查前端代码（12-14步）：检查代码格式、语法/TS类型错误、前端单元测试、以及能否成功打包。'
-    Write-Host ("  {0}2) 日常离线快检{1}    [只看不改]" -f $CYAN, $RESET)
-    Write-Host '     相当于简化版体检，去掉了耗时的打包和需联网的安全库扫描，只查 Clippy、Rust 测试、'
-    Write-Host '     契约比对和前端检查/单测。平常写完一小段代码随时跑，最快几秒钟就能出结果。'
-    Write-Host ("  {0}3) API 契约生成与校验{1}  [会更新契约文件]" -f $CYAN, $RESET)
-    Write-Host '     本项目的接口定义以 Rust 后端为准。改完接口后跑它，会自动重新生成 openapi.json、'
-    Write-Host '     contracts\ts\ 和前端的 schema.d.ts，再顺手帮你展示改了哪些文件并校验一次一致性。'
-    Write-Host ("  {0}4) API 契约只读校验{1}  [只看不改]" -f $CYAN, $RESET)
-    Write-Host '     专门抓“后端接口改了但忘了同步契约给前端”的问题。只生成到临时目录比对，绝不乱改你仓库里的文件。'
-    Write-Host ("  {0}5) Rust 自动格式化{1}   [会修改 .rs 格式]" -f $CYAN, $RESET)
-    Write-Host '     按项目统一的缩进、换行宽度自动帮你把所有 Rust 代码排版整理好，顺便复查确认格式全部达标。'
+    Write-Host ("`n{0}【高频 · 业务容器日常更新与契约】{1}" -f $BOLD, $RESET)
+    Write-Host ("  {0}1) 一键更新全部业务{1}  [更新契约 + 重编双后端 + 重启前端 & Nginx]" -f $CYAN, $RESET)
+    Write-Host '     改完一整套需求后无脑点它：先更新前后端 API 契约，再按顺序重编译启动 API 与 Judger，'
+    Write-Host '     最后重启 frontend 与 Nginx，保留全部数据库和 Redis 数据不丢。'
+    Write-Host ("  {0}2) 重编译启动 API{1}     [重编 rhenium-api]" -f $CYAN, $RESET)
+    Write-Host '     只改了 API 接口业务时用它：重新编译 rhenium-api 镜像并重启，直到健康检查通过。'
+    Write-Host ("  {0}3) 重编译启动 Judger{1}  [重编 rhenium-judger]" -f $CYAN, $RESET)
+    Write-Host '     只改了判题服务或沙箱交互代码时用它：重新编译 rhenium-judger 镜像并重启等待就绪。'
+    Write-Host ("  {0}4) 更新 API 契约{1}      [会更新契约文件]" -f $CYAN, $RESET)
+    Write-Host '     本项目的接口定义以 Rust 后端为准。改完接口路径/参数/返回后跑它，会重新生成 openapi.json、'
+    Write-Host '     contracts\ts\ 和前端 schema.d.ts，展示变更 diff 并校验一次一致性。'
+    Write-Host ("  {0}5) 重启前端容器{1}      [restart frontend]" -f $CYAN, $RESET)
+    Write-Host '     平时前端源码改完即热更新；如果改了 vite.config.ts 或前端开发服务卡住，用它重启即可。'
+    Write-Host ("  {0}6) 重新安装前端{1}      [重刷 node_modules 卷 + 重建容器]" -f $CYAN, $RESET)
+    Write-Host '     改了 package.json / pnpm-lock.yaml 新增依赖，或容器依赖损坏时，用它刷新持久卷并重启。'
+    Write-Host ("  {0}7) 重启 Nginx{1}        [restart nginx]" -f $CYAN, $RESET)
+    Write-Host '     修改了 deploy\nginx\dev.conf 反向代理规则后，用它重启 Nginx 生效。'
 
-    Write-Host ("`n{0}【中频 · 规范校验、构建与本地底座】{1}" -f $BOLD, $RESET)
-    Write-Host ("  {0}6) OpenSpec 严格校验{1}  [只看不改]" -f $CYAN, $RESET)
-    Write-Host '     如果你写了新的 OpenSpec 需求/变更提案，用它检查格式对不对、归档的 Change 任务是不是都打勾了。'
-    Write-Host ("  {0}7) OpenSpec 状态总览{1}  [只看不改]" -f $CYAN, $RESET)
-    Write-Host '     查看当前 OpenSpec 环境正不正常、有哪些进行中的需求变更，方便开工前看进度。'
-    Write-Host ("  {0}8) 全栈构建检查{1}      [生成构建产物]" -f $CYAN, $RESET)
-    Write-Host '     真刀真枪以 Release 模式编译 API 和判题服务，并做前端正式打包（注意这一项不跑前端单测）。'
-    Write-Host ("  {0}9) 一键启动开发全栈+建库{1} [启动 8 容器 + 等待健康 + 首次自动建表灌数]" -f $CYAN, $RESET)
-    Write-Host '     构建并拉起 Nginx + 前端(Vite+ 热更新) + rhenium-api + rhenium-judger + Postgres +'
-    Write-Host '     Redis + RabbitMQ + go-judge 共 8 个容器（默认绑定 127.0.0.1），等待就绪后自动建表灌种子。'
-    Write-Host ("  {0}10) 安全停用开发全栈{1}  [保留数据卷]" -f $CYAN, $RESET)
-    Write-Host '     关闭并移除全部开发容器和网络，但保留数据库/Redis/RabbitMQ/共享文件等持久卷，下次秒恢复。'
-    Write-Host ("  {0}11) 彻底卸载开发全栈{1}  [会清数据卷，需确认]" -f $CYAN, $RESET)
-    Write-Host '     停止并删除全部开发容器、网络和持久化数据卷（含共享上传卷/容器依赖卷），适合彻底重置环境。'
+    Write-Host ("`n{0}【高频 · 业务容器日志查看】{1}" -f $BOLD, $RESET)
+    Write-Host ("  {0}8) 查看 API 日志 / 9) 查看 Judger 日志 / 10) 查看前端日志 / 11) 三服务聚合日志{1}" -f $CYAN, $RESET)
+    Write-Host '     先直接打印最近 100 行日志方便快速排错；接着会询问是否进入实时滚动跟踪 (-f)。'
 
-    Write-Host ("`n{0}【低频 · 环境初始化与数据库运维】{1}" -f $BOLD, $RESET)
-    Write-Host ("  {0}12) 初始化本地依赖{1}   [首次用]" -f $CYAN, $RESET)
-    Write-Host '     新拉代码或新电脑用：检查 cargo/rustc/pnpm 齐不齐、自动复制 .env 配置文件并安装前端依赖。'
-    Write-Host ("  {0}13) 容器内数据库建表与种子{1} [无需本机装 psql/sqlx]" -f $CYAN, $RESET)
-    Write-Host '     直接连接运行中的 Postgres 容器：空库时执行 0001_init.sql 建表，并幂等导入默认角色、配置与语言数据。'
+    Write-Host ("`n{0}【中频 · 代码质量、构建与 OpenSpec 检查】{1}" -f $BOLD, $RESET)
+    Write-Host ("  {0}12) 日常离线快检{1}     [只看不改]：Clippy + cargo test + 契约校验 + 前端 check/test。" -f $CYAN, $RESET)
+    Write-Host ("  {0}13) 全栈全面检查流{1}   [只看不改]：14 步大体检（含 OpenSpec、Rust 8 项安全依赖审计、前端全套）。" -f $CYAN, $RESET)
+    Write-Host ("  {0}14) API 契约只读校验{1} [只看不改]：检查“后端改了但忘了同步契约给前端”，绝不改仓库文件。" -f $CYAN, $RESET)
+    Write-Host ("  {0}15) Rust 自动格式化{1}  [会改 .rs]：一键整理全仓库 Rust 缩进与排版并复查。" -f $CYAN, $RESET)
+    Write-Host ("  {0}16) 全栈构建检查{1}     [本地编产物]：宿主机跑 Release 后端 + 契约 + 前端 build。" -f $CYAN, $RESET)
+    Write-Host ("  {0}17) OpenSpec 严格校验 / 18) OpenSpec 状态总览{1}：检查需求规格格式或看变更进度。" -f $CYAN, $RESET)
+
+    Write-Host ("`n{0}【低频 · Docker 全栈生命周期与本地初始化】{1}" -f $BOLD, $RESET)
+    Write-Host ("  {0}19) 一键启动开发全栈{1}：构建并拉起 Nginx+前端+双后端+4底座 共 8 容器，并首次建库灌种子。" -f $CYAN, $RESET)
+    Write-Host ("  {0}20) 安全停用开发全栈{1}：关停容器与网络，保留数据库/Redis/RabbitMQ/共享文件与前端依赖卷。" -f $CYAN, $RESET)
+    Write-Host ("  {0}21) 彻底卸载开发全栈{1}：删除全部容器、网络与持久化数据卷（需确认，用于彻底重置）。" -f $CYAN, $RESET)
+    Write-Host ("  {0}22) 初始化本地依赖{1}  ：宿主机首次配置检查 + 复制 .env + 安装前端依赖。" -f $CYAN, $RESET)
+    Write-Host ("  {0}23) 数据库建表与种子{1}：连接运行中的 Postgres 容器幂等建表与导入默认配置/语言种子。" -f $CYAN, $RESET)
 
     Write-Host ("`n{0}小贴士：{1}" -f $DIM, $RESET)
     Write-Host '  - Windows 11 上推荐直接双击或执行 .\scripts\rhenium.cmd（无需手动绕过 PowerShell 执行策略）。'
@@ -511,31 +632,43 @@ function Show-ScriptGuide {
 function Show-Menu {
     Write-Host ""
     Write-Host ("{0}========================================================================{1}" -f $CYAN, $RESET)
-    Write-Host ("{0}{1}  Rhenium 开发检查与常用工具箱（Windows 11）{2}" -f $BOLD, $CYAN, $RESET)
+    Write-Host ("{0}{1}  Rhenium 开发与容器运维工具箱（Windows 11）{2}" -f $BOLD, $CYAN, $RESET)
     Write-Host ("{0}========================================================================{1}" -f $CYAN, $RESET)
     Write-Host ("  {0}仓库目录:{1} {2}`n" -f $DIM, $RESET, $RootDir)
 
-    Write-Host ("  {0}【高频 · 日常开发检查与契约】{1}" -f $BOLD, $RESET)
-    Write-Host ("    {0}1){1} 全栈全面检查流   (OpenSpec + Rust 8 项全面体检 + 契约 + 前端全套，14 步只读)" -f $CYAN, $RESET)
-    Write-Host ("    {0}2){1} 日常离线快检     (Clippy + cargo test + 契约校验 + 前端 check/test，5 步汇总)" -f $CYAN, $RESET)
-    Write-Host ("    {0}3){1} API 契约生成与校验 (sync 生成更新 -> git diff 预览 -> verify 只读复核)" -f $CYAN, $RESET)
-    Write-Host ("    {0}4){1} API 契约只读校验  (.\scripts\verify-contracts.ps1 不改动工作区)" -f $CYAN, $RESET)
-    Write-Host ("    {0}5){1} Rust 自动格式化   (cargo fmt 原地格式化源码并复查)" -f $CYAN, $RESET)
+    Write-Host ("  {0}【高频 · 业务容器更新与契约】（改代码后进容器看效果）{1}" -f $BOLD, $RESET)
+    Write-Host ("    {0}1){1} 一键更新全部业务 (更新契约 -> 重编 API & Judger -> 重启前端 & Nginx)" -f $CYAN, $RESET)
+    Write-Host ("    {0}2){1} 重编译启动 API   (up -d --build --wait rhenium-api)" -f $CYAN, $RESET)
+    Write-Host ("    {0}3){1} 重编译启动 Judger(up -d --build --wait rhenium-judger)" -f $CYAN, $RESET)
+    Write-Host ("    {0}4){1} 更新 API 契约    (sync 生成更新 -> git diff 预览 -> verify 只读复核)" -f $CYAN, $RESET)
+    Write-Host ("    {0}5){1} 重启前端容器     (restart frontend，Vite 配置变动后使用)" -f $CYAN, $RESET)
+    Write-Host ("    {0}6){1} 重新安装前端     (重建镜像 + 刷新 node_modules 卷 + 重建启动 frontend)" -f $CYAN, $RESET)
+    Write-Host ("    {0}7){1} 重启 Nginx       (restart nginx，路由 dev.conf 变动后使用)" -f $CYAN, $RESET)
 
-    Write-Host ("`n  {0}【中频 · 规范校验、构建与本地底座】{1}" -f $BOLD, $RESET)
-    Write-Host ("    {0}6){1} OpenSpec 严格校验 (validate --all --strict + --archived)" -f $CYAN, $RESET)
-    Write-Host ("    {0}7){1} OpenSpec 状态总览 (doctor + status + list)" -f $CYAN, $RESET)
-    Write-Host ("    {0}8){1} 全栈构建检查     (Release 后端 + 契约校验 + 前端 build，4 步汇总)" -f $CYAN, $RESET)
-    Write-Host ("    {0}9){1} 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)" -f $CYAN, $RESET)
-    Write-Host ("   {0}10){1} 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)" -f $CYAN, $RESET)
-    Write-Host ("   {0}11){1} 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)" -f $CYAN, $RESET)
+    Write-Host ("`n  {0}【高频 · 业务容器日志】（先看最近 100 行，可选 -f 实时跟踪）{1}" -f $BOLD, $RESET)
+    Write-Host ("    {0}8){1} 查看 API 日志    (rhenium-api)" -f $CYAN, $RESET)
+    Write-Host ("    {0}9){1} 查看 Judger 日志 (rhenium-judger)" -f $CYAN, $RESET)
+    Write-Host ("   {0}10){1} 查看前端日志     (frontend)" -f $CYAN, $RESET)
+    Write-Host ("   {0}11){1} 三服务聚合日志   (rhenium-api + rhenium-judger + frontend 同屏查看)" -f $CYAN, $RESET)
 
-    Write-Host ("`n  {0}【低频 · 环境初始化与数据库运维】{1}" -f $BOLD, $RESET)
-    Write-Host ("   {0}12){1} 初始化本地依赖   (.\scripts\bootstrap-dev.ps1)" -f $CYAN, $RESET)
-    Write-Host ("   {0}13){1} 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)" -f $CYAN, $RESET)
+    Write-Host ("`n  {0}【中频 · 代码质量、构建与 OpenSpec 检查】{1}" -f $BOLD, $RESET)
+    Write-Host ("   {0}12){1} 日常离线快检     (Clippy + cargo test + 契约 + 前端 check/test)" -f $CYAN, $RESET)
+    Write-Host ("   {0}13){1} 全栈全面检查流   (OpenSpec + Rust 8 项全面体检 + 契约 + 前端全套，14 步)" -f $CYAN, $RESET)
+    Write-Host ("   {0}14){1} API 契约只读校验 (.\scripts\verify-contracts.ps1 不改动工作区)" -f $CYAN, $RESET)
+    Write-Host ("   {0}15){1} Rust 自动格式化  (cargo fmt 原地格式化源码并复查)" -f $CYAN, $RESET)
+    Write-Host ("   {0}16){1} 全栈构建检查     (Release 后端 + 契约校验 + 前端 build)" -f $CYAN, $RESET)
+    Write-Host ("   {0}17){1} OpenSpec 严格校验(validate --all --strict + --archived)" -f $CYAN, $RESET)
+    Write-Host ("   {0}18){1} OpenSpec 状态总览(doctor + status + list)" -f $CYAN, $RESET)
+
+    Write-Host ("`n  {0}【低频 · Docker 全栈生命周期与本地初始化】{1}" -f $BOLD, $RESET)
+    Write-Host ("   {0}19){1} 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)" -f $CYAN, $RESET)
+    Write-Host ("   {0}20){1} 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)" -f $CYAN, $RESET)
+    Write-Host ("   {0}21){1} 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)" -f $CYAN, $RESET)
+    Write-Host ("   {0}22){1} 初始化本地依赖   (.\scripts\bootstrap-dev.ps1)" -f $CYAN, $RESET)
+    Write-Host ("   {0}23){1} 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)" -f $CYAN, $RESET)
 
     Write-Host ("`n  {0}【说明与退出】{1}" -f $BOLD, $RESET)
-    Write-Host ("    {0}0){1} 生成脚本讲解     (大白话说明 1-13 项各查了什么、分别用来干嘛)" -f $CYAN, $RESET)
+    Write-Host ("    {0}0){1} 生成脚本讲解     (大白话说明 1-23 项各干什么、什么时候用)" -f $CYAN, $RESET)
     Write-Host ("    {0}q){1} 退出工具箱" -f $DIM, $RESET)
     Write-Host ("{0}{1}{2}" -f $DIM, $Rule, $RESET)
 }
@@ -543,24 +676,34 @@ function Show-Menu {
 function Invoke-MenuChoice([string]$Choice) {
     switch ($Choice) {
         '0'  { return (Show-ScriptGuide) }
-        '1'  { return (Invoke-ComprehensiveCheckFlow) }
-        '2'  { return (Invoke-QuickCheckFlow) }
-        '3'  { return (Invoke-ContractsGenerateAndVerify $true) }
-        '4'  { & (Join-Path $ScriptDir 'verify-contracts.ps1'); return $LASTEXITCODE }
-        '5'  { return (Invoke-RustFmtFix) }
-        '6'  { return (Invoke-OpenSpecValidateBoth) }
-        '7'  { return (Invoke-OpenSpecOverview) }
-        '8'  { return (Invoke-BuildFlow) }
-        '9'  { & (Join-Path $ScriptDir 'infra-up.ps1'); return $LASTEXITCODE }
-        '10' { & (Join-Path $ScriptDir 'infra-down.ps1'); return $LASTEXITCODE }
-        '11' { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; return $LASTEXITCODE }
-        '12' { & (Join-Path $ScriptDir 'bootstrap-dev.ps1'); return $LASTEXITCODE }
-        '13' { return (Invoke-DbMigrateSeed) }
+        '1'  { return (Invoke-UpdateAllBusiness) }
+        '2'  { return (Invoke-SingleComposeAction '重编译并启动 API' '重编译 rhenium-api 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-api' { Start-RebuiltDevService 'rhenium-api' }) }
+        '3'  { return (Invoke-SingleComposeAction '重编译并启动 Judger' '重编译 rhenium-judger 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-judger' { Start-RebuiltDevService 'rhenium-judger' }) }
+        '4'  { return (Invoke-ContractsGenerateAndVerify $true) }
+        '5'  { return (Invoke-SingleComposeAction '重启前端容器' '重启 frontend (Vite+) 容器使配置变更生效。' 'docker compose -f deploy/compose.dev.yml restart frontend' { Restart-OrStartDevService 'frontend' }) }
+        '6'  { return (Invoke-ReinstallFrontend) }
+        '7'  { return (Invoke-SingleComposeAction '重启 Nginx 容器' '重启 nginx 容器使代理规则变更生效。' 'docker compose -f deploy/compose.dev.yml restart nginx' { Restart-OrStartDevService 'nginx' }) }
+        '8'  { return (Invoke-ViewLogs 'rhenium-api' @('rhenium-api')) }
+        '9'  { return (Invoke-ViewLogs 'rhenium-judger' @('rhenium-judger')) }
+        '10' { return (Invoke-ViewLogs 'frontend' @('frontend')) }
+        '11' { return (Invoke-ViewLogs 'api + judger + frontend' @('rhenium-api', 'rhenium-judger', 'frontend')) }
+        '12' { return (Invoke-QuickCheckFlow) }
+        '13' { return (Invoke-ComprehensiveCheckFlow) }
+        '14' { & (Join-Path $ScriptDir 'verify-contracts.ps1'); return $LASTEXITCODE }
+        '15' { return (Invoke-RustFmtFix) }
+        '16' { return (Invoke-BuildFlow) }
+        '17' { return (Invoke-OpenSpecValidateBoth) }
+        '18' { return (Invoke-OpenSpecOverview) }
+        '19' { & (Join-Path $ScriptDir 'infra-up.ps1'); return $LASTEXITCODE }
+        '20' { & (Join-Path $ScriptDir 'infra-down.ps1'); return $LASTEXITCODE }
+        '21' { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; return $LASTEXITCODE }
+        '22' { & (Join-Path $ScriptDir 'bootstrap-dev.ps1'); return $LASTEXITCODE }
+        '23' { return (Invoke-DbMigrateSeed) }
         'q'    { return 99 }
         'Q'    { return 99 }
         'exit' { return 99 }
         default {
-            Write-Host ("{0}无效选项：{1}（请输入 0-13，或 q 退出）{2}" -f $RED, $Choice, $RESET)
+            Write-Host ("{0}无效选项：{1}（请输入 0-23，或 q 退出）{2}" -f $RED, $Choice, $RESET)
             return 2
         }
     }
@@ -569,7 +712,7 @@ function Invoke-MenuChoice([string]$Choice) {
 function Start-InteractiveMenu {
     while ($true) {
         Show-Menu
-        $choice = Read-Host '请选择要执行的操作 [0-13, q 退出]'
+        $choice = Read-Host '请选择要执行的操作 [0-23, q 退出]'
         if ($null -eq $choice) { break }
         $choice = $choice.Trim()
 
@@ -596,19 +739,29 @@ function Start-InteractiveMenu {
 Push-Location $RootDir
 try {
     switch ($Command) {
-        'menu'           { exit (Start-InteractiveMenu) }
-        'guide'          { exit (Show-ScriptGuide) }
-        'flow'           { exit (Invoke-ComprehensiveCheckFlow) }
-        'check'          { exit (Invoke-QuickCheckFlow) }
-        'contracts-sync' { exit (Invoke-ContractsGenerateAndVerify $false) }
-        'contracts'      { & (Join-Path $ScriptDir 'verify-contracts.ps1'); exit $LASTEXITCODE }
-        'fmt'            { exit (Invoke-RustFmtFix) }
-        'openspec'       { exit (Invoke-OpenSpecValidateBoth) }
-        'build'          { exit (Invoke-BuildFlow) }
-        'infra-up'       { & (Join-Path $ScriptDir 'infra-up.ps1'); exit $LASTEXITCODE }
-        'infra-down'     { & (Join-Path $ScriptDir 'infra-down.ps1'); exit $LASTEXITCODE }
-        'infra-purge'    { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; exit $LASTEXITCODE }
-        'db-init'        { exit (Invoke-DbMigrateSeed) }
+        'menu'               { exit (Start-InteractiveMenu) }
+        'guide'              { exit (Show-ScriptGuide) }
+        'update'             { exit (Invoke-UpdateAllBusiness) }
+        'update-api'         { exit (Invoke-SingleComposeAction '重编译并启动 API' '重编译 rhenium-api 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-api' { Start-RebuiltDevService 'rhenium-api' }) }
+        'update-judger'      { exit (Invoke-SingleComposeAction '重编译并启动 Judger' '重编译 rhenium-judger 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-judger' { Start-RebuiltDevService 'rhenium-judger' }) }
+        'restart-frontend'   { exit (Invoke-SingleComposeAction '重启前端容器' '重启 frontend (Vite+) 容器使配置变更生效。' 'docker compose -f deploy/compose.dev.yml restart frontend' { Restart-OrStartDevService 'frontend' }) }
+        'reinstall-frontend' { exit (Invoke-ReinstallFrontend) }
+        'restart-nginx'      { exit (Invoke-SingleComposeAction '重启 Nginx 容器' '重启 nginx 容器使代理规则变更生效。' 'docker compose -f deploy/compose.dev.yml restart nginx' { Restart-OrStartDevService 'nginx' }) }
+        'logs-api'           { exit (Invoke-ViewLogs 'rhenium-api' @('rhenium-api')) }
+        'logs-judger'        { exit (Invoke-ViewLogs 'rhenium-judger' @('rhenium-judger')) }
+        'logs-frontend'      { exit (Invoke-ViewLogs 'frontend' @('frontend')) }
+        'logs'               { exit (Invoke-ViewLogs 'api + judger + frontend' @('rhenium-api', 'rhenium-judger', 'frontend')) }
+        'flow'               { exit (Invoke-ComprehensiveCheckFlow) }
+        'check'              { exit (Invoke-QuickCheckFlow) }
+        'contracts-sync'     { exit (Invoke-ContractsGenerateAndVerify $false) }
+        'contracts'          { & (Join-Path $ScriptDir 'verify-contracts.ps1'); exit $LASTEXITCODE }
+        'fmt'                { exit (Invoke-RustFmtFix) }
+        'openspec'           { exit (Invoke-OpenSpecValidateBoth) }
+        'build'              { exit (Invoke-BuildFlow) }
+        'infra-up'           { & (Join-Path $ScriptDir 'infra-up.ps1'); exit $LASTEXITCODE }
+        'infra-down'         { & (Join-Path $ScriptDir 'infra-down.ps1'); exit $LASTEXITCODE }
+        'infra-purge'        { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; exit $LASTEXITCODE }
+        'db-init'            { exit (Invoke-DbMigrateSeed) }
         '-h'             { Show-Usage; exit 0 }
         '--help'         { Show-Usage; exit 0 }
         '-Help'          { Show-Usage; exit 0 }

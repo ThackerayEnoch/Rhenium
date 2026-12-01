@@ -49,6 +49,13 @@ esac
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 cd -- "$ROOT_DIR" || exit 2
 
+for _tool_bin in "$HOME/.cargo/bin" "$HOME/.local/share/pnpm/bin" "$HOME/.local/share/pnpm" "$HOME/.local/bin"; do
+  if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
+    PATH="$_tool_bin:$PATH"
+  fi
+done
+export PATH
+
 BOLD='' DIM='' GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
   BOLD=$'\e[1m'
@@ -109,12 +116,61 @@ run_step() {
   return "$code"
 }
 
+ensure_rust_builder_image() {
+  docker build --target builder -f "$ROOT_DIR/deploy/docker/Dockerfile.api" -t rhenium-rust-builder:dev "$ROOT_DIR"
+}
+
+export_openapi_contracts() {
+  if command -v cargo >/dev/null 2>&1; then
+    cargo run --locked --manifest-path backend/Cargo.toml -p rhenium-api --bin gen_openapi -- --out "$ROOT_DIR/contracts/openapi.json"
+  elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    printf '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出 OpenAPI ...\n'
+    ensure_rust_builder_image || return $?
+    docker run --rm \
+      -v "$ROOT_DIR/contracts:/out" \
+      rhenium-rust-builder:dev \
+      cargo run --locked --manifest-path /app/backend/Cargo.toml -p rhenium-api --bin gen_openapi -- --out /out/openapi.json
+  else
+    printf '  %s✗ 未找到 cargo（~/.cargo/bin 也无可执行文件），且 Docker 不可用。%s\n' "$RED" "$RESET" >&2
+    return 127
+  fi
+}
+
+export_tsrs_contracts() {
+  if command -v cargo >/dev/null 2>&1; then
+    env TS_RS_EXPORT_DIR="$ROOT_DIR/contracts/ts" cargo test --locked --manifest-path backend/Cargo.toml \
+      -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission \
+      export_bindings
+  elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    printf '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出 ts-rs ...\n'
+    ensure_rust_builder_image || return $?
+    docker run --rm \
+      -e TS_RS_EXPORT_DIR=/out \
+      -v "$ROOT_DIR/contracts/ts:/out" \
+      rhenium-rust-builder:dev \
+      cargo test --locked --manifest-path /app/backend/Cargo.toml \
+        -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission \
+        export_bindings
+  else
+    printf '  %s✗ 未找到 cargo，且 Docker 不可用。%s\n' "$RED" "$RESET" >&2
+    return 127
+  fi
+}
+
 gen_frontend_schema() {
-  if ! command -v pnpm >/dev/null 2>&1; then
-    printf '  %s✗ 缺少必需工具：pnpm（请先安装并加入 PATH）%s\n' "$RED" "$RESET" >&2
+  if [[ -x "$ROOT_DIR/frontend/node_modules/.bin/openapi-typescript" && -x "$ROOT_DIR/frontend/node_modules/.bin/vp" ]]; then
+    (cd "$ROOT_DIR/frontend" && \
+      "$ROOT_DIR/frontend/node_modules/.bin/openapi-typescript" ../contracts/openapi.json -o src/api/generated/schema.d.ts && \
+      "$ROOT_DIR/frontend/node_modules/.bin/vp" fmt src/api/generated/schema.d.ts)
+  elif command -v pnpm >/dev/null 2>&1; then
+    (cd "$ROOT_DIR/frontend" && pnpm run gen:api)
+  elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    printf '  ℹ 宿主机缺少 pnpm / frontend/node_modules，切换至 Docker frontend 容器生成 schema.d.ts ...\n'
+    docker compose --env-file "$ROOT_DIR/.env" -f "$ROOT_DIR/deploy/compose.dev.yml" run --rm --no-deps frontend pnpm run gen:api
+  else
+    printf '  %s✗ 缺少 frontend/node_modules/.bin/{openapi-typescript,vp} 或 pnpm，且 Docker 不可用。%s\n' "$RED" "$RESET" >&2
     return 1
   fi
-  (cd frontend && pnpm run gen:api)
 }
 
 TOTAL_START=$SECONDS
@@ -132,7 +188,7 @@ if ! run_step \
   '导出 OpenAPI 3.1 文档 (contracts/openapi.json)' \
   '运行 rhenium-api 的 gen_openapi 工具更新 contracts/openapi.json。' \
   'cargo run --locked --manifest-path backend/Cargo.toml -p rhenium-api --bin gen_openapi -- --out contracts/openapi.json' \
-  cargo run --locked --manifest-path backend/Cargo.toml -p rhenium-api --bin gen_openapi -- --out "$ROOT_DIR/contracts/openapi.json"; then
+  export_openapi_contracts; then
   openapi_ok=0
 fi
 
@@ -141,9 +197,7 @@ run_step \
   '导出 ts-rs 类型绑定 (contracts/ts/)' \
   '将导出目录设为 contracts/ts，运行各后端 Crate 的 export_bindings 单元测试。' \
   'TS_RS_EXPORT_DIR=contracts/ts cargo test --locked --manifest-path backend/Cargo.toml -p ... export_bindings' \
-  env TS_RS_EXPORT_DIR="$ROOT_DIR/contracts/ts" cargo test --locked --manifest-path backend/Cargo.toml \
-    -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission \
-    export_bindings || true
+  export_tsrs_contracts || true
 
 # --- [3/3] 生成前端 schema.d.ts -----------------------------------------------
 if (( openapi_ok == 1 )); then

@@ -59,6 +59,16 @@ $RootDir = (Resolve-Path (Join-Path $ScriptDir '..')).Path
 $BackendDir = Join-Path $RootDir 'backend'
 $Manifest = Join-Path $BackendDir 'Cargo.toml'
 
+foreach ($candBin in @(
+    (Join-Path $env:USERPROFILE '.cargo\bin'),
+    (Join-Path $env:LOCALAPPDATA 'pnpm'),
+    (Join-Path $env:APPDATA 'npm')
+)) {
+    if ($candBin -and (Test-Path $candBin) -and ($env:Path -split ';' -notcontains $candBin)) {
+        $env:Path = "$candBin;$env:Path"
+    }
+}
+
 if (-not (Test-Path $Manifest)) {
     [Console]::Error.WriteLine("未找到 Rust Workspace 清单：$Manifest")
     exit 2

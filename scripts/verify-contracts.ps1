@@ -50,6 +50,27 @@ $FrontendDir = Join-Path $RootDir 'frontend'
 $FrontendBinDir = Join-Path (Join-Path $FrontendDir 'node_modules') '.bin'
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("rhenium-contracts-" + [Guid]::NewGuid().ToString('N'))
 
+foreach ($candBin in @(
+    (Join-Path $env:USERPROFILE '.cargo\bin'),
+    (Join-Path $env:LOCALAPPDATA 'pnpm'),
+    (Join-Path $env:APPDATA 'npm')
+)) {
+    if ($candBin -and (Test-Path $candBin) -and ($env:Path -split ';' -notcontains $candBin)) {
+        $env:Path = "$candBin;$env:Path"
+    }
+}
+
+function Test-DockerReady {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return $false }
+    & docker info | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Ensure-RustBuilderImage {
+    $dockerfile = Join-Path (Join-Path (Join-Path $RootDir 'deploy') 'docker') 'Dockerfile.api'
+    & docker build --target builder -f $dockerfile -t rhenium-rust-builder:dev $RootDir
+}
+
 $UseColor = (-not [Console]::IsOutputRedirected) -and ([string]::IsNullOrEmpty($env:NO_COLOR))
 $Esc = [char]27
 $BOLD   = if ($UseColor) { "$Esc[1m" }  else { '' }
@@ -201,6 +222,7 @@ try {
     $TmpOpenApi = Join-Path $TmpDir 'openapi.json'
     $TmpTsDir = Join-Path $TmpDir 'ts'
     $TmpSchema = Join-Path $TmpDir 'schema.d.ts'
+    New-Item -ItemType Directory -Force -Path $TmpTsDir | Out-Null
 
     Write-Host ("{0}{1}Rhenium 前后端契约一致性校验（只读模式 · Windows 11）{2}" -f $BOLD, $CYAN, $RESET)
     Write-Host ("  {0}仓库根目录:{1}   {2}" -f $DIM, $RESET, $RootDir)
@@ -208,20 +230,44 @@ try {
     Write-Host ("{0}{1}{2}" -f $DIM, $Rule, $RESET)
 
     $openApiOk = Invoke-Step '导出临时 OpenAPI 3.1 文档' '运行 gen_openapi 到临时文件，避免改动 contracts\openapi.json。' {
-        & cargo run --locked --manifest-path $BackendManifest -p rhenium-api --bin gen_openapi -- --out $TmpOpenApi
+        if (Get-Command cargo -ErrorAction SilentlyContinue) {
+            & cargo run --locked --manifest-path $BackendManifest -p rhenium-api --bin gen_openapi -- --out $TmpOpenApi
+        }
+        elseif (Test-DockerReady) {
+            Write-Host '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出临时 OpenAPI ...'
+            Ensure-RustBuilderImage
+            if ($LASTEXITCODE -ne 0) { return }
+            & docker run --rm -v "${TmpDir}:/out" rhenium-rust-builder:dev cargo run --locked --manifest-path /app/backend/Cargo.toml -p rhenium-api --bin gen_openapi -- --out /out/openapi.json
+        }
+        else {
+            $global:LASTEXITCODE = 127
+            throw '未找到 cargo（%USERPROFILE%\.cargo\bin 也无可执行文件），且 Docker 不可用。'
+        }
     }
 
     $tsRsOk = Invoke-Step '导出临时 ts-rs 类型绑定' '通过 TS_RS_EXPORT_DIR 重定向导出路径至临时目录。' {
-        $prevTsRs = $env:TS_RS_EXPORT_DIR
-        $env:TS_RS_EXPORT_DIR = $TmpTsDir
-        try {
-            & cargo test --locked --manifest-path $BackendManifest `
-                -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission `
-                export_bindings
+        if (Get-Command cargo -ErrorAction SilentlyContinue) {
+            $prevTsRs = $env:TS_RS_EXPORT_DIR
+            $env:TS_RS_EXPORT_DIR = $TmpTsDir
+            try {
+                & cargo test --locked --manifest-path $BackendManifest `
+                    -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission `
+                    export_bindings
+            }
+            finally {
+                if ($null -eq $prevTsRs) { Remove-Item Env:TS_RS_EXPORT_DIR -ErrorAction SilentlyContinue }
+                else { $env:TS_RS_EXPORT_DIR = $prevTsRs }
+            }
         }
-        finally {
-            if ($null -eq $prevTsRs) { Remove-Item Env:TS_RS_EXPORT_DIR -ErrorAction SilentlyContinue }
-            else { $env:TS_RS_EXPORT_DIR = $prevTsRs }
+        elseif (Test-DockerReady) {
+            Write-Host '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出临时 ts-rs ...'
+            Ensure-RustBuilderImage
+            if ($LASTEXITCODE -ne 0) { return }
+            & docker run --rm -e TS_RS_EXPORT_DIR=/out -v "${TmpTsDir}:/out" rhenium-rust-builder:dev cargo test --locked --manifest-path /app/backend/Cargo.toml -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission export_bindings
+        }
+        else {
+            $global:LASTEXITCODE = 127
+            throw '未找到 cargo，且 Docker 不可用。'
         }
     }
 

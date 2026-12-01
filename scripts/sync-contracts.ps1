@@ -47,7 +47,30 @@ $BackendManifest = Join-Path (Join-Path $RootDir 'backend') 'Cargo.toml'
 $ContractsDir = Join-Path $RootDir 'contracts'
 $ContractsTsDir = Join-Path $ContractsDir 'ts'
 $OpenApiOut = Join-Path $ContractsDir 'openapi.json'
-$GeneratedDir = Join-Path (Join-Path (Join-Path (Join-Path $RootDir 'frontend') 'src') 'api') 'generated'
+$FrontendDir = Join-Path $RootDir 'frontend'
+$FrontendBinDir = Join-Path (Join-Path $FrontendDir 'node_modules') '.bin'
+$GeneratedDir = Join-Path (Join-Path (Join-Path $FrontendDir 'src') 'api') 'generated'
+
+foreach ($candBin in @(
+    (Join-Path $env:USERPROFILE '.cargo\bin'),
+    (Join-Path $env:LOCALAPPDATA 'pnpm'),
+    (Join-Path $env:APPDATA 'npm')
+)) {
+    if ($candBin -and (Test-Path $candBin) -and ($env:Path -split ';' -notcontains $candBin)) {
+        $env:Path = "$candBin;$env:Path"
+    }
+}
+
+function Test-DockerReady {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return $false }
+    & docker info | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Ensure-RustBuilderImage {
+    $dockerfile = Join-Path (Join-Path (Join-Path $RootDir 'deploy') 'docker') 'Dockerfile.api'
+    & docker build --target builder -f $dockerfile -t rhenium-rust-builder:dev $RootDir
+}
 
 $UseColor = (-not [Console]::IsOutputRedirected) -and ([string]::IsNullOrEmpty($env:NO_COLOR))
 $Esc = [char]27
@@ -129,41 +152,94 @@ try {
         '导出 OpenAPI 3.1 文档 (contracts\openapi.json)' `
         '运行 rhenium-api 的 gen_openapi 工具更新 contracts\openapi.json。' `
         'cargo run --locked --manifest-path backend/Cargo.toml -p rhenium-api --bin gen_openapi -- --out contracts/openapi.json' {
-        & cargo run --locked --manifest-path $BackendManifest -p rhenium-api --bin gen_openapi -- --out $OpenApiOut
+        if (Get-Command cargo -ErrorAction SilentlyContinue) {
+            & cargo run --locked --manifest-path $BackendManifest -p rhenium-api --bin gen_openapi -- --out $OpenApiOut
+        }
+        elseif (Test-DockerReady) {
+            Write-Host '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出 OpenAPI ...'
+            Ensure-RustBuilderImage
+            if ($LASTEXITCODE -ne 0) { return }
+            & docker run --rm -v "${ContractsDir}:/out" rhenium-rust-builder:dev cargo run --locked --manifest-path /app/backend/Cargo.toml -p rhenium-api --bin gen_openapi -- --out /out/openapi.json
+        }
+        else {
+            $global:LASTEXITCODE = 127
+            throw '未找到 cargo（%USERPROFILE%\.cargo\bin 也无可执行文件），且 Docker 不可用。'
+        }
     }
 
     $null = Invoke-Step `
         '导出 ts-rs 类型绑定 (contracts\ts\)' `
         '将导出目录设为 contracts\ts，运行各后端 Crate 的 export_bindings 单元测试。' `
         '$env:TS_RS_EXPORT_DIR="contracts\ts"; cargo test --locked --manifest-path backend/Cargo.toml -p ... export_bindings' {
-        $prevTsRs = $env:TS_RS_EXPORT_DIR
-        $env:TS_RS_EXPORT_DIR = $ContractsTsDir
-        try {
-            & cargo test --locked --manifest-path $BackendManifest `
-                -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission `
-                export_bindings
+        if (Get-Command cargo -ErrorAction SilentlyContinue) {
+            $prevTsRs = $env:TS_RS_EXPORT_DIR
+            $env:TS_RS_EXPORT_DIR = $ContractsTsDir
+            try {
+                & cargo test --locked --manifest-path $BackendManifest `
+                    -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission `
+                    export_bindings
+            }
+            finally {
+                if ($null -eq $prevTsRs) { Remove-Item Env:TS_RS_EXPORT_DIR -ErrorAction SilentlyContinue }
+                else { $env:TS_RS_EXPORT_DIR = $prevTsRs }
+            }
         }
-        finally {
-            if ($null -eq $prevTsRs) { Remove-Item Env:TS_RS_EXPORT_DIR -ErrorAction SilentlyContinue }
-            else { $env:TS_RS_EXPORT_DIR = $prevTsRs }
+        elseif (Test-DockerReady) {
+            Write-Host '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出 ts-rs ...'
+            Ensure-RustBuilderImage
+            if ($LASTEXITCODE -ne 0) { return }
+            & docker run --rm -e TS_RS_EXPORT_DIR=/out -v "${ContractsTsDir}:/out" rhenium-rust-builder:dev cargo test --locked --manifest-path /app/backend/Cargo.toml -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem -p rhenium-contest -p rhenium-submission export_bindings
+        }
+        else {
+            $global:LASTEXITCODE = 127
+            throw '未找到 cargo，且 Docker 不可用。'
         }
     }
 
     if ($openApiOk) {
         $null = Invoke-Step `
             '生成前端强类型 API Schema (schema.d.ts)' `
-            '调用 frontend 的 pnpm run gen:api，基于 openapi.json 生成并格式化 schema.d.ts。' `
-            '(cd frontend; pnpm run gen:api)' {
-            if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+            '基于 openapi.json 生成并格式化 schema.d.ts（优先使用本地 frontend\node_modules\.bin）。' `
+            '(cd frontend; openapi-typescript / pnpm run gen:api)' {
+            $oaBin = $null
+            $vpBin = $null
+            foreach ($c in @('openapi-typescript.cmd', 'openapi-typescript.exe', 'openapi-typescript')) {
+                $p = Join-Path $FrontendBinDir $c
+                if (Test-Path $p) { $oaBin = $p; break }
+            }
+            foreach ($c in @('vp.cmd', 'vp.exe', 'vp')) {
+                $p = Join-Path $FrontendBinDir $c
+                if (Test-Path $p) { $vpBin = $p; break }
+            }
+            if ($oaBin -and $vpBin) {
+                Push-Location $FrontendDir
+                try {
+                    & $oaBin '..\contracts\openapi.json' '-o' 'src\api\generated\schema.d.ts'
+                    if ($LASTEXITCODE -ne 0) { return }
+                    & $vpBin 'fmt' 'src\api\generated\schema.d.ts'
+                }
+                finally {
+                    Pop-Location
+                }
+            }
+            elseif (Get-Command pnpm -ErrorAction SilentlyContinue) {
+                Push-Location $FrontendDir
+                try {
+                    & pnpm run gen:api
+                }
+                finally {
+                    Pop-Location
+                }
+            }
+            elseif (Test-DockerReady) {
+                Write-Host '  ℹ 宿主机缺少 frontend\node_modules 或 pnpm，切换至 Docker frontend 容器生成 ...'
+                $composeFile = Join-Path (Join-Path $RootDir 'deploy') 'compose.dev.yml'
+                $envFile = Join-Path $RootDir '.env'
+                & docker compose --env-file $envFile -f $composeFile run --rm --no-deps frontend pnpm run gen:api
+            }
+            else {
                 $global:LASTEXITCODE = 1
-                throw '缺少必需工具：pnpm（请先安装并加入 PATH）'
-            }
-            Push-Location (Join-Path $RootDir 'frontend')
-            try {
-                & pnpm run gen:api
-            }
-            finally {
-                Pop-Location
+                throw '缺少 frontend\node_modules\.bin 或 pnpm，且 Docker 不可用。'
             }
         }
     }

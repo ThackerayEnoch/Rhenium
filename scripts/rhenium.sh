@@ -18,20 +18,30 @@ Rhenium 开发检查与常用工具箱
   按「高频日常 -> 中频专项 -> 低频运维」打开交互菜单，输入 0 看通俗讲解，输入 q 退出。
 
 可用快捷子命令：
-  guide           打印全脚本大白话讲解（讲述各项检查内容与用途）
-  flow            全栈全面检查流（OpenSpec + Rust 8 项全面体检 + 契约校验 + 前端 check/test/build）
-  check           日常离线快检（Clippy + cargo test + 契约校验 + 前端 check/test）
-  contracts-sync  API 契约生成并校验（写入生成契约 -> 查看 git 变更 -> 只读复核一致性）
-  contracts       API 契约只读校验（verify-contracts.sh，不修改工作区）
-  fmt             Rust 原地格式化并复查格式
-  openspec        OpenSpec 严格合规校验（validate --all --strict + --archived）
-  build           全栈构建检查（make build）
-  infra-up        一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库（infra-up.sh）
-  infra-down      安全停用开发全栈容器（保留数据卷，infra-down.sh）
-  infra-purge     彻底卸载开发全栈容器与全部持久卷（infra-down.sh --purge）
-  db-init         在运行中的 Postgres 容器内幂等建表并注入种子数据
-  menu            进入交互式菜单
-  -h, --help      显示本帮助信息并退出
+  guide               打印全脚本大白话讲解（讲述各项用途与检查内容）
+  update              一键更新全部业务（契约 -> 重编 API/Judger -> 重启前端/Nginx）
+  update-api          重编译并重启 rhenium-api 容器
+  update-judger       重编译并重启 rhenium-judger 容器
+  contracts-sync      API 契约生成并校验（写入生成契约 -> git 预览 -> 只读复核）
+  restart-frontend    重启 frontend 前端开发容器
+  reinstall-frontend  重新安装前端依赖并重建启动 frontend 容器
+  restart-nginx       重启 Nginx 反向代理容器
+  logs-api            查看 rhenium-api 容器日志
+  logs-judger         查看 rhenium-judger 容器日志
+  logs-frontend       查看 frontend 容器日志
+  logs                同屏查看 api + judger + frontend 聚合日志
+  flow                全栈全面检查流（OpenSpec + Rust 8 项体检 + 契约 + 前端全套）
+  check               日常离线快检（Clippy + cargo test + 契约校验 + 前端 check/test）
+  contracts           API 契约只读校验（verify-contracts.sh，不修改工作区）
+  fmt                 Rust 原地格式化并复查格式
+  openspec            OpenSpec 严格合规校验（validate --all --strict + --archived）
+  build               全栈构建检查（make build）
+  infra-up            一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库
+  infra-down          安全停用开发全栈容器（保留数据卷，infra-down.sh）
+  infra-purge         彻底卸载开发全栈容器与全部持久卷（infra-down.sh --purge）
+  db-init             在运行中的 Postgres 容器内幂等建表并注入种子数据
+  menu                进入交互式菜单
+  -h, --help          显示本帮助信息并退出
 
 环境变量与退出码：
   NO_COLOR=1      关闭终端 ANSI 颜色（非交互终端默认自动关闭）
@@ -43,6 +53,13 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 BACKEND_DIR="$ROOT_DIR/backend"
 MANIFEST="$BACKEND_DIR/Cargo.toml"
 cd -- "$ROOT_DIR" || exit 2
+
+for _tool_bin in "$HOME/.cargo/bin" "$HOME/.local/share/pnpm/bin" "$HOME/.local/share/pnpm" "$HOME/.local/bin"; do
+  if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
+    PATH="$_tool_bin:$PATH"
+  fi
+done
+export PATH
 
 BOLD='' DIM='' GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
@@ -437,33 +454,179 @@ run_build_flow() {
   flow_summary '全栈构建检查结果汇总'
 }
 
-run_db_migrate_seed() {
-  local compose_file="$ROOT_DIR/deploy/compose.dev.yml"
-  local env_file="$ROOT_DIR/.env"
-  local pg_user='rhenium'
-  local pg_db='rhenium'
+readonly DEV_COMPOSE_FILE="$ROOT_DIR/deploy/compose.dev.yml"
+readonly DEV_ENV_FILE="$ROOT_DIR/.env"
 
-  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-    printf '%s✗ Docker 不可用或守护进程未启动，无法执行容器内数据库初始化。%s\n' "$RED" "$RESET" >&2
+ensure_dev_compose_ready() {
+  if ! command -v docker >/dev/null 2>&1; then
+    printf '%s✗ 未找到 docker 命令。%s\n' "$RED" "$RESET" >&2
     return 2
   fi
-
-  if [[ ! -f "$env_file" && -f "$ROOT_DIR/.env.example" ]]; then
-    cp "$ROOT_DIR/.env.example" "$env_file"
+  if ! docker compose version >/dev/null 2>&1; then
+    printf '%s✗ 当前 docker 不支持 Compose v2 插件。%s\n' "$RED" "$RESET" >&2
+    return 2
   fi
-  if [[ -f "$env_file" ]]; then
+  if ! docker info >/dev/null 2>&1; then
+    printf '%s✗ Docker 守护进程未运行，请先启动 Docker 后重试。%s\n' "$RED" "$RESET" >&2
+    return 2
+  fi
+  if [[ ! -f "$DEV_ENV_FILE" && -f "$ROOT_DIR/.env.example" ]]; then
+    cp "$ROOT_DIR/.env.example" "$DEV_ENV_FILE"
+    printf '  ℹ 已从 .env.example 生成 %s\n' "$DEV_ENV_FILE"
+  fi
+}
+
+dev_compose() {
+  docker compose --env-file "$DEV_ENV_FILE" -f "$DEV_COMPOSE_FILE" "$@"
+}
+
+restart_or_start_service() {
+  local svc="$1"
+  local cid=''
+  cid="$(dev_compose ps -q "$svc" 2>/dev/null || true)"
+  if [[ -n "$cid" ]]; then
+    dev_compose restart "$svc"
+  else
+    dev_compose up -d --no-deps "$svc"
+  fi
+}
+
+rebuild_and_start_service() {
+  local svc="$1"
+  dev_compose up -d --build --wait "$svc"
+}
+
+run_single_service_refresh() {
+  local title="$1" desc="$2" cmd_preview="$3" fn="$4"
+  shift 4
+
+  ensure_dev_compose_ready || return $?
+  flow_init 1 "$title" '直接作用于 compose.dev.yml 开发全栈容器（保留数据库与持久化数据卷）。'
+  flow_step "$title" "$desc" "$cmd_preview" "$fn" "$@" || true
+  flow_summary "${title}结果汇总"
+}
+
+run_reinstall_frontend() {
+  ensure_dev_compose_ready || return $?
+  flow_init 3 '重新安装前端依赖并重建启动' \
+    '按最新 package.json 与 pnpm-lock.yaml 刷新 rhenium_frontend_node_modules 卷并重启 frontend。'
+
+  flow_step \
+    '重建 frontend 开发镜像' \
+    '确保容器内系统包与 Node/pnpm 工具链对齐最新 Dockerfile.frontend-dev。' \
+    'docker compose -f deploy/compose.dev.yml build frontend' \
+    dev_compose build frontend || true
+
+  flow_step \
+    '安装前端依赖 (刷新 node_modules 卷)' \
+    '在一次性容器中执行 pnpm install --frozen-lockfile 更新依赖持久卷。' \
+    'docker compose -f deploy/compose.dev.yml run --rm --no-deps frontend pnpm install --frozen-lockfile' \
+    dev_compose run --rm --no-deps frontend pnpm install --frozen-lockfile || true
+
+  flow_step \
+    '重建并启动 frontend 容器' \
+    '使用刷新后的依赖卷重启 Vite+ 热更新开发服务器。' \
+    'docker compose -f deploy/compose.dev.yml up -d --force-recreate --no-deps frontend' \
+    dev_compose up -d --force-recreate --no-deps frontend || true
+
+  flow_summary '重新安装前端依赖结果汇总'
+}
+
+run_update_all_business() {
+  ensure_dev_compose_ready || return $?
+  flow_init 5 '一键更新全部业务（契约 -> 后端双服务 -> 前端 -> Nginx）' \
+    '同步 API 契约并依次重编重启 rhenium-api / rhenium-judger，再重启 frontend 与 Nginx（保留数据卷）。'
+
+  flow_step \
+    '更新并同步 API 契约' \
+    '以 Rust 后端为准重新生成 openapi.json、contracts/ts/ 与 schema.d.ts（失败不阻断后续容器构建）。' \
+    './scripts/sync-contracts.sh' \
+    "$ROOT_DIR/scripts/sync-contracts.sh" || true
+
+  flow_step \
+    '重编译并启动 rhenium-api' \
+    '顺序重编 API 镜像并等待健康检查通过，避免双 Rust 服务同时编译争抢内存。' \
+    'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-api' \
+    rebuild_and_start_service rhenium-api || true
+
+  flow_step \
+    '重编译并启动 rhenium-judger' \
+    '重编 Judger 镜像并等待健康检查通过。' \
+    'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-judger' \
+    rebuild_and_start_service rhenium-judger || true
+
+  flow_step \
+    '重启前端容器 (frontend)' \
+    '重启 Vite+ 开发容器以刷新配置与新生成的契约类型状态。' \
+    'docker compose -f deploy/compose.dev.yml restart frontend' \
+    restart_or_start_service frontend || true
+
+  flow_step \
+    '重启 Nginx 反向代理 (nginx)' \
+    '重启 Nginx 以同步最新 dev.conf 路由与上游容器解析。' \
+    'docker compose -f deploy/compose.dev.yml restart nginx' \
+    restart_or_start_service nginx || true
+
+  flow_summary '一键更新全部业务结果汇总'
+}
+
+run_view_logs() {
+  local title="$1"
+  shift
+
+  ensure_dev_compose_ready || return $?
+
+  local cids=''
+  cids="$(dev_compose ps -q "$@" 2>/dev/null || true)"
+  if [[ -z "$cids" ]]; then
+    printf '%s✗ 未检测到 %s 容器（可能尚未启动），请先执行 19) 一键启动开发全栈。%s\n' \
+      "$RED" "$*" "$RESET" >&2
+    return 1
+  fi
+
+  printf '\n%s%s[%s] 最近 100 行日志%s\n' "$BOLD" "$CYAN" "$title" "$RESET"
+  printf '%s%s%s\n' "$DIM" "$RULE" "$RESET"
+  dev_compose logs --tail=100 "$@" || return $?
+
+  if [[ -t 0 ]]; then
+    printf '\n%s是否进入实时滚动跟踪 (-f)？按 Ctrl+C 可随时退回菜单 [y/N]: %s' "$CYAN" "$RESET"
+    local follow_ans=''
+    read -r follow_ans || return 0
+    case "$follow_ans" in
+      y|Y|yes|YES)
+        printf '%s正在实时跟踪 %s 日志（按 Ctrl+C 停止跟踪）...%s\n\n' "$DIM" "$*" "$RESET"
+        local log_rc=0
+        trap ':' INT
+        dev_compose logs --tail=20 -f "$@" || log_rc=$?
+        trap - INT
+        if (( log_rc == 130 )); then
+          log_rc=0
+          printf '\n%sℹ 已停止实时日志跟踪。%s\n' "$YELLOW" "$RESET"
+        fi
+        return "$log_rc"
+        ;;
+    esac
+  fi
+}
+
+run_db_migrate_seed() {
+  ensure_dev_compose_ready || return $?
+
+  local pg_user='rhenium'
+  local pg_db='rhenium'
+  if [[ -f "$DEV_ENV_FILE" ]]; then
     set -a
     # shellcheck disable=SC1090
-    source "$env_file"
+    source "$DEV_ENV_FILE"
     set +a
     pg_user="${POSTGRES_USER:-rhenium}"
     pg_db="${POSTGRES_DB:-rhenium}"
   fi
 
   local running=''
-  running="$(docker compose --env-file "$env_file" -f "$compose_file" ps --services --filter 'status=running' 2>/dev/null || true)"
+  running="$(dev_compose ps --services --filter 'status=running' 2>/dev/null || true)"
   if ! printf '%s\n' "$running" | grep -qx 'postgres'; then
-    printf '%s✗ postgres 开发容器尚未运行，请先执行 9) 一键启动开发基础设施。%s\n' "$RED" "$RESET" >&2
+    printf '%s✗ postgres 开发容器尚未运行，请先执行 19) 一键启动开发全栈。%s\n' "$RED" "$RESET" >&2
     return 1
   fi
 
@@ -472,11 +635,11 @@ run_db_migrate_seed() {
 
   init_schema_if_empty() {
     local exists=''
-    exists="$(docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+    exists="$(dev_compose exec -T postgres \
       psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" -tAc "SELECT to_regclass('public.user_account');")" || return $?
     exists="$(printf '%s' "$exists" | tr -d '[:space:]')"
     if [[ -z "$exists" ]]; then
-      docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+      dev_compose exec -T postgres \
         psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$ROOT_DIR/db/migrations/0001_init.sql"
     else
       printf '  ℹ 表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。\n'
@@ -484,7 +647,7 @@ run_db_migrate_seed() {
   }
 
   inject_seed() {
-    docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+    dev_compose exec -T postgres \
       psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$ROOT_DIR/db/seed/001_init_rbac_languages.sql"
   }
 
@@ -500,88 +663,99 @@ run_db_migrate_seed() {
 
 print_script_guide() {
   printf '\n%s========================================================================%s\n' "$CYAN" "$RESET"
-  printf '%s%s  Rhenium 工具箱大白话讲解（各项查什么、用来干嘛）%s\n' "$BOLD" "$CYAN" "$RESET"
+  printf '%s%s  Rhenium 工具箱大白话讲解（各项干什么、什么时候用）%s\n' "$BOLD" "$CYAN" "$RESET"
   printf '%s========================================================================%s\n' "$CYAN" "$RESET"
 
   printf '\n%s一句话选法：%s\n' "$BOLD" "$RESET"
-  printf '  - 改完代码准备提交前，跑 %s[1]%s 把全栈安检全部过一遍；\n' "$CYAN" "$RESET"
-  printf '  - 断网/赶时间只想快速自测代码逻辑，跑 %s[2]%s；\n' "$CYAN" "$RESET"
-  printf '  - 只要动了后端接口路径、请求参数、返回字段或错误码，跑 %s[3]%s 同步给前端。\n' "$CYAN" "$RESET"
+  printf '  - 第一次开机还没起服务：跑 %s[19]%s 一键拉起 8 容器全栈+自动建库；\n' "$CYAN" "$RESET"
+  printf '  - 改完后端接口/业务想直接进容器看效果：懒人跑 %s[1]%s，精准只改单个服务跑 %s[2]/[3]/[4]%s；\n' "$CYAN" "$RESET"
+  printf '  - 改前端页面平时会自动热更新，改了 Vite 配置或新装了包才用 %s[5]/[6]%s，改 Nginx 跑 %s[7]%s；\n' "$CYAN" "$RESET"
+  printf '  - 服务报错或看启动日志：跑 %s[8]-[11]%s；提交代码前做离线快检/全量安检跑 %s[12]/[13]%s。\n' "$CYAN" "$RESET"
 
-  printf '\n%s【高频 · 日常开发检查与契约】%s\n' "$BOLD" "$RESET"
-  printf '  %s1) 全栈全面检查流%s  [只看不改]\n' "$CYAN" "$RESET"
-  printf '     用来给整套项目做一次“全身大体检”，一共 14 步：\n'
-  printf '     - 查需求规范（1-2步）：OpenSpec 规格和已归档任务写法合不合规、任务有没有勾完。\n'
-  printf '     - 查后端代码（3-6步）：Rust 代码格式齐不齐、Clippy 有没有隐患写法、能不能编译、单元测试过不过。\n'
-  printf '     - 查后端依赖（7-10步）：更新并扫描 RustSec 已知安全漏洞（需联网）、禁用包/来源风险、疑似多余依赖。\n'
-  printf '     - 查接口对齐（11步）：确认后端代码和已提交的 OpenAPI / TS 类型文件完全一致。\n'
-  printf '     - 查前端代码（12-14步）：检查代码格式、语法/TS类型错误、前端单元测试、以及能否成功打包。\n'
-  printf '  %s2) 日常离线快检%s    [只看不改]\n' "$CYAN" "$RESET"
-  printf '     相当于简化版体检，去掉了耗时的打包和需联网的安全库扫描，只查 Clippy、Rust 测试、\n'
-  printf '     契约比对和前端检查/单测。平常写完一小段代码随时跑，最快几秒钟就能出结果。\n'
-  printf '  %s3) API 契约生成与校验%s  [会更新契约文件]\n' "$CYAN" "$RESET"
-  printf '     本项目的接口定义以 Rust 后端为准。改完接口后跑它，会自动重新生成 openapi.json、\n'
-  printf '     contracts/ts/ 和前端的 schema.d.ts，再顺手帮你展示改了哪些文件并校验一次一致性。\n'
-  printf '  %s4) API 契约只读校验%s  [只看不改]\n' "$CYAN" "$RESET"
-  printf '     专门抓“后端接口改了但忘了同步契约给前端”的问题。只生成到临时目录比对，绝不乱改你仓库里的文件。\n'
-  printf '  %s5) Rust 自动格式化%s   [会修改 .rs 格式]\n' "$CYAN" "$RESET"
-  printf '     按项目统一的缩进、换行宽度自动帮你把所有 Rust 代码排版整理好，顺便复查确认格式全部达标。\n'
+  printf '\n%s【高频 · 业务容器日常更新与契约】%s\n' "$BOLD" "$RESET"
+  printf '  %s1) 一键更新全部业务%s  [更新契约 + 重编双后端 + 重启前端 & Nginx]\n' "$CYAN" "$RESET"
+  printf '     改完一整套需求后无脑点它：先更新前后端 API 契约，再按顺序重编译启动 API 与 Judger，\n'
+  printf '     最后重启 frontend 与 Nginx，保留全部数据库和 Redis 数据不丢。\n'
+  printf '  %s2) 重编译启动 API%s     [重编 rhenium-api]\n' "$CYAN" "$RESET"
+  printf '     只改了 API 接口业务时用它：重新编译 rhenium-api 镜像并重启，直到健康检查通过。\n'
+  printf '  %s3) 重编译启动 Judger%s  [重编 rhenium-judger]\n' "$CYAN" "$RESET"
+  printf '     只改了判题服务或沙箱交互代码时用它：重新编译 rhenium-judger 镜像并重启等待就绪。\n'
+  printf '  %s4) 更新 API 契约%s      [会更新契约文件]\n' "$CYAN" "$RESET"
+  printf '     本项目的接口定义以 Rust 后端为准。改完接口路径/参数/返回后跑它，会重新生成 openapi.json、\n'
+  printf '     contracts/ts/ 和前端 schema.d.ts，展示变更 diff 并校验一次一致性。\n'
+  printf '  %s5) 重启前端容器%s      [restart frontend]\n' "$CYAN" "$RESET"
+  printf '     平时前端源码改完即热更新；如果改了 vite.config.ts 或前端开发服务卡住，用它重启即可。\n'
+  printf '  %s6) 重新安装前端%s      [重刷 node_modules 卷 + 重建容器]\n' "$CYAN" "$RESET"
+  printf '     改了 package.json / pnpm-lock.yaml 新增依赖，或容器依赖损坏时，用它刷新持久卷并重启。\n'
+  printf '  %s7) 重启 Nginx%s        [restart nginx]\n' "$CYAN" "$RESET"
+  printf '     修改了 deploy/nginx/dev.conf 反向代理规则后，用它重启 Nginx 生效。\n'
 
-  printf '\n%s【中频 · 规范校验、构建与本地底座】%s\n' "$BOLD" "$RESET"
-  printf '  %s6) OpenSpec 严格校验%s  [只看不改]\n' "$CYAN" "$RESET"
-  printf '     如果你写了新的 OpenSpec 需求/变更提案，用它检查格式对不对、归档的 Change 任务是不是都打勾了。\n'
-  printf '  %s7) OpenSpec 状态总览%s  [只看不改]\n' "$CYAN" "$RESET"
-  printf '     查看当前 OpenSpec 环境正不正常、有哪些进行中的需求变更，方便开工前看进度。\n'
-  printf '  %s8) 全栈构建检查%s      [生成构建产物]\n' "$CYAN" "$RESET"
-  printf '     真刀真枪以 Release 模式编译 API 和判题服务，并做前端正式打包（注意这一项不跑前端单测）。\n'
-  printf '  %s9) 一键启动开发全栈+建库%s [启动 8 容器 + 等待健康 + 首次自动建表灌数]\n' "$CYAN" "$RESET"
-  printf '     构建并拉起 Nginx + 前端(Vite+ 热更新) + rhenium-api + rhenium-judger + Postgres +\n'
-  printf '     Redis + RabbitMQ + go-judge 共 8 个容器（默认绑定 127.0.0.1），等待就绪后自动建表灌种子。\n'
-  printf '  %s10) 安全停用开发全栈%s  [保留数据卷]\n' "$CYAN" "$RESET"
-  printf '     关闭并移除全部开发容器和网络，但保留数据库/Redis/RabbitMQ/共享文件等持久卷，下次秒恢复。\n'
-  printf '  %s11) 彻底卸载开发全栈%s  [会清数据卷，需确认]\n' "$CYAN" "$RESET"
-  printf '     停止并删除全部开发容器、网络和持久化数据卷（含共享上传卷/容器依赖卷），适合彻底重置环境。\n'
+  printf '\n%s【高频 · 业务容器日志查看】%s\n' "$BOLD" "$RESET"
+  printf '  %s8) 查看 API 日志 / 9) 查看 Judger 日志 / 10) 查看前端日志 / 11) 三服务聚合日志%s\n' "$CYAN" "$RESET"
+  printf '     先直接打印最近 100 行日志方便快速排错；接着会询问是否进入实时滚动跟踪(-f)，\n'
+  printf '     在实时跟踪模式下按 Ctrl+C 即可退回本菜单（不会关闭工具箱）。\n'
 
-  printf '\n%s【低频 · 环境初始化与数据库运维】%s\n' "$BOLD" "$RESET"
-  printf '  %s12) 初始化本地依赖%s   [首次用]\n' "$CYAN" "$RESET"
-  printf '     新拉代码或新电脑用：检查 cargo/rustc/pnpm 齐不齐、自动复制 .env 配置文件并安装前端依赖。\n'
-  printf '  %s13) 容器内数据库建表与种子%s [无需本机装 psql/sqlx]\n' "$CYAN" "$RESET"
-  printf '     直接连接运行中的 Postgres 容器：空库时执行 0001_init.sql 建表，并幂等导入默认角色、配置与语言数据。\n'
+  printf '\n%s【中频 · 代码质量、构建与 OpenSpec 检查】%s\n' "$BOLD" "$RESET"
+  printf '  %s12) 日常离线快检%s     [只看不改]：Clippy + cargo test + 契约校验 + 前端 check/test。\n' "$CYAN" "$RESET"
+  printf '  %s13) 全栈全面检查流%s   [只看不改]：14 步大体检（含 OpenSpec、Rust 8 项安全依赖审计、前端全套）。\n' "$CYAN" "$RESET"
+  printf '  %s14) API 契约只读校验%s [只看不改]：检查“后端改了但忘了同步契约给前端”，绝不改仓库文件。\n' "$CYAN" "$RESET"
+  printf '  %s15) Rust 自动格式化%s  [会改 .rs]：一键整理全仓库 Rust 缩进与排版并复查。\n' "$CYAN" "$RESET"
+  printf '  %s16) 全栈构建检查%s     [本地编产物]：宿主机跑 Release 后端 + 契约 + 前端 build。\n' "$CYAN" "$RESET"
+  printf '  %s17) OpenSpec 严格校验 / 18) OpenSpec 状态总览%s：检查需求规格格式或看变更进度。\n' "$CYAN" "$RESET"
+
+  printf '\n%s【低频 · Docker 全栈生命周期与本地初始化】%s\n' "$BOLD" "$RESET"
+  printf '  %s19) 一键启动开发全栈%s：构建并拉起 Nginx+前端+双后端+4底座 共 8 容器，并首次建库灌种子。\n' "$CYAN" "$RESET"
+  printf '  %s20) 安全停用开发全栈%s：关停容器与网络，保留数据库/Redis/RabbitMQ/共享文件与前端依赖卷。\n' "$CYAN" "$RESET"
+  printf '  %s21) 彻底卸载开发全栈%s：删除全部容器、网络与持久化数据卷（需确认，用于彻底重置）。\n' "$CYAN" "$RESET"
+  printf '  %s22) 初始化本地依赖%s  ：宿主机首次配置检查 + 复制 .env + 安装前端依赖。\n' "$CYAN" "$RESET"
+  printf '  %s23) 数据库建表与种子%s：连接运行中的 Postgres 容器幂等建表与导入默认配置/语言种子。\n' "$CYAN" "$RESET"
 
   printf '\n%s小贴士：%s\n' "$DIM" "$RESET"
   printf '  - 想在终端之外保存一份文字版讲解，可执行：./scripts/rhenium.sh guide > scripts-guide.md\n'
   printf '%s========================================================================%s\n' "$CYAN" "$RESET"
 }
 
-# --- 按使用频率分层的交互菜单 -------------------------------------------------
+# --- 按使用频率与业务流分层的交互菜单 -----------------------------------------
 
 print_menu() {
   printf '\n%s========================================================================%s\n' "$CYAN" "$RESET"
-  printf '%s%s  Rhenium 开发检查与常用工具箱%s\n' "$BOLD" "$CYAN" "$RESET"
+  printf '%s%s  Rhenium 开发与容器运维工具箱%s\n' "$BOLD" "$CYAN" "$RESET"
   printf '%s========================================================================%s\n' "$CYAN" "$RESET"
   printf '  %s仓库目录:%s %s\n\n' "$DIM" "$RESET" "$ROOT_DIR"
 
-  printf '  %s【高频 · 日常开发检查与契约】%s\n' "$BOLD" "$RESET"
-  printf '    %s1)%s 全栈全面检查流   (OpenSpec + Rust 8 项全面体检 + 契约 + 前端全套，14 步只读)\n' "$CYAN" "$RESET"
-  printf '    %s2)%s 日常离线快检     (make check: Clippy + cargo test + 契约校验 + 前端 check/test)\n' "$CYAN" "$RESET"
-  printf '    %s3)%s API 契约生成与校验 (sync 生成更新 -> git diff 预览 -> verify 只读复核)\n' "$CYAN" "$RESET"
-  printf '    %s4)%s API 契约只读校验  (./scripts/verify-contracts.sh 不改动工作区)\n' "$CYAN" "$RESET"
-  printf '    %s5)%s Rust 自动格式化   (cargo fmt 原地格式化源码并复查)\n' "$CYAN" "$RESET"
+  printf '  %s【高频 · 业务容器更新与契约】（改代码后进容器看效果）%s\n' "$BOLD" "$RESET"
+  printf '    %s1)%s 一键更新全部业务 (更新契约 -> 重编 API & Judger -> 重启前端 & Nginx)\n' "$CYAN" "$RESET"
+  printf '    %s2)%s 重编译启动 API   (up -d --build --wait rhenium-api)\n' "$CYAN" "$RESET"
+  printf '    %s3)%s 重编译启动 Judger(up -d --build --wait rhenium-judger)\n' "$CYAN" "$RESET"
+  printf '    %s4)%s 更新 API 契约    (sync 生成更新 -> git diff 预览 -> verify 只读复核)\n' "$CYAN" "$RESET"
+  printf '    %s5)%s 重启前端容器     (restart frontend，Vite 配置变动后使用)\n' "$CYAN" "$RESET"
+  printf '    %s6)%s 重新安装前端     (重建镜像 + 刷新 node_modules 卷 + 重建启动 frontend)\n' "$CYAN" "$RESET"
+  printf '    %s7)%s 重启 Nginx       (restart nginx，路由 dev.conf 变动后使用)\n' "$CYAN" "$RESET"
 
-  printf '\n  %s【中频 · 规范校验、构建与本地底座】%s\n' "$BOLD" "$RESET"
-  printf '    %s6)%s OpenSpec 严格校验 (validate --all --strict + --archived)\n' "$CYAN" "$RESET"
-  printf '    %s7)%s OpenSpec 状态总览 (doctor + status + list)\n' "$CYAN" "$RESET"
-  printf '    %s8)%s 全栈构建检查     (make build: Release 后端 + 契约校验 + 前端 build)\n' "$CYAN" "$RESET"
-  printf '    %s9)%s 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)\n' "$CYAN" "$RESET"
-  printf '   %s10)%s 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)\n' "$CYAN" "$RESET"
-  printf '   %s11)%s 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)\n' "$CYAN" "$RESET"
+  printf '\n  %s【高频 · 业务容器日志】（先看最近 100 行，可选 -f 实时跟踪）%s\n' "$BOLD" "$RESET"
+  printf '    %s8)%s 查看 API 日志    (rhenium-api)\n' "$CYAN" "$RESET"
+  printf '    %s9)%s 查看 Judger 日志 (rhenium-judger)\n' "$CYAN" "$RESET"
+  printf '   %s10)%s 查看前端日志     (frontend)\n' "$CYAN" "$RESET"
+  printf '   %s11)%s 三服务聚合日志   (rhenium-api + rhenium-judger + frontend 同屏查看)\n' "$CYAN" "$RESET"
 
-  printf '\n  %s【低频 · 环境初始化与数据库运维】%s\n' "$BOLD" "$RESET"
-  printf '   %s12)%s 初始化本地依赖   (./scripts/bootstrap-dev.sh)\n' "$CYAN" "$RESET"
-  printf '   %s13)%s 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)\n' "$CYAN" "$RESET"
+  printf '\n  %s【中频 · 代码质量、构建与 OpenSpec 检查】%s\n' "$BOLD" "$RESET"
+  printf '   %s12)%s 日常离线快检     (make check: Clippy + cargo test + 契约 + 前端 check/test)\n' "$CYAN" "$RESET"
+  printf '   %s13)%s 全栈全面检查流   (OpenSpec + Rust 8 项全面体检 + 契约 + 前端全套，14 步)\n' "$CYAN" "$RESET"
+  printf '   %s14)%s API 契约只读校验 (./scripts/verify-contracts.sh 不改动工作区)\n' "$CYAN" "$RESET"
+  printf '   %s15)%s Rust 自动格式化  (cargo fmt 原地格式化源码并复查)\n' "$CYAN" "$RESET"
+  printf '   %s16)%s 全栈构建检查     (make build: Release 后端 + 契约校验 + 前端 build)\n' "$CYAN" "$RESET"
+  printf '   %s17)%s OpenSpec 严格校验(validate --all --strict + --archived)\n' "$CYAN" "$RESET"
+  printf '   %s18)%s OpenSpec 状态总览(doctor + status + list)\n' "$CYAN" "$RESET"
+
+  printf '\n  %s【低频 · Docker 全栈生命周期与本地初始化】%s\n' "$BOLD" "$RESET"
+  printf '   %s19)%s 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)\n' "$CYAN" "$RESET"
+  printf '   %s20)%s 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)\n' "$CYAN" "$RESET"
+  printf '   %s21)%s 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)\n' "$CYAN" "$RESET"
+  printf '   %s22)%s 初始化本地依赖   (./scripts/bootstrap-dev.sh)\n' "$CYAN" "$RESET"
+  printf '   %s23)%s 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)\n' "$CYAN" "$RESET"
 
   printf '\n  %s【说明与退出】%s\n' "$BOLD" "$RESET"
-  printf '    %s0)%s 生成脚本讲解     (大白话说明 1-13 项各查了什么、分别用来干嘛)\n' "$CYAN" "$RESET"
+  printf '    %s0)%s 生成脚本讲解     (大白话说明 1-23 项各干什么、什么时候用)\n' "$CYAN" "$RESET"
   printf '    %sq)%s 退出工具箱\n' "$DIM" "$RESET"
   printf '%s%s%s\n' "$DIM" "$RULE" "$RESET"
 }
@@ -590,22 +764,32 @@ dispatch_menu_choice() {
   local choice="$1"
   case "$choice" in
     0)  print_script_guide ;;
-    1)  run_comprehensive_check_flow ;;
-    2)  run_quick_check_flow ;;
-    3)  run_contracts_generate_and_verify yes ;;
-    4)  "$ROOT_DIR/scripts/verify-contracts.sh" ;;
-    5)  run_rust_fmt_fix ;;
-    6)  run_openspec_validate_both ;;
-    7)  run_openspec_overview ;;
-    8)  run_build_flow ;;
-    9)  "$ROOT_DIR/scripts/infra-up.sh" ;;
-    10) "$ROOT_DIR/scripts/infra-down.sh" ;;
-    11) "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
-    12) "$ROOT_DIR/scripts/bootstrap-dev.sh" ;;
-    13) run_db_migrate_seed ;;
+    1)  run_update_all_business ;;
+    2)  run_single_service_refresh '重编译并启动 API' '重编译 rhenium-api 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-api' rebuild_and_start_service rhenium-api ;;
+    3)  run_single_service_refresh '重编译并启动 Judger' '重编译 rhenium-judger 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-judger' rebuild_and_start_service rhenium-judger ;;
+    4)  run_contracts_generate_and_verify yes ;;
+    5)  run_single_service_refresh '重启前端容器' '重启 frontend (Vite+) 容器使配置变更生效。' 'docker compose -f deploy/compose.dev.yml restart frontend' restart_or_start_service frontend ;;
+    6)  run_reinstall_frontend ;;
+    7)  run_single_service_refresh '重启 Nginx 容器' '重启 nginx 容器使代理规则变更生效。' 'docker compose -f deploy/compose.dev.yml restart nginx' restart_or_start_service nginx ;;
+    8)  run_view_logs 'rhenium-api' rhenium-api ;;
+    9)  run_view_logs 'rhenium-judger' rhenium-judger ;;
+    10) run_view_logs 'frontend' frontend ;;
+    11) run_view_logs 'api + judger + frontend' rhenium-api rhenium-judger frontend ;;
+    12) run_quick_check_flow ;;
+    13) run_comprehensive_check_flow ;;
+    14) "$ROOT_DIR/scripts/verify-contracts.sh" ;;
+    15) run_rust_fmt_fix ;;
+    16) run_build_flow ;;
+    17) run_openspec_validate_both ;;
+    18) run_openspec_overview ;;
+    19) "$ROOT_DIR/scripts/infra-up.sh" ;;
+    20) "$ROOT_DIR/scripts/infra-down.sh" ;;
+    21) "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
+    22) "$ROOT_DIR/scripts/bootstrap-dev.sh" ;;
+    23) run_db_migrate_seed ;;
     q|Q|exit) return 99 ;;
     *)
-      printf '%s无效选项：%s（请输入 0-13，或 q 退出）%s\n' "$RED" "$choice" "$RESET"
+      printf '%s无效选项：%s（请输入 0-23，或 q 退出）%s\n' "$RED" "$choice" "$RESET"
       return 2
       ;;
   esac
@@ -615,7 +799,7 @@ run_interactive_menu() {
   local choice='' rc=0
   while true; do
     print_menu
-    printf '请选择要执行的操作 [0-13, q 退出]: '
+    printf '请选择要执行的操作 [0-23, q 退出]: '
     if ! read -r choice; then
       printf '\n'
       break
@@ -653,20 +837,30 @@ if (( $# > 1 )); then
 fi
 
 case "${1:-menu}" in
-  menu)           run_interactive_menu ;;
-  guide)          print_script_guide ;;
-  flow)           run_comprehensive_check_flow ;;
-  check)          run_quick_check_flow ;;
-  contracts-sync) run_contracts_generate_and_verify no ;;
-  contracts)      "$ROOT_DIR/scripts/verify-contracts.sh" ;;
-  fmt)            run_rust_fmt_fix ;;
-  openspec)       run_openspec_validate_both ;;
-  build)          run_build_flow ;;
-  infra-up)       "$ROOT_DIR/scripts/infra-up.sh" ;;
-  infra-down)     "$ROOT_DIR/scripts/infra-down.sh" ;;
-  infra-purge)    "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
-  db-init)        run_db_migrate_seed ;;
-  -h|--help)      usage; exit 0 ;;
+  menu)               run_interactive_menu ;;
+  guide)              print_script_guide ;;
+  update)             run_update_all_business ;;
+  update-api)         run_single_service_refresh '重编译并启动 API' '重编译 rhenium-api 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-api' rebuild_and_start_service rhenium-api ;;
+  update-judger)      run_single_service_refresh '重编译并启动 Judger' '重编译 rhenium-judger 镜像并等待健康检查通过。' 'docker compose -f deploy/compose.dev.yml up -d --build --wait rhenium-judger' rebuild_and_start_service rhenium-judger ;;
+  restart-frontend)   run_single_service_refresh '重启前端容器' '重启 frontend (Vite+) 容器使配置变更生效。' 'docker compose -f deploy/compose.dev.yml restart frontend' restart_or_start_service frontend ;;
+  reinstall-frontend) run_reinstall_frontend ;;
+  restart-nginx)      run_single_service_refresh '重启 Nginx 容器' '重启 nginx 容器使代理规则变更生效。' 'docker compose -f deploy/compose.dev.yml restart nginx' restart_or_start_service nginx ;;
+  logs-api)           run_view_logs 'rhenium-api' rhenium-api ;;
+  logs-judger)        run_view_logs 'rhenium-judger' rhenium-judger ;;
+  logs-frontend)      run_view_logs 'frontend' frontend ;;
+  logs)               run_view_logs 'api + judger + frontend' rhenium-api rhenium-judger frontend ;;
+  flow)               run_comprehensive_check_flow ;;
+  check)              run_quick_check_flow ;;
+  contracts-sync)     run_contracts_generate_and_verify no ;;
+  contracts)          "$ROOT_DIR/scripts/verify-contracts.sh" ;;
+  fmt)                run_rust_fmt_fix ;;
+  openspec)           run_openspec_validate_both ;;
+  build)              run_build_flow ;;
+  infra-up)           "$ROOT_DIR/scripts/infra-up.sh" ;;
+  infra-down)         "$ROOT_DIR/scripts/infra-down.sh" ;;
+  infra-purge)        "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
+  db-init)            run_db_migrate_seed ;;
+  -h|--help)          usage; exit 0 ;;
   *)
     printf '未知命令：%s。使用 --help 查看用法。\n' "$1" >&2
     exit 2

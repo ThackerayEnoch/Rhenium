@@ -58,6 +58,13 @@ esac
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 BACKEND_DIR="$ROOT_DIR/backend"
+
+for _tool_bin in "$HOME/.cargo/bin" "$HOME/.local/share/pnpm/bin" "$HOME/.local/share/pnpm" "$HOME/.local/bin"; do
+  if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
+    PATH="$_tool_bin:$PATH"
+  fi
+done
+export PATH
 MANIFEST="$BACKEND_DIR/Cargo.toml"
 
 if [[ ! -f "$MANIFEST" ]]; then

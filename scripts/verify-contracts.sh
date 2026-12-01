@@ -49,6 +49,13 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rhenium-contracts.XXXXXX")" || exit 2
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+for _tool_bin in "$HOME/.cargo/bin" "$HOME/.local/share/pnpm/bin" "$HOME/.local/share/pnpm" "$HOME/.local/bin"; do
+  if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
+    PATH="$_tool_bin:$PATH"
+  fi
+done
+export PATH
+
 BOLD='' DIM='' GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
   BOLD=$'\e[1m'
@@ -124,6 +131,51 @@ printf '  %s仓库根目录:%s   %s\n' "$DIM" "$RESET" "$ROOT_DIR"
 printf '  %s临时导出目录:%s %s（校验结束后自动清理）\n' "$DIM" "$RESET" "$TMP_DIR"
 printf '%s%s%s\n' "$DIM" "$RULE" "$RESET"
 
+ensure_rust_builder_image() {
+  docker build --target builder -f "$ROOT_DIR/deploy/docker/Dockerfile.api" -t rhenium-rust-builder:dev "$ROOT_DIR"
+}
+
+export_tmp_openapi() {
+  if command -v cargo >/dev/null 2>&1; then
+    cargo run --locked --manifest-path "$ROOT_DIR/backend/Cargo.toml" \
+      -p rhenium-api --bin gen_openapi -- --out "$TMP_DIR/openapi.json"
+  elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    printf '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出临时 OpenAPI ...\n'
+    ensure_rust_builder_image || return $?
+    docker run --rm \
+      -v "$TMP_DIR:/out" \
+      rhenium-rust-builder:dev \
+      cargo run --locked --manifest-path /app/backend/Cargo.toml \
+        -p rhenium-api --bin gen_openapi -- --out /out/openapi.json
+  else
+    printf '  %s✗ 未找到 cargo（~/.cargo/bin 也无可执行文件），且 Docker 不可用。%s\n' "$RED" "$RESET" >&2
+    return 127
+  fi
+}
+
+export_tmp_tsrs() {
+  mkdir -p "$TMP_DIR/ts"
+  if command -v cargo >/dev/null 2>&1; then
+    env TS_RS_EXPORT_DIR="$TMP_DIR/ts" cargo test --locked \
+      --manifest-path "$ROOT_DIR/backend/Cargo.toml" \
+      -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem \
+      -p rhenium-contest -p rhenium-submission export_bindings
+  elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    printf '  ℹ 宿主机未安装 cargo，自动切换至 Docker builder 容器导出临时 ts-rs ...\n'
+    ensure_rust_builder_image || return $?
+    docker run --rm \
+      -e TS_RS_EXPORT_DIR=/out \
+      -v "$TMP_DIR/ts:/out" \
+      rhenium-rust-builder:dev \
+      cargo test --locked --manifest-path /app/backend/Cargo.toml \
+        -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem \
+        -p rhenium-contest -p rhenium-submission export_bindings
+  else
+    printf '  %s✗ 未找到 cargo，且 Docker 不可用。%s\n' "$RED" "$RESET" >&2
+    return 127
+  fi
+}
+
 require_file "$ROOT_DIR/frontend/node_modules/.bin/openapi-typescript"
 require_file "$ROOT_DIR/frontend/node_modules/.bin/vp"
 
@@ -132,8 +184,7 @@ openapi_ok=1
 if ! run_step \
   '导出临时 OpenAPI 3.1 文档' \
   '运行 gen_openapi 到临时文件，避免改动 contracts/openapi.json。' \
-  cargo run --locked --manifest-path "$ROOT_DIR/backend/Cargo.toml" \
-    -p rhenium-api --bin gen_openapi -- --out "$TMP_DIR/openapi.json"; then
+  export_tmp_openapi; then
   openapi_ok=0
 fi
 
@@ -142,10 +193,7 @@ tsrs_ok=1
 if ! run_step \
   '导出临时 ts-rs 类型绑定' \
   '通过 TS_RS_EXPORT_DIR 重定向导出路径至临时目录。' \
-  env TS_RS_EXPORT_DIR="$TMP_DIR/ts" cargo test --locked \
-    --manifest-path "$ROOT_DIR/backend/Cargo.toml" \
-    -p rhenium-core -p rhenium-auth -p rhenium-user -p rhenium-problem \
-    -p rhenium-contest -p rhenium-submission export_bindings; then
+  export_tmp_tsrs; then
   tsrs_ok=0
 fi
 
