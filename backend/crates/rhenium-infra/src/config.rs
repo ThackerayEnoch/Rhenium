@@ -1,5 +1,6 @@
 use crate::db::PgConfig;
 use crate::mq::MqConfig;
+use std::path::{Component, PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct ApiConfig {
@@ -8,6 +9,7 @@ pub struct ApiConfig {
     pub redis_url: String,
     pub mq: MqConfig,
     pub judger_internal_url: String,
+    pub data_dir: PathBuf,
 }
 
 #[derive(Clone, Debug)]
@@ -17,10 +19,29 @@ pub struct JudgerConfig {
     pub go_judge_url: String,
     pub go_judge_token: String,
     pub max_concurrency: usize,
+    pub data_dir: PathBuf,
 }
 
 fn value(lookup: &impl Fn(&str) -> Option<String>, key: &str, default: &str) -> String {
     lookup(key).unwrap_or_else(|| default.to_owned())
+}
+
+fn data_dir(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<PathBuf> {
+    let raw = value(lookup, "DATA_DIR", "/data/rhenium");
+    let trimmed = raw.trim();
+    let path = PathBuf::from(trimmed);
+    if trimmed.is_empty()
+        || trimmed.contains(char::from(0))
+        || !path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(rhenium_core::AppError::internal(
+            "invalid data directory configuration",
+        ));
+    }
+    Ok(path)
 }
 
 fn mq_config(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<MqConfig> {
@@ -68,6 +89,7 @@ impl ApiConfig {
             redis_url: value(&lookup, "REDIS_URL", "redis://127.0.0.1:6379"),
             mq: mq_config(&lookup)?,
             judger_internal_url: value(&lookup, "JUDGER_INTERNAL_URL", "http://127.0.0.1:8090"),
+            data_dir: data_dir(&lookup)?,
         };
         config.postgres.validate()?;
         if config.redis_url.trim().is_empty()
@@ -114,6 +136,7 @@ impl JudgerConfig {
             go_judge_url: value(&lookup, "GO_JUDGE_URL", "http://127.0.0.1:5050"),
             go_judge_token: value(&lookup, "GO_JUDGE_TOKEN", ""),
             max_concurrency: concurrency,
+            data_dir: data_dir(&lookup)?,
         };
         if concurrency == 0
             || config.bind_addr.trim().is_empty()
@@ -139,6 +162,7 @@ mod tests {
         let config = JudgerConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
         assert_eq!(config.max_concurrency, 8);
         assert_eq!(config.mq.consumer_prefetch, 8);
+        assert_eq!(config.data_dir, std::path::PathBuf::from("/data/rhenium"));
     }
 
     #[test]
@@ -156,6 +180,42 @@ mod tests {
         assert_eq!(config.postgres.idle_timeout_secs, 600);
         assert_eq!(config.postgres.max_lifetime_secs, 1800);
         assert_eq!(config.mq.consumer_prefetch, 8);
+        assert_eq!(config.data_dir, std::path::PathBuf::from("/data/rhenium"));
+    }
+
+    #[test]
+    fn both_configs_validate_data_directory() {
+        let values = HashMap::from([("DATA_DIR".to_owned(), "/srv/rhenium-data".to_owned())]);
+        let lookup = |key: &str| values.get(key).cloned();
+        assert_eq!(
+            ApiConfig::from_lookup(lookup).unwrap().data_dir,
+            std::path::PathBuf::from("/srv/rhenium-data")
+        );
+        assert_eq!(
+            JudgerConfig::from_lookup(lookup).unwrap().data_dir,
+            std::path::PathBuf::from("/srv/rhenium-data")
+        );
+
+        for invalid in [
+            "",
+            "   ",
+            "./data",
+            "data/rhenium",
+            "/srv/../data",
+            "/tmp/..",
+        ] {
+            let values = HashMap::from([("DATA_DIR".to_owned(), invalid.to_owned())]);
+            let lookup = |key: &str| values.get(key).cloned();
+            assert!(ApiConfig::from_lookup(lookup).is_err());
+            assert!(JudgerConfig::from_lookup(lookup).is_err());
+        }
+        let values = HashMap::from([(
+            "DATA_DIR".to_owned(),
+            format!("/tmp/bad{}path", char::from(0)),
+        )]);
+        let lookup = |key: &str| values.get(key).cloned();
+        assert!(ApiConfig::from_lookup(lookup).is_err());
+        assert!(JudgerConfig::from_lookup(lookup).is_err());
     }
 
     #[test]

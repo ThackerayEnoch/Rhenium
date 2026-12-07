@@ -62,3 +62,26 @@ pub struct PageData<T> {
     pub page: u32,
     pub page_size: u32,
 }
+
+impl<T> PageData<T> {
+    pub fn new(items: Vec<T>, total: i64, page: u32, page_size: u32) -> Self {
+        Self {
+            items,
+            total,
+            page,
+            page_size,
+        }
+    }
+}
+
+#[cfg(test)]
+mod page_data_tests {
+    use super::PageData;
+
+    #[test]
+    fn constructor_preserves_existing_response_fields() {
+        let page = PageData::new(vec![1, 2], 9, 2, 5);
+        assert_eq!(page.items, vec![1, 2]);
+        assert_eq!((page.total, page.page, page.page_size), (9, 2, 5));
+    }
+}

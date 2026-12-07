@@ -1,3 +1,5 @@
+mod lock;
+pub use lock::LockLease;
 pub mod client;
 pub mod keys;
 

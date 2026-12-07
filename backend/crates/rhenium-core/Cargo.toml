@@ -4,10 +4,16 @@ edition.workspace = true
 version.workspace = true
 publish = false
 
+[features]
+default = []
+sqlx = ["dep:sqlx"]
+
 [lints]
 workspace = true
 
 [dependencies]
+time.workspace = true
+sqlx = { workspace = true, optional = true }
 axum.workspace = true
 serde.workspace = true
 serde_json.workspace = true

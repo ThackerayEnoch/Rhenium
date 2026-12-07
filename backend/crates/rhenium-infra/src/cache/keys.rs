@@ -73,6 +73,10 @@ pub enum RedisKey<'a> {
 }
 
 impl<'a> RedisKey<'a> {
+    pub fn is_lock_key(&self) -> bool {
+        matches!(self, Self::LockContestRank(_) | Self::LockCronJob(_))
+    }
+
     pub const TOKEN_TTL_SECS: u64 = 3600;
     pub const TOKEN_RENEW_THRESHOLD_SECS: i64 = 1800;
     pub const JUDGE_INTERMEDIATE_TTL_SECS: u64 = 30;
@@ -193,6 +197,21 @@ mod tests {
     use rhenium_core::{JudgeStatus, SubmissionId};
     use std::num::NonZeroI64;
     use std::time::Duration;
+
+    #[test]
+    fn lock_key_classification_is_explicit() {
+        let id = rhenium_core::ContestId(std::num::NonZeroI64::MIN);
+        assert!(RedisKey::LockContestRank(id).is_lock_key());
+        assert!(RedisKey::LockCronJob("contest_rank_flush").is_lock_key());
+        assert!(!RedisKey::LoginToken("token").is_lock_key());
+        assert!(!RedisKey::UserProfile(rhenium_core::UserId(
+            std::num::NonZeroI64::new(1).unwrap()
+        ))
+        .is_lock_key());
+        assert!(!RedisKey::SubmissionStatus(SubmissionId(std::num::NonZeroI64::MIN)).is_lock_key());
+        assert!(!RedisKey::JudgePendingQueue.is_lock_key());
+        assert!(!RedisKey::CacheInvalidatePubSub.is_lock_key());
+    }
 
     #[test]
     fn judge_key_formats_and_ttls_are_stable() {

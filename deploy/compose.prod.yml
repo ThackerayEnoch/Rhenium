@@ -43,6 +43,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.judger
     environment:
       JUDGER_BIND_ADDR: 0.0.0.0:8090
+      DATA_DIR: ${DATA_DIR:-/data/rhenium}
       GO_JUDGE_URL: http://go-judge:5050
       JUDGER_MAX_CONCURRENCY: ${JUDGER_MAX_CONCURRENCY:-8}
       AMQP_CONSUMER_PREFETCH: ${AMQP_CONSUMER_PREFETCH:-16}
@@ -63,6 +64,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.api
     environment:
       API_BIND_ADDR: 0.0.0.0:8080
+      DATA_DIR: ${DATA_DIR:-/data/rhenium}
       REDIS_URL: redis://redis:6379
       DATABASE_URL: postgres://${POSTGRES_USER:-rhenium}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rhenium}
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}

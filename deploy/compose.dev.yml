@@ -77,6 +77,7 @@ services:
     restart: unless-stopped
     environment:
       JUDGER_BIND_ADDR: 0.0.0.0:8090
+      DATA_DIR: ${DATA_DIR:-/data/rhenium}
       GO_JUDGE_URL: http://go-judge:5050
       GO_JUDGE_TOKEN: ${GO_JUDGE_TOKEN:-change_me_sandbox_token}
       JUDGER_MAX_CONCURRENCY: ${JUDGER_MAX_CONCURRENCY:-8}
@@ -102,6 +103,7 @@ services:
     restart: unless-stopped
     environment:
       API_BIND_ADDR: 0.0.0.0:8080
+      DATA_DIR: ${DATA_DIR:-/data/rhenium}
       REDIS_URL: redis://redis:6379
       DATABASE_URL: postgres://${POSTGRES_USER:-rhenium}:${POSTGRES_PASSWORD:-rhenium_dev_pass}@postgres:5432/${POSTGRES_DB:-rhenium}
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}

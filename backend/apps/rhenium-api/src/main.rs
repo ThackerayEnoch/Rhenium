@@ -10,7 +10,9 @@ use rhenium_infra::{
     cache::CacheClient,
     config::ApiConfig,
     db::{self, PgPool},
+    error_log::SystemErrorLogger,
     mq::MqClient,
+    storage::StoragePaths,
 };
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
@@ -27,12 +29,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = ApiConfig::from_lookup(|key| std::env::var(key).ok())?;
+    let storage = StoragePaths::new(config.data_dir.clone())?;
     let (pool, cache, mq) = connect_dependencies(&config).await?;
+    let (error_logger, error_log_worker) = SystemErrorLogger::spawn(pool.clone());
     let app_state = AppState {
         pool: pool.clone(),
         cache: cache.clone(),
         mq,
         judger_internal_url: config.judger_internal_url,
+        storage,
+        error_logger,
     };
 
     let public_routes = Router::new()
@@ -76,6 +82,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+    error_log_worker
+        .shutdown(std::time::Duration::from_secs(5))
+        .await;
     pool.close().await;
     Ok(())
 }
@@ -86,6 +95,8 @@ struct AppState {
     cache: CacheClient,
     mq: MqClient,
     judger_internal_url: String,
+    storage: StoragePaths,
+    error_logger: SystemErrorLogger,
 }
 
 impl FromRef<AppState> for CacheClient {
@@ -109,6 +120,18 @@ impl FromRef<AppState> for MqClient {
 impl FromRef<AppState> for String {
     fn from_ref(state: &AppState) -> Self {
         state.judger_internal_url.clone()
+    }
+}
+
+impl FromRef<AppState> for StoragePaths {
+    fn from_ref(state: &AppState) -> Self {
+        state.storage.clone()
+    }
+}
+
+impl FromRef<AppState> for SystemErrorLogger {
+    fn from_ref(state: &AppState) -> Self {
+        state.error_logger.clone()
     }
 }
 
@@ -225,5 +248,7 @@ mod tests {
         assert_from_ref::<PgPool>();
         assert_from_ref::<MqClient>();
         assert_from_ref::<String>();
+        assert_from_ref::<StoragePaths>();
+        assert_from_ref::<SystemErrorLogger>();
     }
 }
