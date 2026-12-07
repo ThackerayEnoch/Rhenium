@@ -57,6 +57,7 @@ $EnvFile = Join-Path $RootDir '.env'
 $EnvExample = Join-Path $RootDir '.env.example'
 $MigrationSql = Join-Path (Join-Path (Join-Path $RootDir 'db') 'migrations') '0001_init.sql'
 $SeedSql = Join-Path (Join-Path (Join-Path $RootDir 'db') 'seed') '001_init_rbac_languages.sql'
+. (Join-Path (Join-Path $ScriptDir 'lib') 'db-migrate.ps1')
 
 $UseColor = (-not [Console]::IsOutputRedirected) -and ([string]::IsNullOrEmpty($env:NO_COLOR))
 $Esc = [char]27
@@ -141,9 +142,12 @@ function Read-DotEnvMap([string]$Path) {
     return $map
 }
 
-function Invoke-PsqlFileInContainer([string]$SqlPath, [string]$PgUser, [string]$PgDb) {
+function Invoke-PsqlFileInContainer([string]$SqlPath, [string]$PgUser, [string]$PgDb, [switch]$Transactional) {
     $sqlText = ([System.IO.File]::ReadAllText($SqlPath, $utf8NoBom)) -replace "`r`n", "`n"
-    $sqlText | & docker compose --env-file $EnvFile -f $ComposeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $PgUser -d $PgDb
+    $psqlArgs = @('-v', 'ON_ERROR_STOP=1')
+    if ($Transactional) { $psqlArgs += '-1' }
+    $psqlArgs += @('-U', $PgUser, '-d', $PgDb)
+    $sqlText | & docker compose --env-file $EnvFile -f $ComposeFile exec -T postgres psql @psqlArgs
 }
 
 $TotalSw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -207,21 +211,9 @@ try {
             $pgUser = if ($envMap.ContainsKey('POSTGRES_USER')) { $envMap['POSTGRES_USER'] } else { 'rhenium' }
             $pgDb = if ($envMap.ContainsKey('POSTGRES_DB')) { $envMap['POSTGRES_DB'] } else { 'rhenium' }
 
-            $existsRaw = & docker compose --env-file $EnvFile -f $ComposeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb -tAc "SELECT to_regclass('public.user_account');"
-            if ($LASTEXITCODE -ne 0) { return }
-            $exists = (($existsRaw -join "`n").Trim())
-
-            if ([string]::IsNullOrEmpty($exists)) {
-                Write-Host '  -> 检测到空库，导入初始建表脚本 db\migrations\0001_init.sql ...'
-                Invoke-PsqlFileInContainer $MigrationSql $pgUser $pgDb
-                if ($LASTEXITCODE -ne 0) { return }
-            }
-            else {
-                Write-Host '  ℹ 检测到表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。'
-            }
-
+            Invoke-RheniumDbMigrations (Join-Path (Join-Path $RootDir 'db') 'migrations') $EnvFile $ComposeFile $pgUser $pgDb
             Write-Host '  -> 注入幂等初始化种子 db\seed\001_init_rbac_languages.sql ...'
-            Invoke-PsqlFileInContainer $SeedSql $pgUser $pgDb
+            Invoke-PsqlFileInContainer $SeedSql $pgUser $pgDb -Transactional
         }
     }
     else {

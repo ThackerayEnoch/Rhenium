@@ -46,6 +46,7 @@ while (( $# > 0 )); do
 done
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
+source "$ROOT_DIR/scripts/lib/db-migrate.sh"
 cd -- "$ROOT_DIR" || exit 2
 
 if (( infra_only == 1 )); then
@@ -149,22 +150,11 @@ init_db_in_container() {
   local pg_user="${POSTGRES_USER:-rhenium}"
   local pg_db="${POSTGRES_DB:-rhenium}"
 
-  local exists=''
-  exists="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-    psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" -tAc "SELECT to_regclass('public.user_account');")"
-  exists="$(printf '%s' "$exists" | tr -d '[:space:]')"
-
-  if [[ -z "$exists" ]]; then
-    printf '  -> 检测到空库，导入初始建表脚本 db/migrations/0001_init.sql ...\n'
-    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-      psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$MIGRATION_SQL"
-  else
-    printf '  ℹ 检测到表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。\n'
-  fi
-
+  local -a compose=(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres psql)
+  printf '  -> 按版本顺序应用数据库迁移...\n'
+  db_migrate_run "$ROOT_DIR/db/migrations" "${compose[@]}" -- -U "$pg_user" -d "$pg_db" || return $?
   printf '  -> 注入幂等初始化种子 db/seed/001_init_rbac_languages.sql ...\n'
-  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
-    psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$SEED_SQL"
+  "${compose[@]}" -v ON_ERROR_STOP=1 -1 -U "$pg_user" -d "$pg_db" < "$SEED_SQL"
 }
 
 TOTAL_START=$SECONDS

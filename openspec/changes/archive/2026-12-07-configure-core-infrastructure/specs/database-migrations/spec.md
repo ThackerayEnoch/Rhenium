@@ -1,0 +1,34 @@
+# Spec Delta
+
+## Purpose
+
+Defines how Rhenium applies PostgreSQL schema changes in a repeatable, ordered way while preserving data in databases initialized by earlier bootstrap scripts.
+
+## ADDED Requirements
+
+### Requirement: PostgreSQL migrations are applied once in numeric order
+The database bootstrap process MUST apply unapplied numbered SQL migration files in ascending version order and record each migration only after it succeeds.
+
+#### Scenario: Initialize a new database
+- **WHEN** the bootstrap process runs against an empty database with numbered migration files
+- **THEN** it applies the files in ascending numeric order
+- **AND** records each successfully applied migration
+- **AND** stops without recording a migration whose SQL execution fails
+
+#### Scenario: Continue an existing database initialized by migration 0001
+- **WHEN** the bootstrap process finds the existing schema created by `0001_init.sql` and no migration ledger entry for that baseline
+- **THEN** it records the baseline migration as applied without rerunning its non-idempotent DDL
+- **AND** applies later unapplied migrations in numeric order
+
+#### Scenario: Repeat bootstrap after migrations are applied
+- **WHEN** the bootstrap process runs again after all discovered migration files have successful ledger entries
+- **THEN** it does not reapply those migration files
+- **AND** preserves existing application data
+
+### Requirement: Submission judge versions have a non-null initial value
+Every submission row MUST carry a `judge_version` value suitable for compare-and-set protection of judge results.
+
+#### Scenario: Apply the submission judge-version migration
+- **WHEN** migration `0002_submission_judge_version.sql` is applied to a database whose submission table was created by `0001_init.sql`
+- **THEN** the submission table contains `judge_version BIGINT NOT NULL DEFAULT 1`
+- **AND** existing submission rows have `judge_version = 1`

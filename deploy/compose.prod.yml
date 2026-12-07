@@ -45,12 +45,9 @@ services:
       JUDGER_BIND_ADDR: 0.0.0.0:8090
       GO_JUDGE_URL: http://go-judge:5050
       JUDGER_MAX_CONCURRENCY: ${JUDGER_MAX_CONCURRENCY:-8}
-      REDIS_URL: redis://redis:6379
-      DATABASE_URL: postgres://${POSTGRES_USER:-rhenium}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rhenium}
+      AMQP_CONSUMER_PREFETCH: ${AMQP_CONSUMER_PREFETCH:-16}
       AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/%2f
     depends_on:
-      - postgres
-      - redis
       - rabbitmq
       - go-judge
     volumes:
@@ -68,7 +65,13 @@ services:
       API_BIND_ADDR: 0.0.0.0:8080
       REDIS_URL: redis://redis:6379
       DATABASE_URL: postgres://${POSTGRES_USER:-rhenium}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rhenium}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}
+      DB_MIN_CONNECTIONS: ${DB_MIN_CONNECTIONS:-2}
+      DB_ACQUIRE_TIMEOUT_SECS: ${DB_ACQUIRE_TIMEOUT_SECS:-5}
+      DB_IDLE_TIMEOUT_SECS: ${DB_IDLE_TIMEOUT_SECS:-600}
+      DB_MAX_LIFETIME_SECS: ${DB_MAX_LIFETIME_SECS:-1800}
       AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/%2f
+      AMQP_CONSUMER_PREFETCH: ${AMQP_CONSUMER_PREFETCH:-16}
       JUDGER_INTERNAL_URL: http://rhenium-judger:8090
     depends_on:
       - postgres

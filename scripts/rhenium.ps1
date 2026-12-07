@@ -62,6 +62,7 @@ if ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RootDir = (Resolve-Path (Join-Path $ScriptDir '..')).Path
+. (Join-Path (Join-Path $ScriptDir 'lib') 'db-migrate.ps1')
 $BackendDir = Join-Path $RootDir 'backend'
 $Manifest = Join-Path $BackendDir 'Cargo.toml'
 $FrontendDir = Join-Path $RootDir 'frontend'
@@ -255,8 +256,8 @@ function Invoke-ComprehensiveCheckFlow {
     Invoke-FlowStep '刷新安全公告库 (cargo-deny)' '刷新本机 RustSec 公告缓存（需联网，离线环境预期失败）。' 'cargo deny --manifest-path backend/Cargo.toml fetch db' {
         & cargo deny --manifest-path $Manifest fetch db
     }
-    Invoke-FlowStep '依赖策略检查 (cargo-deny)' '依据 backend\deny.toml 校验公告、禁用项与来源（跳过 licenses）。' 'cargo deny --manifest-path backend/Cargo.toml --locked check --hide-inclusion-graph advisories bans sources' {
-        & cargo deny --manifest-path $Manifest --locked check --hide-inclusion-graph advisories bans sources
+    Invoke-FlowStep '依赖策略检查 (cargo-deny)' '依据 backend\deny.toml 全量校验公告、禁用项、许可证与来源。' 'cargo deny --manifest-path backend/Cargo.toml --locked check --hide-inclusion-graph all' {
+        & cargo deny --manifest-path $Manifest --locked check --hide-inclusion-graph all
     }
     $lockFile = Join-Path $BackendDir 'Cargo.lock'
     Invoke-FlowStep 'RustSec 漏洞扫描 (cargo-audit)' '对照 RustSec 公告库扫描 backend\Cargo.lock 中的已知 CVE 漏洞。' 'cargo audit --file backend/Cargo.lock' {
@@ -546,24 +547,13 @@ function Invoke-DbMigrateSeed {
     $migSql = Join-Path (Join-Path (Join-Path $RootDir 'db') 'migrations') '0001_init.sql'
     $seedSql = Join-Path (Join-Path (Join-Path $RootDir 'db') 'seed') '001_init_rbac_languages.sql'
 
-    Reset-Flow 2 '容器内幂等初始化数据库' '通过 postgres 容器内 psql 完成首次建表与幂等种子注入，无需宿主机装 sqlx/psql。'
+    Reset-Flow 1 '容器内幂等初始化数据库' '通过 postgres 容器内 psql 完成首次建表与幂等种子注入，无需宿主机装 sqlx/psql。'
 
-    Invoke-FlowStep '检测并初始化核心表结构' '空库导入 db\migrations\0001_init.sql，已有库保留数据。' 'docker compose exec -T postgres psql < db/migrations/0001_init.sql' {
-        $existsRaw = Invoke-DevCompose @('exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', $pgUser, '-d', $pgDb, '-tAc', "SELECT to_regclass('public.user_account');")
+    Invoke-FlowStep '检测并初始化核心表结构' '按版本顺序应用数据库迁移，并为每个成功版本写入账本。' 'scripts\lib\db-migrate.ps1 + docker compose exec postgres psql' {
+        Invoke-RheniumDbMigrations (Join-Path (Join-Path $RootDir 'db') 'migrations') $script:DevEnvFile $script:DevComposeFile $pgUser $pgDb
         if ($LASTEXITCODE -ne 0) { return }
-        $exists = (($existsRaw -join "`n").Trim())
-        if ([string]::IsNullOrEmpty($exists)) {
-            $sqlText = ([System.IO.File]::ReadAllText($migSql, $utf8NoBom)) -replace "`r`n", "`n"
-            $sqlText | & docker compose --env-file $script:DevEnvFile -f $script:DevComposeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
-        }
-        else {
-            Write-Host '  ℹ 表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。'
-        }
-    }
-
-    Invoke-FlowStep '注入幂等初始化种子数据' '导入角色、系统配置与默认语言（ON CONFLICT DO NOTHING）。' 'docker compose exec -T postgres psql < db/seed/001_init_rbac_languages.sql' {
         $seedText = ([System.IO.File]::ReadAllText($seedSql, $utf8NoBom)) -replace "`r`n", "`n"
-        $seedText | & docker compose --env-file $script:DevEnvFile -f $script:DevComposeFile exec -T postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
+        $seedText | & docker compose --env-file $script:DevEnvFile -f $script:DevComposeFile exec -T postgres psql -v ON_ERROR_STOP=1 -1 -U $pgUser -d $pgDb
     }
 
     return (Show-FlowSummary '数据库初始化结果汇总')

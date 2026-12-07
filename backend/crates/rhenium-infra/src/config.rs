@@ -1,12 +1,222 @@
-use serde::{Deserialize, Serialize};
+use crate::db::PgConfig;
+use crate::mq::MqConfig;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct AppConfig {
+#[derive(Clone, Debug)]
+pub struct ApiConfig {
     pub bind_addr: String,
+    pub postgres: PgConfig,
     pub redis_url: String,
-    pub database_url: String,
-    pub amqp_url: String,
+    pub mq: MqConfig,
     pub judger_internal_url: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct JudgerConfig {
+    pub bind_addr: String,
+    pub mq: MqConfig,
     pub go_judge_url: String,
     pub go_judge_token: String,
+    pub max_concurrency: usize,
+}
+
+fn value(lookup: &impl Fn(&str) -> Option<String>, key: &str, default: &str) -> String {
+    lookup(key).unwrap_or_else(|| default.to_owned())
+}
+
+fn mq_config(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<MqConfig> {
+    let consumer_prefetch = value(&lookup, "AMQP_CONSUMER_PREFETCH", "8")
+        .parse::<u16>()
+        .map_err(rhenium_core::AppError::internal)?;
+    let config = MqConfig {
+        amqp_url: value(&lookup, "AMQP_URL", &MqConfig::default().amqp_url),
+        consumer_prefetch,
+    };
+    config.validate()?;
+    Ok(config)
+}
+
+impl ApiConfig {
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<Self> {
+        let defaults = PgConfig::default();
+        let postgres = PgConfig {
+            database_url: value(
+                &lookup,
+                "DATABASE_URL",
+                "postgres://rhenium:rhenium@127.0.0.1:5432/rhenium",
+            ),
+            max_connections: parsed_value(&lookup, "DB_MAX_CONNECTIONS", defaults.max_connections)?,
+            min_connections: parsed_value(&lookup, "DB_MIN_CONNECTIONS", defaults.min_connections)?,
+            acquire_timeout_secs: parsed_value(
+                &lookup,
+                "DB_ACQUIRE_TIMEOUT_SECS",
+                defaults.acquire_timeout_secs,
+            )?,
+            idle_timeout_secs: parsed_value(
+                &lookup,
+                "DB_IDLE_TIMEOUT_SECS",
+                defaults.idle_timeout_secs,
+            )?,
+            max_lifetime_secs: parsed_value(
+                &lookup,
+                "DB_MAX_LIFETIME_SECS",
+                defaults.max_lifetime_secs,
+            )?,
+        };
+        let config = Self {
+            bind_addr: value(&lookup, "API_BIND_ADDR", "0.0.0.0:8080"),
+            postgres,
+            redis_url: value(&lookup, "REDIS_URL", "redis://127.0.0.1:6379"),
+            mq: mq_config(&lookup)?,
+            judger_internal_url: value(&lookup, "JUDGER_INTERNAL_URL", "http://127.0.0.1:8090"),
+        };
+        config.postgres.validate()?;
+        if config.redis_url.trim().is_empty()
+            || config.bind_addr.trim().is_empty()
+            || config.judger_internal_url.trim().is_empty()
+        {
+            return Err(rhenium_core::AppError::internal(
+                "invalid API configuration",
+            ));
+        }
+        Ok(config)
+    }
+}
+
+fn parsed_value<T>(
+    lookup: &impl Fn(&str) -> Option<String>,
+    key: &str,
+    default: T,
+) -> rhenium_core::AppResult<T>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display,
+{
+    lookup(key)
+        .map(|raw| raw.parse::<T>().map_err(rhenium_core::AppError::internal))
+        .unwrap_or(Ok(default))
+}
+
+impl JudgerConfig {
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<Self> {
+        let concurrency = value(&lookup, "JUDGER_MAX_CONCURRENCY", "8")
+            .parse::<usize>()
+            .map_err(rhenium_core::AppError::internal)?;
+        let config = Self {
+            bind_addr: value(&lookup, "JUDGER_BIND_ADDR", "0.0.0.0:8090"),
+            mq: mq_config(&lookup)?,
+            go_judge_url: value(&lookup, "GO_JUDGE_URL", "http://127.0.0.1:5050"),
+            go_judge_token: value(&lookup, "GO_JUDGE_TOKEN", ""),
+            max_concurrency: concurrency,
+        };
+        if concurrency == 0
+            || config.bind_addr.trim().is_empty()
+            || config.go_judge_url.trim().is_empty()
+        {
+            return Err(rhenium_core::AppError::internal(
+                "invalid judger configuration",
+            ));
+        }
+        Ok(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ApiConfig, JudgerConfig};
+    use std::collections::HashMap;
+
+    #[test]
+    fn judger_config_does_not_read_database_or_redis() {
+        let values = HashMap::from([("AMQP_URL".to_owned(), "amqp://localhost".to_owned())]);
+        let config = JudgerConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
+        assert_eq!(config.max_concurrency, 8);
+        assert_eq!(config.mq.consumer_prefetch, 8);
+    }
+
+    #[test]
+    fn rejects_non_positive_concurrency() {
+        let values = HashMap::from([("JUDGER_MAX_CONCURRENCY".to_owned(), "0".to_owned())]);
+        assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_err());
+    }
+
+    #[test]
+    fn api_config_has_default_pool_settings() {
+        let config = ApiConfig::from_lookup(|_| None).unwrap();
+        assert_eq!(config.postgres.max_connections, 20);
+        assert_eq!(config.postgres.min_connections, 2);
+        assert_eq!(config.postgres.acquire_timeout_secs, 5);
+        assert_eq!(config.postgres.idle_timeout_secs, 600);
+        assert_eq!(config.postgres.max_lifetime_secs, 1800);
+        assert_eq!(config.mq.consumer_prefetch, 8);
+    }
+
+    #[test]
+    fn api_config_loads_all_postgres_pool_overrides() {
+        let values = HashMap::from([
+            ("DB_MAX_CONNECTIONS".to_owned(), "40".to_owned()),
+            ("DB_MIN_CONNECTIONS".to_owned(), "4".to_owned()),
+            ("DB_ACQUIRE_TIMEOUT_SECS".to_owned(), "9".to_owned()),
+            ("DB_IDLE_TIMEOUT_SECS".to_owned(), "300".to_owned()),
+            ("DB_MAX_LIFETIME_SECS".to_owned(), "1200".to_owned()),
+        ]);
+        let config = ApiConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
+        assert_eq!(config.postgres.max_connections, 40);
+        assert_eq!(config.postgres.min_connections, 4);
+        assert_eq!(config.postgres.acquire_timeout_secs, 9);
+        assert_eq!(config.postgres.idle_timeout_secs, 300);
+        assert_eq!(config.postgres.max_lifetime_secs, 1200);
+    }
+
+    #[test]
+    fn api_config_rejects_malformed_or_invalid_postgres_pool_settings() {
+        for (key, value) in [
+            ("DB_MAX_CONNECTIONS", "invalid"),
+            ("DB_MIN_CONNECTIONS", "invalid"),
+            ("DB_ACQUIRE_TIMEOUT_SECS", "invalid"),
+            ("DB_IDLE_TIMEOUT_SECS", "invalid"),
+            ("DB_MAX_LIFETIME_SECS", "invalid"),
+            ("DB_MAX_CONNECTIONS", "0"),
+            ("DB_MIN_CONNECTIONS", "21"),
+            ("DB_ACQUIRE_TIMEOUT_SECS", "0"),
+            ("DB_IDLE_TIMEOUT_SECS", "0"),
+            ("DB_MAX_LIFETIME_SECS", "0"),
+            ("DB_MAX_CONNECTIONS", "4294967296"),
+            ("DB_ACQUIRE_TIMEOUT_SECS", "18446744073709551616"),
+        ] {
+            let values = HashMap::from([(key.to_owned(), value.to_owned())]);
+            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
+        }
+    }
+
+    #[test]
+    fn api_config_rejects_empty_judger_internal_url() {
+        for value in ["", "   "] {
+            let values = HashMap::from([("JUDGER_INTERNAL_URL".to_owned(), value.to_owned())]);
+            assert!(ApiConfig::from_lookup(|key| values.get(key).cloned()).is_err());
+        }
+    }
+
+    #[test]
+    fn both_configs_load_custom_prefetch_and_reject_invalid_values() {
+        let values = HashMap::from([("AMQP_CONSUMER_PREFETCH".to_owned(), "12".to_owned())]);
+        let lookup = |key: &str| values.get(key).cloned();
+        assert_eq!(
+            ApiConfig::from_lookup(lookup).unwrap().mq.consumer_prefetch,
+            12
+        );
+        assert_eq!(
+            JudgerConfig::from_lookup(lookup)
+                .unwrap()
+                .mq
+                .consumer_prefetch,
+            12
+        );
+
+        for value in ["invalid", "0"] {
+            let values = HashMap::from([("AMQP_CONSUMER_PREFETCH".to_owned(), value.to_owned())]);
+            let lookup = |key: &str| values.get(key).cloned();
+            assert!(ApiConfig::from_lookup(lookup).is_err());
+            assert!(JudgerConfig::from_lookup(lookup).is_err());
+        }
+    }
 }

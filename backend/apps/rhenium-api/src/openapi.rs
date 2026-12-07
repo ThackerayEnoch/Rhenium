@@ -1,8 +1,7 @@
 use rhenium_auth::AuthSession;
 use rhenium_contest::ContestSummaryDto;
-use rhenium_core::ErrorCode;
+use rhenium_core::{ErrorCode, JudgeTaskMessage};
 use rhenium_problem::ProblemSummaryDto;
-use rhenium_submission::JudgeTaskMessage;
 use rhenium_user::UserProfileDto;
 use utoipa::OpenApi;
 

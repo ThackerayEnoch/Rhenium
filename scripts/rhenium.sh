@@ -53,6 +53,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 BACKEND_DIR="$ROOT_DIR/backend"
 MANIFEST="$BACKEND_DIR/Cargo.toml"
 cd -- "$ROOT_DIR" || exit 2
+source "$ROOT_DIR/scripts/lib/db-migrate.sh"
 
 for _tool_bin in "$HOME/.cargo/bin" "$HOME/.local/share/pnpm/bin" "$HOME/.local/share/pnpm" "$HOME/.local/bin"; do
   if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
@@ -248,9 +249,9 @@ run_comprehensive_check_flow() {
 
   flow_step \
     '依赖策略检查 (cargo-deny)' \
-    '依据 backend/deny.toml 校验公告、禁用项与来源（跳过 licenses）。' \
-    'cargo deny --manifest-path backend/Cargo.toml --locked check --hide-inclusion-graph advisories bans sources' \
-    cargo deny --manifest-path "$MANIFEST" --locked check --hide-inclusion-graph advisories bans sources || true
+    '依据 backend/deny.toml 全量校验公告、禁用项、许可证与来源。' \
+    'cargo deny --manifest-path backend/Cargo.toml --locked check --hide-inclusion-graph all' \
+    cargo deny --manifest-path "$MANIFEST" --locked check --hide-inclusion-graph all || true
 
   flow_step \
     'RustSec 漏洞扫描 (cargo-audit)' \
@@ -630,32 +631,18 @@ run_db_migrate_seed() {
     return 1
   fi
 
-  flow_init 2 '容器内幂等初始化数据库' \
+  flow_init 1 '容器内幂等初始化数据库' \
     '通过 postgres 容器内 psql 完成首次建表与幂等种子注入，无需宿主机安装 sqlx/psql。'
 
-  init_schema_if_empty() {
-    local exists=''
-    exists="$(dev_compose exec -T postgres \
-      psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" -tAc "SELECT to_regclass('public.user_account');")" || return $?
-    exists="$(printf '%s' "$exists" | tr -d '[:space:]')"
-    if [[ -z "$exists" ]]; then
-      dev_compose exec -T postgres \
-        psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$ROOT_DIR/db/migrations/0001_init.sql"
-    else
-      printf '  ℹ 表 user_account 已存在，跳过 0001_init.sql 建表（保留已有数据）。\n'
-    fi
+  migrate_and_seed() {
+    local -a compose=(docker compose --env-file "$DEV_ENV_FILE" -f "$DEV_COMPOSE_FILE" exec -T postgres psql)
+    db_migrate_run "$ROOT_DIR/db/migrations" "${compose[@]}" -- -U "$pg_user" -d "$pg_db" || return $?
+    local -a compose_args_seed=(docker compose --env-file "$DEV_ENV_FILE" -f "$DEV_COMPOSE_FILE" exec -T postgres psql -v ON_ERROR_STOP=1 -1 -U "$pg_user" -d "$pg_db")
+    "${compose_args_seed[@]}" < "$ROOT_DIR/db/seed/001_init_rbac_languages.sql"
   }
 
-  inject_seed() {
-    dev_compose exec -T postgres \
-      psql -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" < "$ROOT_DIR/db/seed/001_init_rbac_languages.sql"
-  }
-
-  flow_step '检测并初始化核心表结构' '空库导入 db/migrations/0001_init.sql，已有库保留数据。' \
-    'docker compose exec -T postgres psql < db/migrations/0001_init.sql' init_schema_if_empty || true
-  flow_step '注入幂等初始化种子数据' '导入角色、系统配置与默认语言（ON CONFLICT DO NOTHING）。' \
-    'docker compose exec -T postgres psql < db/seed/001_init_rbac_languages.sql' inject_seed || true
-
+  flow_step '检测并初始化核心表结构' '按版本顺序应用数据库迁移，并为每个成功版本写入账本。' \
+    'scripts/lib/db-migrate.sh + docker compose exec postgres psql' migrate_and_seed || true
   flow_summary '数据库初始化结果汇总'
 }
 

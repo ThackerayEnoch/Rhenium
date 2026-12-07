@@ -2,10 +2,15 @@ mod openapi;
 
 use axum::middleware;
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use rhenium_auth::auth_middleware;
 use rhenium_core::{ApiResponse, AppResult};
-use rhenium_infra::cache::CacheClient;
+use rhenium_infra::{
+    cache::CacheClient,
+    config::ApiConfig,
+    db::{self, PgPool},
+    mq::MqClient,
+};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use utoipa::OpenApi;
@@ -20,13 +25,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let redis_url =
-        std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_owned());
-    let bind_addr = std::env::var("API_BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_owned());
-
-    let client = redis::Client::open(redis_url)?;
-    let conn_mgr = redis::aio::ConnectionManager::new(client).await?;
-    let cache = CacheClient::new(conn_mgr);
+    let config = ApiConfig::from_lookup(|key| std::env::var(key).ok())?;
+    let (pool, cache, mq) = connect_dependencies(&config).await?;
 
     let public_routes = Router::new()
         .route("/health", get(health))
@@ -47,12 +47,56 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(public_routes)
         .merge(protected_routes)
         .with_state(cache)
+        .layer(Extension(ApiInfrastructure {
+            _pool: pool,
+            _mq: mq,
+        }))
         .layer(TraceLayer::new_for_http());
 
-    let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
-    tracing::info!(addr = %bind_addr, "rhenium-api listening");
+    let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
+    tracing::info!(addr = %config.bind_addr, "rhenium-api listening");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[derive(Clone)]
+struct ApiInfrastructure {
+    _pool: PgPool,
+    _mq: MqClient,
+}
+
+async fn connect_dependencies(config: &ApiConfig) -> AppResult<(PgPool, CacheClient, MqClient)> {
+    assemble_dependencies(
+        async {
+            let pool = config.postgres.connect().await?;
+            db::ping(&pool).await?;
+            Ok(pool)
+        },
+        connect_redis(&config.redis_url),
+        config.mq.connect(),
+    )
+    .await
+}
+
+async fn assemble_dependencies<P, C, M>(
+    postgres: impl std::future::Future<Output = AppResult<P>>,
+    redis: impl std::future::Future<Output = AppResult<C>>,
+    mq: impl std::future::Future<Output = AppResult<M>>,
+) -> AppResult<(P, C, M)> {
+    let pool = postgres.await?;
+    let cache = redis.await?;
+    let mq = mq.await?;
+    Ok((pool, cache, mq))
+}
+
+async fn connect_redis(url: &str) -> AppResult<CacheClient> {
+    let client = redis::Client::open(url).map_err(rhenium_core::AppError::internal)?;
+    let conn_mgr = redis::aio::ConnectionManager::new(client)
+        .await
+        .map_err(rhenium_core::AppError::internal)?;
+    let cache = CacheClient::new(conn_mgr);
+    cache.ping().await?;
+    Ok(cache)
 }
 
 async fn health() -> AppResult<ApiResponse<String>> {
@@ -61,4 +105,39 @@ async fn health() -> AppResult<ApiResponse<String>> {
 
 async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
     Json(openapi::ApiDoc::openapi())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn dependency_assembly_fails_at_each_unavailable_service() {
+        let failure = async { Err::<(), _>(rhenium_core::AppError::internal("unavailable")) };
+        assert!(
+            assemble_dependencies(failure, async { Ok(()) }, async { Ok(()) })
+                .await
+                .is_err()
+        );
+        let failure = async { Err::<(), _>(rhenium_core::AppError::internal("unavailable")) };
+        assert!(
+            assemble_dependencies(async { Ok(()) }, failure, async { Ok(()) })
+                .await
+                .is_err()
+        );
+        let failure = async { Err::<(), _>(rhenium_core::AppError::internal("unavailable")) };
+        assert!(
+            assemble_dependencies(async { Ok(()) }, async { Ok(()) }, failure)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn health_response_remains_anonymous_and_unchanged() {
+        let response = health().await.unwrap();
+        assert_eq!(response.message, "success");
+        assert_eq!(response.data.as_deref(), Some("healthy"));
+        assert_eq!(response.code, rhenium_core::ErrorCode::Ok);
+    }
 }

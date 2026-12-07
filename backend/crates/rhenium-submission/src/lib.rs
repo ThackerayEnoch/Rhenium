@@ -1,23 +1,7 @@
 use axum::routing::get;
 use axum::Router;
-use rhenium_core::{ApiResponse, AppResult, ContestId, ProblemId, SubmissionId};
+use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::cache::CacheClient;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use utoipa::ToSchema;
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
-#[ts(export)]
-pub struct JudgeTaskMessage {
-    pub submit_id: SubmissionId,
-    pub problem_id: ProblemId,
-    pub judge_version: i64,
-    pub contest_id: Option<ContestId>,
-    /// Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`.
-    pub time_limit_ms: i32,
-    pub memory_limit_mb: i32,
-    pub stack_limit_mb: i32,
-}
 
 pub fn protected_routes() -> Router<CacheClient> {
     Router::new().route("/ping", get(ping_submission))

@@ -1,4 +1,4 @@
-use rhenium_core::{ContestId, NoticeId, ProblemId, UserId};
+use rhenium_core::{ContestId, NoticeId, ProblemId, SubmissionId, UserId};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy)]
@@ -58,6 +58,9 @@ pub enum RedisKey<'a> {
     ContestRank(ContestId),
     ContestEndNotified(ContestId),
 
+    JudgePendingQueue,
+    SubmissionStatus(SubmissionId),
+
     SystemConfigPublic,
     ImageBytes {
         parent_dir: &'a str,
@@ -72,6 +75,8 @@ pub enum RedisKey<'a> {
 impl<'a> RedisKey<'a> {
     pub const TOKEN_TTL_SECS: u64 = 3600;
     pub const TOKEN_RENEW_THRESHOLD_SECS: i64 = 1800;
+    pub const JUDGE_INTERMEDIATE_TTL_SECS: u64 = 30;
+    pub const JUDGE_TERMINAL_TTL_SECS: u64 = 1800;
 
     pub fn as_key(&self) -> String {
         match self {
@@ -101,6 +106,11 @@ impl<'a> RedisKey<'a> {
             }
             Self::ContestRank(cid) => format!("rhenium:contest:{cid}:rank"),
             Self::ContestEndNotified(cid) => format!("rhenium:contest:{cid}:end_notified"),
+
+            Self::JudgePendingQueue => "rhenium:judge:queue:pending".to_owned(),
+            Self::SubmissionStatus(submission_id) => {
+                format!("rhenium:judge:status:{submission_id}")
+            }
 
             Self::SystemConfigPublic => "rhenium:system:config:public".to_owned(),
             Self::ImageBytes {
@@ -149,6 +159,10 @@ impl<'a> RedisKey<'a> {
                 jitter_ratio: 0.15,
             },
             Self::ContestEndNotified(_) => TtlPolicy::Fixed(Duration::from_secs(86_400)),
+            Self::JudgePendingQueue => TtlPolicy::KeepTtl,
+            Self::SubmissionStatus(_) => {
+                TtlPolicy::Fixed(Duration::from_secs(Self::JUDGE_INTERMEDIATE_TTL_SECS))
+            }
             Self::ImageBytes { .. } => TtlPolicy::Jittered {
                 base: Duration::from_secs(3600),
                 jitter_ratio: 0.15,
@@ -159,5 +173,43 @@ impl<'a> RedisKey<'a> {
             }
             Self::CacheInvalidatePubSub => TtlPolicy::KeepTtl,
         }
+    }
+
+    pub fn judge_status_ttl(status: i16) -> TtlPolicy {
+        if matches!(status, 5..=7) {
+            TtlPolicy::Fixed(Duration::from_secs(Self::JUDGE_INTERMEDIATE_TTL_SECS))
+        } else {
+            TtlPolicy::Jittered {
+                base: Duration::from_secs(Self::JUDGE_TERMINAL_TTL_SECS),
+                jitter_ratio: 0.15,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RedisKey, TtlPolicy};
+    use rhenium_core::SubmissionId;
+    use std::num::NonZeroI64;
+    use std::time::Duration;
+
+    #[test]
+    fn judge_key_formats_and_ttls_are_stable() {
+        let submission_id = SubmissionId(NonZeroI64::new(42).unwrap());
+        assert_eq!(
+            RedisKey::JudgePendingQueue.as_key(),
+            "rhenium:judge:queue:pending"
+        );
+        assert_eq!(
+            RedisKey::SubmissionStatus(submission_id).as_key(),
+            "rhenium:judge:status:42"
+        );
+        assert_eq!(RedisKey::judge_status_ttl(6).resolve_secs(), Some(30));
+        assert!(
+            matches!(RedisKey::judge_status_ttl(0), TtlPolicy::Jittered { base, jitter_ratio } if base == Duration::from_secs(1800) && jitter_ratio == 0.15)
+        );
+        let ttl = RedisKey::judge_status_ttl(0).resolve_secs();
+        assert!(ttl.is_some_and(|seconds| (1530..=2070).contains(&seconds)));
     }
 }
