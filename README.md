@@ -20,17 +20,21 @@ Rhenium/
 │   └── apps/                   # rhenium-api (业务 API) & rhenium-judger (判题服务)
 ├── frontend/                   # Vite+ + React + TypeScript 单目录前端
 ├── db/
-│   ├── migrations/             # sqlx PostgreSQL 版本化 DDL（0001_init.sql 等）
+│   ├── migrations/             # PostgreSQL 版本化 DDL（0001_init.sql、0002_submission_judge_version.sql 等）
 │   ├── seed/                   # 幂等初始化 SQL
 │   └── legacy-migration/       # 旧 MySQL / HustOJ 导数迁库工具目录
 ├── deploy/
 │   ├── nginx/                  # dev.conf / prod.conf 反向代理配置
+│   ├── compose.dev.yml         # 全栈开发环境编排（基础设施 + 前后端 + Nginx）
 │   ├── compose.infra.yml       # 开发底座（PostgreSQL + Redis + RabbitMQ + go-judge）
 │   └── compose.prod.yml        # 生产全栈编排
 ├── docs/
+│   ├── architecture.md         # 仓库架构现状与已知安全/契约阻断项
 │   └── schema-and-requirements.md # 数据库结构与核心功能需求规范
 └── scripts/
-    ├── bootstrap-dev.sh        # 本地开发环境一键初始化
+    ├── infra-up.sh / .ps1      # 容器化基础设施启动与按序幂等迁移初始化
+    ├── rhenium.sh / .ps1       # 日常开发检查、建库与运维工具箱
+    ├── lib/db-migrate.sh/.ps1  # 编号迁移与 schema_migrations 账本共享脚本
     └── sync-contracts.sh       # 一键同步 Rust OpenAPI/TS -> frontend/src/api/generated/
 ```
 

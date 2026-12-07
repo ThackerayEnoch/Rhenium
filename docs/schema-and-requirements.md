@@ -39,19 +39,19 @@
 - **新增 `user_statistics` 表**：维护 `solved_count`（去重 AC 题数）、`submission_count`、`ac_count`、`last_solved_at`，通过覆盖索引 `idx_user_stats_rank (solved_count DESC, submission_count ASC, last_solved_at ASC)` 支撑毫秒级全站过题排行榜与个人主页统计。
 - **细化 `problem_statistics` 计数**：统计 `submission_count`（含 `CE`）、`ac_count`、`wa_count`、`tle_count`、`mle_count`、`re_count`、`ce_count`、`other_count`。
 - **数据库事务与一致性要求**：
-  1. `rhenium-judger` 写终态时须在 **同一 PostgreSQL 事务** 内先以 CAS 条件抢占终态（`UPDATE submission ... WHERE id = $1 AND status IN (5, 6, 7) RETURNING ...`），防止 RabbitMQ 重投双倍计数；
+  1. `rhenium-judger` 不直接连接数据库，评测完成后将结果写回 `judge.result` 队列；`rhenium-api` 消费 `judge.result` 写终态时须在 **同一 PostgreSQL 事务** 内先以 `judge_version` + CAS 条件抢占终态（`UPDATE submission ... WHERE id = $1 AND judge_version = $2 AND status IN (5, 6, 7) RETURNING ...`），防止 RabbitMQ 重投或重判乱序双倍计数；
   2. 竞赛内的 AC 提交**正常计入** `user_solved_problem` 与 `user_statistics`；
   3. 仅当某用户某题从“未 AC / 无记录”首次变为 `is_solved = TRUE` 时累加 `user_statistics.solved_count + 1`；
   4. 全部统计递增采用 `INSERT ... ON CONFLICT DO UPDATE` 原子累加，禁止先查后算；
   5. **重判（Rejudge）**：禁止旧版的 `-1` 反向扣减，改为重置 `submission.status = PENDING` 并由异步校准 SQL 按 `submission` 事实表 `COUNT(*) FILTER (WHERE ...)` 幂等重算覆盖。
 - **Redis 缓存一致性要求**：
-  - **个人统计（`rhenium:user:stats:{uid}`）**：`rhenium-judger` 提交事务 `COMMIT` 后发送 `DEL` 并触发 Redis Pub/Sub 失效 `rhenium-api` 本地 `moka` L1 缓存；
+  - **个人统计（`rhenium:user:stats:{uid}`）**：`rhenium-api` 消费 `judge.result` 提交事务 `COMMIT` 后发送 `DEL` 并触发 Redis Pub/Sub 失效各 `rhenium-api` 实例本地 `moka` L1 缓存；
   - **全站过题排行榜（`rhenium:user:rank:page:{page}`）**：采用 `15s` 短 TTL + `moka` Singleflight 请求合并，避免提交高峰频繁清榜引发缓存击穿。
 
 ### 2.3 题目合并样例与缓存版本号（`problem`、`problem_case`）
 - **样例合并**：原 `input_examples` + `output_examples` 合并为 `problem.examples`（`JSONB`，格式 `[{"input":"...","output":"..."}]`），前后端支持任意组样例展示而不限制单组。
 - **评测模式保留**：保留 `judge_mode`（`default`、`spj`、`interactive`）与 `spj_code`、`spj_language`。
-- **版本化缓存**：每次修改题目限制或更新测试点（`problem_case`），事务内递增 `problem.judge_version`，`rhenium-judger` 按 `rhenium:problem:{pid}:judge:v{version}` 无锁读取。
+- **版本化缓存**：每次修改题目限制或更新测试点（`problem_case`），事务内递增 `problem.judge_version`，`rhenium-api` 按 `rhenium:problem:{pid}:judge:v{version}` 无锁读取配置并打包至 `JudgeTaskMessage`；`rhenium-judger` 依据消息携带的 `judge_version` 读取本地挂载测试点文件，不直连 PostgreSQL 或 Redis 业务缓存。
 
 ### 2.4 竞赛准入拆分与赛内独立时空覆写（`contest`、`contest_problem`）
 - **明确权限与可见性分工**：

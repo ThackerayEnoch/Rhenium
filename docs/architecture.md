@@ -1,6 +1,6 @@
 # Rhenium Architecture and Readiness
 
-**Status date:** 2026-11-30. Facts below describe the checked-in implementation at this date; planned controls are labeled separately.
+**Status date:** 2026-12-07. Facts below describe the checked-in implementation at this date; planned controls are labeled separately.
 
 ## Repository boundaries
 
@@ -15,10 +15,26 @@ rhenium-infra -> rhenium-core
 rhenium-auth, rhenium-user, rhenium-problem, rhenium-contest,
 rhenium-submission, rhenium-monitor -> rhenium-core + rhenium-infra
 rhenium-api -> rhenium-core + rhenium-infra + auth/user/problem/contest/submission/monitor
-rhenium-judger -> rhenium-core + rhenium-infra + rhenium-submission
+rhenium-judger -> rhenium-core + rhenium-infra
 ```
 
-The workspace currently has 10 members. `rhenium-core` has no internal-crate dependencies, but it depends on Axum for `IntoResponse`; it is not fully transport-independent. Keep cross-domain orchestration out of this crate. The API binary currently composes module routers; future business orchestration should move into explicit application services rather than accumulate in `main.rs`.
+The workspace currently has 10 members. `rhenium-core` has no internal-crate dependencies (holding `JudgeTaskMessage` and shared core contracts), though it depends on Axum for `IntoResponse` and is not fully transport-independent. Keep cross-domain orchestration out of this crate. The API binary currently composes module routers; future business orchestration and `judge.result` consumption should live in dedicated application modules under `apps/rhenium-api` rather than accumulate in `main.rs`.
+
+**Target judge topology (stateless worker, planned):**
+- `rhenium-judger` runs as a stateless compute/sandbox worker with no PostgreSQL credentials, no Redis business cache access, and no dependencies on domain crates (`rhenium-submission`, etc.).
+- `rhenium-api` dispatches self-contained `JudgeTaskMessage` payloads to `judge.task`, and runs a background consumer on `judge.result` to persist terminal results (`judge_version` + CAS guard), update statistics atomically, and invalidate caches.
+- `rhenium-judger` pulls from `judge.task`, reads local mounted testcase files according to the task version, executes compilation/judging via `go-judge`, and publishes results back to `judge.result` (queue consumer/producer loops are pending implementation).
+
+## Core infrastructure and startup facts
+
+- `rhenium-infra` provides:
+  - `PgConfig` pool configuration (`DB_MAX_CONNECTIONS`, `DB_MIN_CONNECTIONS`, `DB_ACQUIRE_TIMEOUT_SECS`, `DB_IDLE_TIMEOUT_SECS`, `DB_MAX_LIFETIME_SECS` with defaults), fail-fast `PgPoolOptions::connect`, and `db::ping` (`SELECT 1`);
+  - Centralized `RedisKey` registration including `JudgePendingQueue` (`ZSet`) and `SubmissionStatus(SubmissionId)` (`String` JSON with 30s intermediate / jittered 1800s terminal TTL), `CacheClient` queue indexing, bounded `JudgeStatusCache`, and Lua monotonic CAS protection;
+  - RabbitMQ topology and client assembly (`rhenium.judge.exchange`, `judge.task`, `judge.result`, `judge.dlx`, `judge.task.dlq`, `judge.result.dlq`), publisher confirms, manual-ack `consume` (`no_ack: false`), and plain JSON payloads;
+  - Split `ApiConfig` and `JudgerConfig` so `rhenium-judger` does not read `DATABASE_URL` or `REDIS_URL`.
+- `rhenium-api` connects PostgreSQL, Redis, and RabbitMQ fail-fast before HTTP binding; `rhenium-judger` connects RabbitMQ fail-fast before HTTP binding. Queue consumer/producer loops and `judge.result` persistence handlers remain pending implementation.
+- `rhenium-core/src/judge.rs` keeps the existing schema-exported `JudgeTaskMessage` unchanged for contract stability and adds internal queue wire types (`InternalJudgeTask`, `InternalJudgeResult`, `JudgeResultState`) carrying distinct `problem_judge_version` and `submission_judge_version` fields.
+- `db/migrations/0002_submission_judge_version.sql` adds `submission.judge_version BIGINT NOT NULL DEFAULT 1`. Container `psql` bootstrap/init scripts (`scripts/infra-up.{sh,ps1}`, `scripts/rhenium.{sh,ps1}` via `scripts/lib/db-migrate.{sh,ps1}`) apply numbered migrations in ascending order with an atomic `schema_migrations` ledger and adopt verified `0001_init.sql` baselines.
 
 ## Runtime/API facts and known contract gap
 

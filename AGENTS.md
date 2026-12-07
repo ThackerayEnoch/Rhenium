@@ -6,7 +6,7 @@
 
 ## 一、仓库架构与唯一事实来源
 
-- **技术栈与拓扑**：Nginx 反代 + `rhenium-api`（模块化业务 API）+ `rhenium-judger`（异步判题机）+ `go-judge`（判题执行后端；隔离安全性尚未验证）+ `frontend`（Vite+ / React / TypeScript / pnpm）。
+- **技术栈与拓扑**：Nginx 反代 + `rhenium-api`（模块化业务 API、跨多域编排与 `judge.result` 落库消费者）+ `rhenium-judger`（无状态判题调度节点；不直连数据库，通过 `judge.task` / `judge.result` 双队列与 API 异步交互）+ `go-judge`（判题执行后端；隔离安全性尚未验证）+ `frontend`（Vite+ / React / TypeScript / pnpm）。
 - **数据库 Schema 唯一事实来源**：[db/migrations/0001_init.sql](db/migrations/0001_init.sql)（及后续按序编号迁移文件）。禁止凭记忆猜测表名或列名。
 - **需求基线文档**：[docs/schema-and-requirements.md](docs/schema-and-requirements.md)。
 - **API 契约共享**：OpenAPI (`utoipa`) 是 HTTP 路由、DTO 与安全要求的权威来源；`ts-rs` 仅用于有实际消费者的非 HTTP 跨边界类型。修改 DTO、路由或错误码后，显式运行 `make sync-contracts` 刷新生成物；普通验证使用 `make verify-contracts`，不得在验证中静默回写。禁止手改生成目录下的任何文件。
@@ -18,6 +18,7 @@
 - 修改前检查 Git 状态并阅读相关实现、迁移、生成契约和现有规范；保留所有既有 staged、unstaged 与 untracked 改动。
 - 涉及持久业务行为、API/数据库契约或跨模块功能时，先按 [OpenSpec 工作流](docs/standards/openspec-workflow.md) 建立并审阅 Change，再实施；认证授权、判题安全、数据库架构、公共契约等高影响变更必须先获人工审阅。
 - 不得臆造架构、API、表/列或安全属性；不得夹带重构、弱化安全、手改生成物或静默改变业务行为。发现计划外需求时先更新 Change，不擅自扩展范围。
+- 优先深挖现有依赖的能力与类型/文档再编写新实现，避免重复造轮子；选择满足当前需求的最简可靠实现，避免投机性过度抽象。对未对外暴露的内部废弃路径直接清理，不保留无用兼容垫片（涉及数据库迁移与公开契约的变更仍按 OpenSpec 流程审阅）。
 - 完成后运行适用验证并如实报告命令、结果、未覆盖项和风险；不得把未运行的检查说成通过。未经明确要求不提交。
 
 ## 三、Rust 编码铁律（受 `[workspace.lints]` 与 Clippy `-D warnings` 强制校验）
@@ -33,8 +34,9 @@
    - 本库禁用数据库外键；任何跨表写/删操作必须显式包裹在 `sqlx::Transaction` 事务内。
    - 严禁使用 `format!` 拼接 SQL，必须使用 `$1, $2` 参数化绑定。
    - 统计计数（`user_statistics`、`problem_statistics`）必须用单条原子 `INSERT ... ON CONFLICT DO UPDATE`，**严禁“先查再算再写”**；重判必须从 `submission` 事实表按 `COUNT(*) FILTER` 幂等重算，禁止 `-1` 反向扣减。
-   - 判题终态写入必须带 CAS 条件守卫（`WHERE status IN (5, 6, 7)`）。
+   - 判题终态写入由 `rhenium-api` 消费 `judge.result` 执行，必须带 `judge_version` 与 CAS 条件守卫（`WHERE id = $1 AND judge_version = $2 AND status IN (5, 6, 7)`）。
    - 列表与批量接口禁止在 `for` 循环中发起 N+1 查询。
+   - **写入归属唯一、读侧允许投影重叠**：核心表的 `INSERT`/`UPDATE`/`DELETE` 与关联缓存失效仅由其归属 Crate 负责，跨表联动写由编排层开启 `sqlx::Transaction` 并传入 `&mut Transaction` 组合调用；`rhenium-infra` 不存放业务表结构体。各业务 Crate 列表/榜单/详情查询可直接编写只读 `JOIN` 与按需字段的轻量 `FromRow`/DTO 投影，不维护全表实体。
 4. **缓存与安全规范**：
    - 严禁使用 `KEYS *`（在线用户等集合必须走 `ZSET` 或 `SCAN`）。
    - 数据修改事务 `COMMIT` 成功后必须显式调用 `CacheClient::invalidate_many(...)`；更新登录态必须用 `KEEPTTL` 保持过期时间。
@@ -43,12 +45,15 @@
 5. **Tokio 异步并发红线**：
    - 严禁在 `async fn` 中调用 `std::thread::sleep` 或重阻塞 `std::fs`；
    - 严禁将 `std::sync::MutexGuard` 跨越 `.await` 持有（`await_holding_lock` 已设为 deny）；
+   - `std::thread::sleep`、`std::env::{set_var,remove_var}`、`std::process::exit`、`std::mem::{transmute,forget}` 已由 `backend/clippy.toml` 的 `disallowed-methods` 与 `disallowed_methods = "deny"` 强制拦截；
    - 所有外部 HTTP / `go-judge` 调用必须显式设置超时与 `Semaphore` 并发限制。
-6. **分层职责与测试闭环**：
-   - Axum Handler 仅负责参数提取、权限校验、调用 Service 与返回 `ApiResponse<T>`；核心业务逻辑放在 Service/Domain 层以便单测。
-   - 涉及权限判定、ACM 罚时/排序、重判校准、IP CIDR 校验及缓存键逻辑时，必须附带对应单元测试。
+6. **模块组织、分层职责与测试闭环**：
+   - Axum Handler 仅负责 Extractor 参数提取、权限校验、调用业务函数并包装返回 `AppResult<ApiResponse<T>>`；内部 Service 与数据访问函数统一返回 `AppResult<T>`，不提前包裹 `ApiResponse`。
+   - 业务 Crate 内部按子业务能力垂直拆目录演进，避免单文件膨胀；优先使用 `pub async fn` 与显式参数传参，无多实现或测试替身需求时不引入单实现 `trait`。
+   - 业务 Crate 之间禁止相互依赖；跨多域用例编排与 `judge.result` 消费落库统一收口于 `apps/rhenium-api` 应用编排模块，不堆入 `main.rs` 或 `rhenium-core`。`rhenium-judger` 仅依赖 `rhenium-core` 与 `rhenium-infra`（无数据库依赖，也不依赖 `rhenium-submission`）。
+   - 涉及权限判定、ACM 罚时/排序、重判校准、IP CIDR 校验、结果回写幂等及缓存键逻辑时，必须附带对应单元测试。
 7. **依赖安全与工具链基线**：
-   - 新增或升级 Crate 依赖前必须经过漏洞公告与依赖来源审查（`cargo deny check advisories bans sources`、`cargo audit`），禁止在未说明原因的情况下引入多余或高风险依赖；定期用 `cargo machete` 审计冗余依赖但禁止盲目删除。
+   - 新增或升级 Crate 依赖前必须经过漏洞公告、许可证与依赖来源审查（`cargo deny check all`、`cargo audit`），禁止在未说明原因的情况下引入多余或高风险依赖；若确需临时豁免某个 RustSec 公告，必须在 `backend/deny.toml` 写明可达性/影响面、上游约束及复审截止日期。定期用 `cargo machete` 审计冗余依赖但禁止盲目删除。
 
 ---
 

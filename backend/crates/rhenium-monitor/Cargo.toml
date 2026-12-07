@@ -2,6 +2,7 @@
 name = "rhenium-monitor"
 edition.workspace = true
 version.workspace = true
+publish = false
 
 [lints]
 workspace = true

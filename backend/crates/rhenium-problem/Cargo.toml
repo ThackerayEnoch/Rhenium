@@ -2,6 +2,7 @@
 name = "rhenium-problem"
 edition.workspace = true
 version.workspace = true
+publish = false
 
 [lints]
 workspace = true

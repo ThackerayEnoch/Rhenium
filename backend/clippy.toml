@@ -1,4 +1,48 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+suppress-restriction-lint-in-const = true
+
+cognitive-complexity-threshold = 20
+excessive-nesting-threshold = 5
 too-many-lines-threshold = 80
+too-many-arguments-threshold = 7
+type-complexity-threshold = 250
+struct-field-name-threshold = 8
+enum-variant-size-threshold = 200
+pass-by-value-size-limit = 128
+trivial-copy-size-limit = 8
+large-error-threshold = 128
+
+doc-valid-idents = [
+    "GitHub",
+    "GitLab",
+    "API",
+    "HTTP",
+    "HTTPS",
+    "JSON",
+    "UUID",
+    "WebSocket",
+    "OAuth",
+    "GraphQL",
+    "IPv4",
+    "IPv6",
+    "OpenAPI",
+    "OpenTelemetry",
+    "PostgreSQL",
+    "Redis",
+    "RabbitMQ",
+    "TODO",
+    "FIXME",
+]
+
+disallowed-methods = [
+    { path = "std::env::set_var", reason = "Not thread-safe; use a dedicated config struct" },
+    { path = "std::env::remove_var", reason = "Not thread-safe; use a dedicated config struct" },
+    { path = "std::mem::transmute", reason = "Use safe alternatives: from_bits, as_ptr, bytemuck" },
+    { path = "std::mem::forget", reason = "Use ManuallyDrop instead of mem::forget" },
+    { path = "std::process::exit", reason = "Unwinds nothing; return from main or use a Result" },
+    { path = "std::thread::sleep", reason = "In async code use tokio::time::sleep; in sync code justify with #[allow]" },
+]

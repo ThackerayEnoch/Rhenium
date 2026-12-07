@@ -27,7 +27,7 @@ Rhenium Rust 后端质量与依赖审计脚本
   3. Workspace 编译检查   cargo check --workspace --all-targets --locked
   4. 单元测试 (Nextest)   cargo nextest run --profile ci --workspace --locked
   5. 刷新安全公告库       cargo deny fetch db (需联网，离线环境可能失败)
-  6. 依赖策略检查         cargo deny check advisories bans sources (不含 licenses)
+  6. 依赖策略检查         cargo deny check all (advisories / bans / licenses / sources)
   7. RustSec 漏洞扫描     cargo audit --file backend/Cargo.lock
   8. 冗余依赖扫描         cargo machete backend (仅作人工复核线索，不自动删除)
 
@@ -202,9 +202,9 @@ run_check \
 
 run_check \
   '依赖策略检查 (cargo-deny)' \
-  '依据 backend/deny.toml 校验漏洞公告、禁用项与依赖来源（按当前基线跳过 licenses）。' \
-  'cargo deny --manifest-path backend/Cargo.toml --locked check --hide-inclusion-graph advisories bans sources' \
-  cargo deny --manifest-path "$MANIFEST" --locked check --hide-inclusion-graph advisories bans sources
+  '依据 backend/deny.toml 全量校验漏洞公告、禁用项、许可证与依赖来源。' \
+  'cargo deny --manifest-path backend/Cargo.toml --locked check --hide-inclusion-graph all' \
+  cargo deny --manifest-path "$MANIFEST" --locked check --hide-inclusion-graph all
 
 run_check \
   'RustSec 漏洞扫描 (cargo-audit)' \
