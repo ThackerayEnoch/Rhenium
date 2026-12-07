@@ -144,10 +144,8 @@ impl AppError {
     pub fn internal(err: impl std::fmt::Display) -> Self {
         Self::Internal(err.to_string())
     }
-}
 
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
+    fn into_response_parts(self) -> (StatusCode, ApiResponse<serde_json::Value>) {
         let trace_id = Uuid::now_v7().to_string();
 
         match self {
@@ -155,26 +153,88 @@ impl IntoResponse for AppError {
                 code,
                 message,
                 details,
-            } => {
-                let status = code.default_http_status();
-                let body = ApiResponse {
+            } => (
+                code.default_http_status(),
+                ApiResponse {
                     code,
                     message,
                     data: details,
                     trace_id,
-                };
-                (status, Json(body)).into_response()
-            }
+                },
+            ),
             Self::Internal(err_msg) => {
                 tracing::error!(trace_id = %trace_id, error = %err_msg, "Unhandled internal error");
-                let body: ApiResponse<()> = ApiResponse {
-                    code: ErrorCode::InternalError,
-                    message: "服务器内部错误，请凭 trace_id 联系管理员".to_owned(),
-                    data: None,
-                    trace_id,
-                };
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response()
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ApiResponse {
+                        code: ErrorCode::InternalError,
+                        message: "服务器内部错误，请凭 trace_id 联系管理员".to_owned(),
+                        data: None,
+                        trace_id,
+                    },
+                )
             }
+        }
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let (status, body) = self.into_response_parts();
+        (status, Json(body)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppError, ErrorCode};
+    use axum::http::StatusCode;
+
+    #[test]
+    fn internal_errors_hide_sensitive_text_and_return_generic_envelope() {
+        let (status, body) =
+            AppError::internal("sensitive postgres password or stack trace").into_response_parts();
+        let encoded = serde_json::to_string(&body).expect("ApiResponse serializes");
+
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body.code, ErrorCode::InternalError);
+        assert!(body.data.is_none());
+        assert!(!body.trace_id.is_empty());
+        assert!(!encoded.contains("sensitive postgres password or stack trace"));
+    }
+
+    #[test]
+    fn business_errors_map_statuses_and_preserve_details() {
+        let cases = [
+            (ErrorCode::BadRequest, StatusCode::BAD_REQUEST),
+            (ErrorCode::AuthUnauthorized, StatusCode::UNAUTHORIZED),
+            (ErrorCode::PermForbidden, StatusCode::FORBIDDEN),
+            (ErrorCode::UserNotFound, StatusCode::NOT_FOUND),
+            (ErrorCode::UserAlreadyExists, StatusCode::CONFLICT),
+            (ErrorCode::RateLimitExceeded, StatusCode::TOO_MANY_REQUESTS),
+            (
+                ErrorCode::ServiceUnavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+        ];
+
+        for (code, expected_status) in cases {
+            let (status, body) = AppError::biz_with_details(
+                code,
+                "business error",
+                serde_json::json!({"field": "name"}),
+            )
+            .into_response_parts();
+            assert_eq!(status, expected_status);
+            assert_eq!(body.code, code);
+            assert_eq!(body.data, Some(serde_json::json!({"field": "name"})));
+            assert!(!body.trace_id.is_empty());
+
+            let (status, body) = AppError::biz(code, "business error").into_response_parts();
+            assert_eq!(status, expected_status);
+            assert_eq!(body.code, code);
+            assert!(body.data.is_none());
+            assert!(!body.trace_id.is_empty());
         }
     }
 }

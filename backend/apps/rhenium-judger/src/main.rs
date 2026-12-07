@@ -1,11 +1,12 @@
-use axum::Router;
 use axum::routing::{get, post};
-use rhenium_core::{ApiResponse, AppResult};
+use axum::Router;
+use rhenium_core::{ApiResponse, AppError, AppResult};
 use rhenium_infra::{
     config::JudgerConfig,
     mq::{MqClient, MqConfig},
 };
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Semaphore;
 use tracing_subscriber::EnvFilter;
 
@@ -13,6 +14,8 @@ use tracing_subscriber::EnvFilter;
 struct JudgerState {
     sandbox_permits: Arc<Semaphore>,
     go_judge_url: String,
+    #[allow(dead_code)]
+    go_judge_token: String,
     _mq: MqClient,
     #[allow(dead_code)]
     http: reqwest::Client,
@@ -34,8 +37,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = JudgerState {
         sandbox_permits: Arc::new(Semaphore::new(config.max_concurrency)),
         go_judge_url: config.go_judge_url,
+        go_judge_token: config.go_judge_token,
         _mq: mq,
-        http: reqwest::Client::new(),
+        http: build_http_client()?,
     };
 
     let app = Router::new()
@@ -47,8 +51,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!(addr = %config.bind_addr, "rhenium-judger listening");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
     Ok(())
+}
+
+fn build_http_client() -> AppResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(180))
+        .build()
+        .map_err(AppError::internal)
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(%error, "failed to listen for Ctrl-C");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => tracing::error!(%error, "failed to listen for SIGTERM"),
+        }
+    };
+
+    #[cfg(unix)]
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+
+    #[cfg(not(unix))]
+    ctrl_c.await;
+
+    tracing::info!("shutdown signal received");
 }
 
 async fn connect_required_mq(config: &MqConfig) -> AppResult<MqClient> {
@@ -85,9 +128,14 @@ fn validate_task_contract(task: &rhenium_core::JudgeTaskMessage) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{JudgerConfig, connect_required_mq};
+    use super::{build_http_client, connect_required_mq, JudgerConfig};
     use std::collections::HashMap;
     use std::time::Duration;
+
+    #[test]
+    fn builds_http_client_with_bounded_timeouts() {
+        assert!(build_http_client().is_ok());
+    }
 
     #[tokio::test]
     async fn judger_requires_rabbitmq_before_startup_can_continue() {

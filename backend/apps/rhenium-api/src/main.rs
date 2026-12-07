@@ -1,8 +1,9 @@
 mod openapi;
 
+use axum::extract::FromRef;
 use axum::middleware;
 use axum::routing::get;
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use rhenium_auth::auth_middleware;
 use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::{
@@ -27,42 +28,117 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = ApiConfig::from_lookup(|key| std::env::var(key).ok())?;
     let (pool, cache, mq) = connect_dependencies(&config).await?;
+    let app_state = AppState {
+        pool: pool.clone(),
+        cache: cache.clone(),
+        mq,
+        judger_internal_url: config.judger_internal_url,
+    };
 
     let public_routes = Router::new()
         .route("/health", get(health))
         .route("/api-docs/openapi.json", get(openapi_json))
-        .nest("/api/user", rhenium_user::public_routes())
-        .nest("/api/problem", rhenium_problem::public_routes())
-        .nest("/api/contest", rhenium_contest::public_routes());
+        .nest(
+            "/api/user",
+            rhenium_user::public_routes().with_state::<AppState>(app_state.cache.clone()),
+        )
+        .nest(
+            "/api/problem",
+            rhenium_problem::public_routes().with_state::<AppState>(app_state.cache.clone()),
+        )
+        .nest(
+            "/api/contest",
+            rhenium_contest::public_routes().with_state::<AppState>(app_state.cache.clone()),
+        );
 
     let protected_routes = Router::new()
-        .nest("/api/submission", rhenium_submission::protected_routes())
-        .nest("/api/admin/monitor", rhenium_monitor::admin_routes())
+        .nest(
+            "/api/submission",
+            rhenium_submission::protected_routes().with_state::<AppState>(app_state.cache.clone()),
+        )
+        .nest(
+            "/api/admin/monitor",
+            rhenium_monitor::admin_routes().with_state::<AppState>(app_state.cache.clone()),
+        )
         .route_layer(middleware::from_fn_with_state(
-            cache.clone(),
+            app_state.clone(),
             auth_middleware,
         ));
 
     let app = Router::new()
         .merge(public_routes)
         .merge(protected_routes)
-        .with_state(cache)
-        .layer(Extension(ApiInfrastructure {
-            _pool: pool,
-            _mq: mq,
-        }))
+        .with_state(app_state)
         .layer(TraceLayer::new_for_http());
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!(addr = %config.bind_addr, "rhenium-api listening");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    pool.close().await;
     Ok(())
 }
 
 #[derive(Clone)]
-struct ApiInfrastructure {
-    _pool: PgPool,
-    _mq: MqClient,
+struct AppState {
+    pool: PgPool,
+    cache: CacheClient,
+    mq: MqClient,
+    judger_internal_url: String,
+}
+
+impl FromRef<AppState> for CacheClient {
+    fn from_ref(state: &AppState) -> Self {
+        state.cache.clone()
+    }
+}
+
+impl FromRef<AppState> for PgPool {
+    fn from_ref(state: &AppState) -> Self {
+        state.pool.clone()
+    }
+}
+
+impl FromRef<AppState> for MqClient {
+    fn from_ref(state: &AppState) -> Self {
+        state.mq.clone()
+    }
+}
+
+impl FromRef<AppState> for String {
+    fn from_ref(state: &AppState) -> Self {
+        state.judger_internal_url.clone()
+    }
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(%error, "failed to listen for Ctrl-C");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => tracing::error!(%error, "failed to listen for SIGTERM"),
+        }
+    };
+
+    #[cfg(unix)]
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+
+    #[cfg(not(unix))]
+    ctrl_c.await;
+
+    tracing::info!("shutdown signal received");
 }
 
 async fn connect_dependencies(config: &ApiConfig) -> AppResult<(PgPool, CacheClient, MqClient)> {
@@ -139,5 +215,15 @@ mod tests {
         assert_eq!(response.message, "success");
         assert_eq!(response.data.as_deref(), Some("healthy"));
         assert_eq!(response.code, rhenium_core::ErrorCode::Ok);
+    }
+
+    #[test]
+    fn app_state_provides_all_required_substates() {
+        fn assert_from_ref<T: FromRef<AppState>>() {}
+
+        assert_from_ref::<CacheClient>();
+        assert_from_ref::<PgPool>();
+        assert_from_ref::<MqClient>();
+        assert_from_ref::<String>();
     }
 }

@@ -1,13 +1,13 @@
 use lapin::{
-    BasicProperties, Channel, Confirmation, Connection, ConnectionProperties, Consumer,
     options::{
         BasicAckOptions, BasicConsumeOptions, BasicPublishOptions, BasicQosOptions,
         BasicRejectOptions, ConfirmSelectOptions, ExchangeDeclareOptions, QueueBindOptions,
         QueueDeclareOptions,
     },
     types::{AMQPValue, FieldTable, LongString},
+    BasicProperties, Channel, Confirmation, Connection, ConnectionProperties, Consumer,
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,7 +61,8 @@ impl MqConfig {
 #[derive(Clone)]
 pub struct MqClient {
     connection: Arc<Connection>,
-    channel: Channel,
+    publish_channel: Channel,
+    consumer_prefetch: u16,
 }
 
 impl MqClient {
@@ -74,22 +75,19 @@ impl MqClient {
         .await
         .map_err(rhenium_core::AppError::internal)?
         .map_err(rhenium_core::AppError::internal)?;
-        let channel = connection
+        let publish_channel = connection
             .create_channel()
             .await
             .map_err(rhenium_core::AppError::internal)?;
-        declare_topology(&channel).await?;
-        channel
+        declare_topology(&publish_channel).await?;
+        publish_channel
             .confirm_select(ConfirmSelectOptions::default())
-            .await
-            .map_err(rhenium_core::AppError::internal)?;
-        channel
-            .basic_qos(config.consumer_prefetch, BasicQosOptions::default())
             .await
             .map_err(rhenium_core::AppError::internal)?;
         Ok(Self {
             connection: Arc::new(connection),
-            channel,
+            publish_channel,
+            consumer_prefetch: config.consumer_prefetch,
         })
     }
 
@@ -97,15 +95,24 @@ impl MqClient {
         &self.connection
     }
     pub fn channel(&self) -> &Channel {
-        &self.channel
+        &self.publish_channel
     }
 
     pub async fn consume(
         &self,
         queue: &str,
         consumer_tag: &str,
-    ) -> rhenium_core::AppResult<Consumer> {
-        self.channel
+    ) -> rhenium_core::AppResult<MqConsumer> {
+        let channel = self
+            .connection
+            .create_channel()
+            .await
+            .map_err(rhenium_core::AppError::internal)?;
+        channel
+            .basic_qos(self.consumer_prefetch, BasicQosOptions::default())
+            .await
+            .map_err(rhenium_core::AppError::internal)?;
+        let consumer = channel
             .basic_consume(
                 queue.into(),
                 consumer_tag.into(),
@@ -113,7 +120,8 @@ impl MqClient {
                 FieldTable::default(),
             )
             .await
-            .map_err(rhenium_core::AppError::internal)
+            .map_err(rhenium_core::AppError::internal)?;
+        Ok(MqConsumer { channel, consumer })
     }
 
     pub async fn publish_json<T: Serialize>(
@@ -123,7 +131,7 @@ impl MqClient {
     ) -> rhenium_core::AppResult<()> {
         let body = encode_json(value)?;
         let confirm = self
-            .channel
+            .publish_channel
             .basic_publish(
                 topology::JUDGE_EXCHANGE.into(),
                 routing_key.into(),
@@ -132,7 +140,7 @@ impl MqClient {
                     ..BasicPublishOptions::default()
                 },
                 &body,
-                BasicProperties::default().with_content_type("application/json".into()),
+                publish_properties(),
             )
             .await
             .map_err(rhenium_core::AppError::internal)?;
@@ -143,6 +151,17 @@ impl MqClient {
         confirm_succeeded(result)
     }
 
+    pub async fn deserialize<T: DeserializeOwned>(body: &[u8]) -> rhenium_core::AppResult<T> {
+        serde_json::from_slice(body).map_err(rhenium_core::AppError::internal)
+    }
+}
+
+pub struct MqConsumer {
+    channel: Channel,
+    consumer: Consumer,
+}
+
+impl MqConsumer {
     pub async fn ack(&self, delivery_tag: u64) -> rhenium_core::AppResult<()> {
         self.channel
             .basic_ack(delivery_tag, BasicAckOptions::default())
@@ -157,8 +176,12 @@ impl MqClient {
             .map_err(rhenium_core::AppError::internal)
     }
 
-    pub async fn deserialize<T: DeserializeOwned>(body: &[u8]) -> rhenium_core::AppResult<T> {
-        serde_json::from_slice(body).map_err(rhenium_core::AppError::internal)
+    pub fn consumer_mut(&mut self) -> &mut Consumer {
+        &mut self.consumer
+    }
+
+    pub fn channel(&self) -> &Channel {
+        &self.channel
     }
 }
 
@@ -171,6 +194,12 @@ fn manual_ack_consume_options() -> BasicConsumeOptions {
         no_ack: false,
         ..BasicConsumeOptions::default()
     }
+}
+
+fn publish_properties() -> BasicProperties {
+    BasicProperties::default()
+        .with_content_type("application/json".into())
+        .with_delivery_mode(2)
 }
 
 fn confirm_succeeded(confirmation: Confirmation) -> rhenium_core::AppResult<()> {
@@ -281,22 +310,18 @@ mod tests {
     fn defaults_and_invalid_configuration() {
         assert_eq!(MqConfig::default().consumer_prefetch, 8);
         assert!(MqConfig::default().validate().is_ok());
-        assert!(
-            MqConfig {
-                amqp_url: "invalid".to_owned(),
-                ..MqConfig::default()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            MqConfig {
-                consumer_prefetch: 0,
-                ..MqConfig::default()
-            }
-            .validate()
-            .is_err()
-        );
+        assert!(MqConfig {
+            amqp_url: "invalid".to_owned(),
+            ..MqConfig::default()
+        }
+        .validate()
+        .is_err());
+        assert!(MqConfig {
+            consumer_prefetch: 0,
+            ..MqConfig::default()
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]
@@ -330,6 +355,21 @@ mod tests {
         assert!(confirm_succeeded(Confirmation::Nack(None)).is_err());
         assert!(confirm_decision(true, true).is_err());
         assert!(confirm_decision(false, false).is_err());
+    }
+
+    #[test]
+    fn published_json_is_persistent_and_has_no_type_header() {
+        let properties = publish_properties();
+        assert_eq!(
+            properties
+                .content_type()
+                .as_ref()
+                .map(|value| value.to_string())
+                .as_deref(),
+            Some("application/json")
+        );
+        assert_eq!(*properties.delivery_mode(), Some(2));
+        assert!(properties.headers().is_none());
     }
 
     #[tokio::test]

@@ -86,38 +86,30 @@ mod tests {
             ..PgConfig::default()
         };
         assert!(config.validate().is_ok());
-        assert!(
-            PgConfig {
-                max_connections: 0,
-                ..config.clone()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            PgConfig {
-                min_connections: 21,
-                ..config.clone()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            PgConfig {
-                acquire_timeout_secs: 0,
-                ..config.clone()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            PgConfig {
-                database_url: String::new(),
-                ..config
-            }
-            .validate()
-            .is_err()
-        );
+        assert!(PgConfig {
+            max_connections: 0,
+            ..config.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(PgConfig {
+            min_connections: 21,
+            ..config.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(PgConfig {
+            acquire_timeout_secs: 0,
+            ..config.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(PgConfig {
+            database_url: String::new(),
+            ..config
+        }
+        .validate()
+        .is_err());
     }
 
     #[tokio::test]

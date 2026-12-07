@@ -1,4 +1,4 @@
-use rhenium_core::{ContestId, NoticeId, ProblemId, SubmissionId, UserId};
+use rhenium_core::{ContestId, JudgeStatus, NoticeId, ProblemId, SubmissionId, UserId};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy)]
@@ -175,8 +175,8 @@ impl<'a> RedisKey<'a> {
         }
     }
 
-    pub fn judge_status_ttl(status: i16) -> TtlPolicy {
-        if matches!(status, 5..=7) {
+    pub fn judge_status_ttl(status: JudgeStatus) -> TtlPolicy {
+        if status.is_intermediate() {
             TtlPolicy::Fixed(Duration::from_secs(Self::JUDGE_INTERMEDIATE_TTL_SECS))
         } else {
             TtlPolicy::Jittered {
@@ -190,7 +190,7 @@ impl<'a> RedisKey<'a> {
 #[cfg(test)]
 mod tests {
     use super::{RedisKey, TtlPolicy};
-    use rhenium_core::SubmissionId;
+    use rhenium_core::{JudgeStatus, SubmissionId};
     use std::num::NonZeroI64;
     use std::time::Duration;
 
@@ -205,11 +205,14 @@ mod tests {
             RedisKey::SubmissionStatus(submission_id).as_key(),
             "rhenium:judge:status:42"
         );
-        assert_eq!(RedisKey::judge_status_ttl(6).resolve_secs(), Some(30));
-        assert!(
-            matches!(RedisKey::judge_status_ttl(0), TtlPolicy::Jittered { base, jitter_ratio } if base == Duration::from_secs(1800) && jitter_ratio == 0.15)
+        assert_eq!(
+            RedisKey::judge_status_ttl(JudgeStatus::Compiling).resolve_secs(),
+            Some(30)
         );
-        let ttl = RedisKey::judge_status_ttl(0).resolve_secs();
+        assert!(
+            matches!(RedisKey::judge_status_ttl(JudgeStatus::Accepted), TtlPolicy::Jittered { base, jitter_ratio } if base == Duration::from_secs(1800) && jitter_ratio == 0.15)
+        );
+        let ttl = RedisKey::judge_status_ttl(JudgeStatus::Accepted).resolve_secs();
         assert!(ttl.is_some_and(|seconds| (1530..=2070).contains(&seconds)));
     }
 }

@@ -73,6 +73,9 @@ impl ApiConfig {
         if config.redis_url.trim().is_empty()
             || config.bind_addr.trim().is_empty()
             || config.judger_internal_url.trim().is_empty()
+            || !config.redis_url.starts_with("redis://")
+                && !config.redis_url.starts_with("rediss://")
+            || !is_http_url(&config.judger_internal_url)
         {
             return Err(rhenium_core::AppError::internal(
                 "invalid API configuration",
@@ -96,6 +99,10 @@ where
         .unwrap_or(Ok(default))
 }
 
+fn is_http_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
 impl JudgerConfig {
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<Self> {
         let concurrency = value(&lookup, "JUDGER_MAX_CONCURRENCY", "8")
@@ -111,6 +118,7 @@ impl JudgerConfig {
         if concurrency == 0
             || config.bind_addr.trim().is_empty()
             || config.go_judge_url.trim().is_empty()
+            || !is_http_url(&config.go_judge_url)
         {
             return Err(rhenium_core::AppError::internal(
                 "invalid judger configuration",
@@ -217,6 +225,42 @@ mod tests {
             let lookup = |key: &str| values.get(key).cloned();
             assert!(ApiConfig::from_lookup(lookup).is_err());
             assert!(JudgerConfig::from_lookup(lookup).is_err());
+        }
+    }
+
+    #[test]
+    fn api_config_validates_redis_and_judger_url_schemes() {
+        for (key, valid) in [
+            ("REDIS_URL", "redis://localhost:6379"),
+            ("REDIS_URL", "rediss://localhost:6379"),
+            ("JUDGER_INTERNAL_URL", "http://localhost:8090"),
+            ("JUDGER_INTERNAL_URL", "https://localhost:8090"),
+        ] {
+            let values = HashMap::from([(key.to_owned(), valid.to_owned())]);
+            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_ok());
+        }
+        for (key, invalid) in [
+            ("REDIS_URL", ""),
+            ("REDIS_URL", "localhost:6379"),
+            ("REDIS_URL", "ftp://localhost:6379"),
+            ("JUDGER_INTERNAL_URL", ""),
+            ("JUDGER_INTERNAL_URL", "localhost:8090"),
+            ("JUDGER_INTERNAL_URL", "ftp://localhost:8090"),
+        ] {
+            let values = HashMap::from([(key.to_owned(), invalid.to_owned())]);
+            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
+        }
+    }
+
+    #[test]
+    fn judger_config_validates_go_judge_url_scheme() {
+        for valid in ["http://localhost:5050", "https://localhost:5050"] {
+            let values = HashMap::from([(String::from("GO_JUDGE_URL"), valid.to_owned())]);
+            assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_ok());
+        }
+        for invalid in ["", "localhost:5050", "ftp://localhost:5050"] {
+            let values = HashMap::from([(String::from("GO_JUDGE_URL"), invalid.to_owned())]);
+            assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_err());
         }
     }
 }

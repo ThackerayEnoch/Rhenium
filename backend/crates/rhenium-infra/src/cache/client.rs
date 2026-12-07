@@ -1,7 +1,7 @@
 use moka::future::Cache;
 use redis::aio::ConnectionManager;
 use redis::{AsyncCommands, Script};
-use rhenium_core::{AppError, AppResult, SubmissionId, UserId};
+use rhenium_core::{AppError, AppResult, JudgeStatus, SubmissionId, UserId};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::future::Future;
@@ -20,7 +20,7 @@ pub struct CacheClient {
 pub struct JudgeStatusCache {
     pub submit_id: SubmissionId,
     pub submission_judge_version: i64,
-    pub status: i16,
+    pub status: JudgeStatus,
     pub passed_cases: Option<i32>,
     pub total_cases: Option<i32>,
     pub time_ms: Option<i32>,
@@ -49,13 +49,8 @@ impl JudgeStatusCache {
         Ok(())
     }
 
-    pub fn state_rank(status: i16) -> u8 {
-        match status {
-            5 => 1,
-            6 => 2,
-            7 => 3,
-            _ => 4,
-        }
+    pub fn state_rank(status: JudgeStatus) -> u8 {
+        status.state_rank()
     }
 
     #[cfg(test)]
@@ -66,14 +61,28 @@ impl JudgeStatusCache {
         if incoming.submission_judge_version < current.submission_judge_version {
             return false;
         }
-        (incoming.status == 7
-            && current.status == 7
+        (incoming.status == JudgeStatus::Judging
+            && current.status == JudgeStatus::Judging
             && match (current.passed_cases, incoming.passed_cases) {
                 (None, Some(_)) => true,
                 (Some(old), Some(new)) => new > old,
                 _ => false,
             })
             || Self::state_rank(incoming.status) > Self::state_rank(current.status)
+    }
+}
+
+fn decode_cached_judge_status(submission_id: SubmissionId, raw: &str) -> Option<JudgeStatusCache> {
+    match serde_json::from_str(raw) {
+        Ok(status) => Some(status),
+        Err(error) => {
+            tracing::warn!(
+                %submission_id,
+                error = %error,
+                "Ignoring invalid cached judge status"
+            );
+            None
+        }
     }
 }
 
@@ -99,7 +108,7 @@ impl CacheClient {
     pub fn new(redis: ConnectionManager) -> Self {
         let l1_json = Cache::builder()
             .max_capacity(10_000)
-            .time_to_live(Duration::from_secs(30))
+            .time_to_live(Duration::from_secs(2))
             .build();
         Self { redis, l1_json }
     }
@@ -233,9 +242,7 @@ impl CacheClient {
             .get(RedisKey::SubmissionStatus(submission_id).as_key())
             .await
             .map_err(AppError::internal)?;
-        value
-            .map(|json| serde_json::from_str(&json).map_err(AppError::internal))
-            .transpose()
+        Ok(value.and_then(|json| decode_cached_judge_status(submission_id, &json)))
     }
 
     pub async fn get_or_load<T, F, Fut>(&self, key: RedisKey<'_>, loader: F) -> AppResult<T>
@@ -254,6 +261,7 @@ impl CacheClient {
         }
 
         let ttl_policy = key.default_ttl();
+        let redis_key = key_str.clone();
         let json_payload = self
             .l1_json
             .try_get_with(key_str.clone(), async move {
@@ -261,18 +269,20 @@ impl CacheClient {
                 let serialized = serde_json::to_string(&value).map_err(AppError::internal)?;
 
                 if let Some(ttl_secs) = ttl_policy.resolve_secs() {
-                    let _: () = conn
-                        .set_ex(&key_str, &serialized, ttl_secs)
+                    if let Err(error) = conn
+                        .set_ex::<_, _, ()>(&redis_key, &serialized, ttl_secs)
                         .await
-                        .unwrap_or_else(|e| {
-                            tracing::warn!(key = %key_str, error = %e, "Redis SETEX failed");
-                        });
+                    {
+                        tracing::warn!(key = %redis_key, error = %error, "Redis SETEX failed");
+                    }
                 }
 
                 Ok::<String, AppError>(serialized)
             })
             .await
             .map_err(|arc_err| AppError::internal(arc_err.to_string()))?;
+
+        self.l1_json.invalidate(&key_str).await;
 
         serde_json::from_str::<T>(&json_payload).map_err(AppError::internal)
     }
@@ -286,7 +296,9 @@ impl CacheClient {
             self.l1_json.invalidate(k).await;
         }
         let mut conn = self.redis.clone();
-        let _: Result<usize, _> = conn.del(&raw_keys).await;
+        if let Err(error) = conn.del::<_, usize>(&raw_keys).await {
+            tracing::warn!(keys = ?raw_keys, error = %error, "Redis DEL failed during cache invalidation");
+        }
     }
 
     pub async fn renew_token_if_needed(&self, token: &str, uid: UserId) -> AppResult<()> {
@@ -351,10 +363,12 @@ impl CacheClient {
     pub async fn count_online_tokens(&self, now_unix: i64) -> AppResult<usize> {
         let mut conn = self.redis.clone();
         let idx_key = RedisKey::OnlineTokenIndex.as_key();
-        let _: usize = conn
-            .zrembyscore(&idx_key, "-inf", now_unix)
+        if let Err(error) = conn
+            .zrembyscore::<_, _, _, usize>(&idx_key, "-inf", now_unix)
             .await
-            .unwrap_or(0);
+        {
+            tracing::warn!(key = %idx_key, error = %error, "Redis ZREMRANGEBYSCORE failed");
+        }
         let count: usize = conn.zcard(&idx_key).await.map_err(AppError::internal)?;
         Ok(count)
     }
@@ -362,11 +376,14 @@ impl CacheClient {
 
 #[cfg(test)]
 mod tests {
-    use super::{cached_version_from_json, queue_ahead_from_zrank, JudgeStatusCache};
-    use rhenium_core::SubmissionId;
+    use super::{
+        cached_version_from_json, decode_cached_judge_status, queue_ahead_from_zrank,
+        JudgeStatusCache,
+    };
+    use rhenium_core::{JudgeStatus, SubmissionId};
     use std::num::NonZeroI64;
 
-    fn status(version: i64, status: i16, passed_cases: Option<i32>) -> JudgeStatusCache {
+    fn status(version: i64, status: JudgeStatus, passed_cases: Option<i32>) -> JudgeStatusCache {
         JudgeStatusCache {
             submit_id: SubmissionId(NonZeroI64::new(9).unwrap()),
             submission_judge_version: version,
@@ -382,7 +399,7 @@ mod tests {
 
     #[test]
     fn status_serialization_contains_only_bounded_metadata() {
-        let json = serde_json::to_value(status(3, 7, Some(5))).unwrap();
+        let json = serde_json::to_value(status(3, JudgeStatus::Judging, Some(5))).unwrap();
         let fields = json.as_object().unwrap();
         assert_eq!(fields.len(), 9);
         assert_eq!(json["submit_id"], 9);
@@ -396,7 +413,7 @@ mod tests {
         assert_eq!(json["updated_at"], 1_700_000_000_i64);
         assert!(json.get("source_code").is_none());
         assert!(json.get("diagnostic").is_none());
-        let mut optional_fields = status(3, 7, Some(5));
+        let mut optional_fields = status(3, JudgeStatus::Judging, Some(5));
         optional_fields.time_ms = None;
         optional_fields.memory_kb = None;
         optional_fields.judger_node = None;
@@ -409,7 +426,7 @@ mod tests {
 
     #[test]
     fn validates_optional_signed_metrics() {
-        let mut value = status(3, 7, None);
+        let mut value = status(3, JudgeStatus::Judging, None);
         value.total_cases = None;
         assert!(value.validate().is_ok());
         value.passed_cases = Some(-1);
@@ -426,7 +443,7 @@ mod tests {
     }
 
     fn optional_fields_counts_assertions() {
-        let mut missing_counts = status(3, 7, None);
+        let mut missing_counts = status(3, JudgeStatus::Judging, None);
         missing_counts.total_cases = None;
         let json = serde_json::to_value(missing_counts).unwrap();
         assert!(json["passed_cases"].is_null());
@@ -435,78 +452,91 @@ mod tests {
 
     #[test]
     fn status_cas_orders_versions_ranks_and_progress() {
-        let judging = status(2, 7, Some(4));
+        let judging = status(2, JudgeStatus::Judging, Some(4));
         assert!(JudgeStatusCache::accepts_update(
             &judging,
-            &status(3, 5, Some(0))
+            &status(3, JudgeStatus::Pending, Some(0))
         ));
         assert!(!JudgeStatusCache::accepts_update(
             &judging,
-            &status(1, 7, Some(99))
+            &status(1, JudgeStatus::Judging, Some(99))
         ));
         assert!(!JudgeStatusCache::accepts_update(
             &judging,
-            &status(2, 6, Some(0))
+            &status(2, JudgeStatus::Compiling, Some(0))
         ));
         assert!(!JudgeStatusCache::accepts_update(
             &judging,
-            &status(2, 7, Some(3))
+            &status(2, JudgeStatus::Judging, Some(3))
         ));
         assert!(!JudgeStatusCache::accepts_update(
             &judging,
-            &status(2, 7, Some(4))
-        ));
-        assert!(JudgeStatusCache::accepts_update(
-            &judging,
-            &status(2, 7, Some(5))
-        ));
-        assert!(!JudgeStatusCache::accepts_update(
-            &judging,
-            &status(2, 7, None)
-        ));
-        assert!(JudgeStatusCache::accepts_update(
-            &status(2, 7, None),
-            &status(2, 7, Some(5))
-        ));
-        assert!(!JudgeStatusCache::accepts_update(
-            &status(2, 7, None),
-            &status(2, 7, None)
+            &status(2, JudgeStatus::Judging, Some(4))
         ));
         assert!(JudgeStatusCache::accepts_update(
             &judging,
-            &status(2, 0, Some(0))
+            &status(2, JudgeStatus::Judging, Some(5))
         ));
-        let pending = status(4, 5, Some(0));
+        assert!(!JudgeStatusCache::accepts_update(
+            &judging,
+            &status(2, JudgeStatus::Judging, None)
+        ));
+        assert!(JudgeStatusCache::accepts_update(
+            &status(2, JudgeStatus::Judging, None),
+            &status(2, JudgeStatus::Judging, Some(5))
+        ));
+        assert!(!JudgeStatusCache::accepts_update(
+            &status(2, JudgeStatus::Judging, None),
+            &status(2, JudgeStatus::Judging, None)
+        ));
+        assert!(JudgeStatusCache::accepts_update(
+            &judging,
+            &status(2, JudgeStatus::Accepted, Some(0))
+        ));
+        let pending = status(4, JudgeStatus::Pending, Some(0));
         assert!(!JudgeStatusCache::accepts_update(
             &pending,
-            &status(4, 5, Some(0))
+            &status(4, JudgeStatus::Pending, Some(0))
         ));
         assert!(JudgeStatusCache::accepts_update(
             &pending,
-            &status(4, 6, Some(0))
+            &status(4, JudgeStatus::Compiling, Some(0))
         ));
-        let compiling = status(4, 6, Some(0));
+        let compiling = status(4, JudgeStatus::Compiling, Some(0));
         assert!(!JudgeStatusCache::accepts_update(
             &compiling,
-            &status(4, 6, Some(0))
+            &status(4, JudgeStatus::Compiling, Some(0))
         ));
-        let terminal = status(4, 0, Some(0));
+        let terminal = status(4, JudgeStatus::Accepted, Some(0));
         assert!(!JudgeStatusCache::accepts_update(
             &terminal,
-            &status(4, 1, Some(0))
+            &status(4, JudgeStatus::TimeLimitExceeded, Some(0))
         ));
         assert!(!JudgeStatusCache::accepts_update(
             &terminal,
-            &status(4, 7, Some(10))
+            &status(4, JudgeStatus::Judging, Some(10))
         ));
     }
 
     #[test]
     fn state_ranks_match_judge_lifecycle() {
-        assert_eq!(JudgeStatusCache::state_rank(5), 1);
-        assert_eq!(JudgeStatusCache::state_rank(6), 2);
-        assert_eq!(JudgeStatusCache::state_rank(7), 3);
-        assert_eq!(JudgeStatusCache::state_rank(0), 4);
+        assert_eq!(JudgeStatusCache::state_rank(JudgeStatus::Pending), 1);
+        assert_eq!(JudgeStatusCache::state_rank(JudgeStatus::Compiling), 2);
+        assert_eq!(JudgeStatusCache::state_rank(JudgeStatus::Judging), 3);
+        assert_eq!(JudgeStatusCache::state_rank(JudgeStatus::Accepted), 4);
+    }
+
+    #[test]
+    fn corrupt_or_unknown_cached_status_falls_back_to_database() {
+        let submission_id = SubmissionId(NonZeroI64::new(9).unwrap());
+        let valid = serde_json::to_string(&status(3, JudgeStatus::Judging, Some(5))).unwrap();
+        assert_eq!(
+            decode_cached_judge_status(submission_id, &valid),
+            Some(status(3, JudgeStatus::Judging, Some(5)))
+        );
+        assert!(decode_cached_judge_status(submission_id, "{broken").is_none());
+        let unknown_status = valid.replace("\"status\":7", "\"status\":99");
+        assert!(decode_cached_judge_status(submission_id, &unknown_status).is_none());
     }
 
     #[test]
