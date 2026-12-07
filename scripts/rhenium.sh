@@ -54,13 +54,8 @@ BACKEND_DIR="$ROOT_DIR/backend"
 MANIFEST="$BACKEND_DIR/Cargo.toml"
 cd -- "$ROOT_DIR" || exit 2
 source "$ROOT_DIR/scripts/lib/db-migrate.sh"
-
-for _tool_bin in "$HOME/.cargo/bin" "$HOME/.local/share/pnpm/bin" "$HOME/.local/share/pnpm" "$HOME/.local/bin"; do
-  if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
-    PATH="$_tool_bin:$PATH"
-  fi
-done
-export PATH
+source "$ROOT_DIR/scripts/lib/tool-path.sh"
+rhenium_init_tool_path
 
 BOLD='' DIM='' GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then
@@ -84,6 +79,11 @@ format_duration() {
   else
     printf '%ds' "$secs"
   fi
+}
+
+run_cargo() {
+  rhenium_require_cargo || return $?
+  cargo "$@"
 }
 
 run_openspec() {
@@ -221,49 +221,49 @@ run_comprehensive_check_flow() {
     'Rust 格式只读检查' \
     '对照 backend/rustfmt.toml 检查工作区格式差异，不会修改源码。' \
     'cargo fmt --manifest-path backend/Cargo.toml --all -- --check' \
-    cargo fmt --manifest-path "$MANIFEST" --all -- --check || true
+    run_cargo fmt --manifest-path "$MANIFEST" --all -- --check || true
 
   flow_step \
     'Clippy 静态分析' \
     '全 Workspace、全 Target 与全 Feature 严格检查（-D warnings）。' \
     'cargo clippy --manifest-path backend/Cargo.toml --workspace --all-targets --all-features --locked -- -D warnings' \
-    cargo clippy --manifest-path "$MANIFEST" --workspace --all-targets --all-features --locked -- -D warnings || true
+    run_cargo clippy --manifest-path "$MANIFEST" --workspace --all-targets --all-features --locked -- -D warnings || true
 
   flow_step \
     'Workspace 编译检查' \
     '严格按 backend/Cargo.lock 验证全量类型与编译兼容性。' \
     'cargo check --manifest-path backend/Cargo.toml --workspace --all-targets --locked' \
-    cargo check --manifest-path "$MANIFEST" --workspace --all-targets --locked || true
+    run_cargo check --manifest-path "$MANIFEST" --workspace --all-targets --locked || true
 
   flow_step \
     '单元测试 (Nextest CI)' \
     '按 backend/.config/nextest.toml 的 ci 配置运行后端全部测试（禁重试）。' \
     'cargo nextest run --manifest-path backend/Cargo.toml --profile ci --workspace --locked' \
-    cargo nextest run --manifest-path "$MANIFEST" --profile ci --workspace --locked || true
+    run_cargo nextest run --manifest-path "$MANIFEST" --profile ci --workspace --locked || true
 
   flow_step \
     '刷新安全公告库 (cargo-deny)' \
     '刷新本机 RustSec 公告缓存（需联网，离线环境预期失败）。' \
     'cargo deny --manifest-path backend/Cargo.toml fetch db' \
-    cargo deny --manifest-path "$MANIFEST" fetch db || true
+    run_cargo deny --manifest-path "$MANIFEST" fetch db || true
 
   flow_step \
     '依赖策略检查 (cargo-deny)' \
     '依据 backend/deny.toml 全量校验公告、禁用项、许可证与来源。' \
     'cargo deny --manifest-path backend/Cargo.toml --locked check --hide-inclusion-graph all' \
-    cargo deny --manifest-path "$MANIFEST" --locked check --hide-inclusion-graph all || true
+    run_cargo deny --manifest-path "$MANIFEST" --locked check --hide-inclusion-graph all || true
 
   flow_step \
     'RustSec 漏洞扫描 (cargo-audit)' \
     '对照 RustSec 公告库扫描 backend/Cargo.lock 中的已知 CVE 漏洞。' \
     'cargo audit --file backend/Cargo.lock' \
-    cargo audit --file "$BACKEND_DIR/Cargo.lock" || true
+    run_cargo audit --file "$BACKEND_DIR/Cargo.lock" || true
 
   flow_step \
     '疑似冗余依赖扫描 (cargo-machete)' \
     '检出 Cargo.toml 中暂未在源码引用的依赖（仅作人工复核线索）。' \
     'cargo machete backend' \
-    cargo machete "$BACKEND_DIR" || true
+    run_cargo machete "$BACKEND_DIR" || true
 
   flow_step \
     'API 契约一致性只读校验' \
@@ -302,13 +302,13 @@ run_quick_check_flow() {
     'Rust Clippy 静态分析' \
     '检查全 Workspace 与全部 Target（-D warnings）。' \
     'cargo clippy --manifest-path backend/Cargo.toml --workspace --all-targets --locked -- -D warnings' \
-    cargo clippy --manifest-path "$MANIFEST" --workspace --all-targets --locked -- -D warnings || true
+    run_cargo clippy --manifest-path "$MANIFEST" --workspace --all-targets --locked -- -D warnings || true
 
   flow_step \
     'Rust 单元测试 (cargo test)' \
     '按 Cargo.lock 锁定依赖运行全部后端测试。' \
     'cargo test --manifest-path backend/Cargo.toml --workspace --locked' \
-    cargo test --manifest-path "$MANIFEST" --workspace --locked || true
+    run_cargo test --manifest-path "$MANIFEST" --workspace --locked || true
 
   flow_step \
     'API 契约只读校验' \
@@ -387,13 +387,13 @@ run_rust_fmt_fix() {
     '执行 cargo fmt 原地格式化' \
     '更新 Workspace 下所有 Rust 源文件的排版。' \
     'cargo fmt --manifest-path backend/Cargo.toml --all' \
-    cargo fmt --manifest-path "$MANIFEST" --all || true
+    run_cargo fmt --manifest-path "$MANIFEST" --all || true
 
   flow_step \
     '复查 Rust 代码格式' \
     '确认整个 Workspace 已无格式差异。' \
     'cargo fmt --manifest-path backend/Cargo.toml --all -- --check' \
-    cargo fmt --manifest-path "$MANIFEST" --all -- --check || true
+    run_cargo fmt --manifest-path "$MANIFEST" --all -- --check || true
 
   flow_summary 'Rust 自动格式化结果汇总'
 }
@@ -432,7 +432,7 @@ run_build_flow() {
     '后端 Release 编译' \
     '构建 rhenium-api 与 rhenium-judger 的 Release 产物。' \
     'cargo build --release --locked --manifest-path backend/Cargo.toml -p rhenium-api -p rhenium-judger' \
-    cargo build --release --locked --manifest-path "$MANIFEST" -p rhenium-api -p rhenium-judger || true
+    run_cargo build --release --locked --manifest-path "$MANIFEST" -p rhenium-api -p rhenium-judger || true
 
   flow_step \
     'API 契约只读校验' \

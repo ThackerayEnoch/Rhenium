@@ -49,12 +49,8 @@ esac
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 cd -- "$ROOT_DIR" || exit 2
 
-for _tool_bin in "$HOME/.cargo/bin" "$HOME/.local/share/pnpm/bin" "$HOME/.local/share/pnpm" "$HOME/.local/bin"; do
-  if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
-    PATH="$_tool_bin:$PATH"
-  fi
-done
-export PATH
+source "$ROOT_DIR/scripts/lib/tool-path.sh"
+rhenium_init_tool_path
 
 BOLD='' DIM='' GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then

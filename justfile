@@ -51,6 +51,9 @@ check:
 check-flow:
     make check-flow
 
+fmt:
+    make fmt
+
 fmt-check:
     make fmt-check
 

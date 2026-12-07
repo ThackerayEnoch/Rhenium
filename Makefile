@@ -1,4 +1,4 @@
-.PHONY: dev-infra dev-infra-only dev-infra-down dev-infra-purge db-init sync-contracts verify-contracts fmt-check rust-check rust-check-write build-backend build-frontend build check check-flow menu dev-api dev-judger dev-web docker-build openspec-status openspec-list openspec-doctor openspec-validate openspec-archived openspec-check
+.PHONY: dev-infra dev-infra-only dev-infra-down dev-infra-purge db-init sync-contracts verify-contracts fmt fmt-check rust-check rust-check-write build-backend build-frontend build check check-flow menu dev-api dev-judger dev-web docker-build openspec-status openspec-list openspec-doctor openspec-validate openspec-archived openspec-check
 
 dev-infra:
 	./scripts/infra-up.sh
@@ -37,6 +37,9 @@ openspec-archived:
 	pnpm exec openspec validate --archived
 
 openspec-check: openspec-validate openspec-archived
+
+fmt:
+	./scripts/rhenium.sh fmt
 
 fmt-check:
 	cargo fmt --manifest-path backend/Cargo.toml --all -- --check
