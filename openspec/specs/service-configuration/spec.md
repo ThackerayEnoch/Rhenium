@@ -25,3 +25,36 @@ The judger process MUST be configurable without PostgreSQL or business Redis con
 #### Scenario: Run judger from the development or production Compose service
 - **WHEN** the judger service is configured by the supported development or production Compose file
 - **THEN** the service receives no `DATABASE_URL` or `REDIS_URL` environment variable
+
+### Requirement: Services load optional per-service TOML configuration with environment override precedence
+Each service MUST support an optional TOML configuration file path via `RHENIUM_CONFIG` while applying strict precedence `environment variable > TOML file > safe code default`. When `RHENIUM_CONFIG` is unset, the service MUST load from environment variables and defaults without error.
+
+#### Scenario: Environment variable overrides a TOML file value
+- **WHEN** `RHENIUM_CONFIG` points to a valid service TOML file setting a tunable parameter and the corresponding environment variable sets a different valid value
+- **THEN** the loaded configuration uses the environment variable value
+- **AND** all unspecified fields fall back to the TOML value or safe default
+
+#### Scenario: Startup without a TOML configuration file
+- **WHEN** `RHENIUM_CONFIG` is not set and valid environment variables (or none) are provided
+- **THEN** the service loads successfully using environment overrides and safe defaults
+
+#### Scenario: Startup fails fast on missing file, syntax error, unknown key, or invalid value
+- **WHEN** `RHENIUM_CONFIG` points to a missing file, malformed TOML, an unknown configuration field, or a value violating validation bounds
+- **THEN** configuration loading returns an error and refuses to start silently
+
+### Requirement: Service configuration files exclude secrets and isolate process boundaries
+Tracked service configuration templates (`config/api.example.toml` and `config/judger.example.toml`) MUST NOT contain plaintext database, Redis, RabbitMQ, or sandbox credentials, and the judger configuration schema MUST reject API-only sections such as PostgreSQL, Redis, HTTP, or auth settings.
+
+#### Scenario: Judger rejects API-only sections or secret keys in its TOML file
+- **WHEN** a TOML file containing `[database]`, `[http]`, `[auth]`, or secret keys (`amqp_url`, `go_judge_token`) is passed to judger configuration loading
+- **THEN** judger configuration loading fails fast with a parse or validation error
+
+#### Scenario: API configuration exposes deployment and business-tunable sections
+- **WHEN** API configuration is loaded from TOML and environment variables
+- **THEN** it provides validated settings for server, HTTP governance, PostgreSQL pool, RabbitMQ prefetch, storage (`data_dir`, `max_image_bytes`), and auth (`session`, `login_guard`, `password` length policy)
+- **AND** it does not require judger-only settings
+
+#### Scenario: Judger configuration exposes judger deployment sections only
+- **WHEN** judger configuration is loaded from TOML and environment variables
+- **THEN** it provides validated settings for bind address, max concurrency, RabbitMQ prefetch, storage (`data_dir`), and go-judge URL and HTTP request timeout
+- **AND** it does not read or require `DATABASE_URL` or `REDIS_URL`

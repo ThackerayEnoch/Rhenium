@@ -1,41 +1,10 @@
 use redis::{AsyncCommands, Script};
 use rhenium_core::{AppError, AppResult, ErrorCode};
 use rhenium_infra::cache::{CacheClient, RedisKey};
+use rhenium_infra::config::LoginGuardConfig;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LoginGuardConfig {
-    pub max_fail_attempts: u64,
-    pub fail_window_secs: u64,
-    pub ip_rate_limit: u64,
-    pub ip_window_secs: u64,
-}
-
-impl Default for LoginGuardConfig {
-    fn default() -> Self {
-        Self {
-            max_fail_attempts: 5,
-            fail_window_secs: 600,
-            ip_rate_limit: 10,
-            ip_window_secs: 60,
-        }
-    }
-}
-
-impl LoginGuardConfig {
-    pub fn validate(&self) -> AppResult<()> {
-        if self.max_fail_attempts == 0
-            || self.fail_window_secs == 0
-            || self.ip_rate_limit == 0
-            || self.ip_window_secs == 0
-        {
-            return Err(AppError::internal("invalid login guard configuration"));
-        }
-        Ok(())
-    }
-}
 
 #[derive(Clone)]
 pub struct LoginGuard {

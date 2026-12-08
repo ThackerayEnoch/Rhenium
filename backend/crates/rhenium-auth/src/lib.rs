@@ -9,14 +9,20 @@ pub mod password;
 pub mod rbac;
 pub mod session;
 
-pub use login_guard::{LoginGuard, LoginGuardConfig};
+pub use login_guard::LoginGuard;
 pub use middleware::{
     auth_middleware, optional_auth_middleware, require_auth_middleware, AuthenticatedUserId,
     CurrentUser, OptionalUser,
 };
-pub use password::{hash_password, validate_strong_password, verify_password, VerifyOutcome};
+pub use password::{
+    hash_password, validate_strong_password, validate_strong_password_with_policy, verify_password,
+    VerifyOutcome,
+};
 pub use rbac::{
     perm, require_permission_middleware, require_permission_prefix_middleware, role, PolicyGuard,
+};
+pub use rhenium_infra::config::{
+    AuthConfig, LoginGuardConfig, PasswordPolicyConfig, SessionConfig,
 };
 pub use session::{IssuedSession, SessionStore};
 

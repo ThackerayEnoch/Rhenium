@@ -18,4 +18,5 @@ sqlx.workspace = true
 lapin.workspace = true
 rand.workspace = true
 tracing.workspace = true
+toml.workspace = true
 uuid.workspace = true

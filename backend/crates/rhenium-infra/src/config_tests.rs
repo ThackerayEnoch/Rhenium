@@ -1,0 +1,223 @@
+use super::{ApiConfig, JudgerConfig};
+use std::collections::HashMap;
+
+#[test]
+fn judger_config_does_not_read_database_or_redis() {
+    let values = HashMap::from([("AMQP_URL".to_owned(), "amqp://localhost".to_owned())]);
+    let config = JudgerConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
+    assert_eq!(config.max_concurrency, 8);
+    assert_eq!(config.mq.consumer_prefetch, 8);
+    assert_eq!(
+        config.storage.data_dir,
+        std::path::PathBuf::from("/data/rhenium")
+    );
+}
+
+#[test]
+fn rejects_non_positive_concurrency() {
+    let values = HashMap::from([("JUDGER_MAX_CONCURRENCY".to_owned(), "0".to_owned())]);
+    assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_err());
+}
+
+#[test]
+fn api_config_has_default_pool_settings() {
+    let config = ApiConfig::from_lookup(|_| None).unwrap();
+    assert_eq!(config.postgres.max_connections, 20);
+    assert_eq!(config.postgres.min_connections, 2);
+    assert_eq!(config.postgres.acquire_timeout_secs, 5);
+    assert_eq!(config.postgres.idle_timeout_secs, 600);
+    assert_eq!(config.postgres.max_lifetime_secs, 1800);
+    assert_eq!(config.mq.consumer_prefetch, 8);
+    assert_eq!(
+        config.storage.data_dir,
+        std::path::PathBuf::from("/data/rhenium")
+    );
+}
+
+#[test]
+fn both_configs_validate_data_directory() {
+    let values = HashMap::from([("DATA_DIR".to_owned(), "  /srv/rhenium-data  ".to_owned())]);
+    let lookup = |key: &str| values.get(key).cloned();
+    assert_eq!(
+        ApiConfig::from_lookup(lookup).unwrap().storage.data_dir,
+        std::path::PathBuf::from("/srv/rhenium-data")
+    );
+    assert_eq!(
+        JudgerConfig::from_lookup(lookup).unwrap().storage.data_dir,
+        std::path::PathBuf::from("/srv/rhenium-data")
+    );
+
+    for invalid in [
+        "",
+        "   ",
+        "./data",
+        "data/rhenium",
+        "/srv/../data",
+        "/tmp/..",
+    ] {
+        let values = HashMap::from([("DATA_DIR".to_owned(), invalid.to_owned())]);
+        let lookup = |key: &str| values.get(key).cloned();
+        assert!(ApiConfig::from_lookup(lookup).is_err());
+        assert!(JudgerConfig::from_lookup(lookup).is_err());
+    }
+    let values = HashMap::from([(
+        "DATA_DIR".to_owned(),
+        format!("/tmp/bad{}path", char::from(0)),
+    )]);
+    let lookup = |key: &str| values.get(key).cloned();
+    assert!(ApiConfig::from_lookup(lookup).is_err());
+    assert!(JudgerConfig::from_lookup(lookup).is_err());
+}
+
+#[test]
+fn api_config_loads_all_postgres_pool_overrides() {
+    let values = HashMap::from([
+        ("DB_MAX_CONNECTIONS".to_owned(), "40".to_owned()),
+        ("DB_MIN_CONNECTIONS".to_owned(), "4".to_owned()),
+        ("DB_ACQUIRE_TIMEOUT_SECS".to_owned(), "9".to_owned()),
+        ("DB_IDLE_TIMEOUT_SECS".to_owned(), "300".to_owned()),
+        ("DB_MAX_LIFETIME_SECS".to_owned(), "1200".to_owned()),
+    ]);
+    let config = ApiConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
+    assert_eq!(config.postgres.max_connections, 40);
+    assert_eq!(config.postgres.min_connections, 4);
+    assert_eq!(config.postgres.acquire_timeout_secs, 9);
+    assert_eq!(config.postgres.idle_timeout_secs, 300);
+    assert_eq!(config.postgres.max_lifetime_secs, 1200);
+}
+
+#[test]
+fn api_config_rejects_malformed_or_invalid_postgres_pool_settings() {
+    for (key, value) in [
+        ("DB_MAX_CONNECTIONS", "invalid"),
+        ("DB_MIN_CONNECTIONS", "invalid"),
+        ("DB_ACQUIRE_TIMEOUT_SECS", "invalid"),
+        ("DB_IDLE_TIMEOUT_SECS", "invalid"),
+        ("DB_MAX_LIFETIME_SECS", "invalid"),
+        ("DB_MAX_CONNECTIONS", "0"),
+        ("DB_MIN_CONNECTIONS", "21"),
+        ("DB_ACQUIRE_TIMEOUT_SECS", "0"),
+        ("DB_IDLE_TIMEOUT_SECS", "0"),
+        ("DB_MAX_LIFETIME_SECS", "0"),
+        ("DB_MAX_CONNECTIONS", "4294967296"),
+        ("DB_ACQUIRE_TIMEOUT_SECS", "18446744073709551616"),
+    ] {
+        let values = HashMap::from([(key.to_owned(), value.to_owned())]);
+        assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
+    }
+}
+
+#[test]
+fn api_config_rejects_empty_judger_internal_url() {
+    for value in ["", "   "] {
+        let values = HashMap::from([("JUDGER_INTERNAL_URL".to_owned(), value.to_owned())]);
+        assert!(ApiConfig::from_lookup(|key| values.get(key).cloned()).is_err());
+    }
+}
+
+#[test]
+fn both_configs_load_custom_prefetch_and_reject_invalid_values() {
+    let values = HashMap::from([("AMQP_CONSUMER_PREFETCH".to_owned(), "12".to_owned())]);
+    let lookup = |key: &str| values.get(key).cloned();
+    assert_eq!(
+        ApiConfig::from_lookup(lookup).unwrap().mq.consumer_prefetch,
+        12
+    );
+    assert_eq!(
+        JudgerConfig::from_lookup(lookup)
+            .unwrap()
+            .mq
+            .consumer_prefetch,
+        12
+    );
+
+    for value in ["invalid", "0"] {
+        let values = HashMap::from([("AMQP_CONSUMER_PREFETCH".to_owned(), value.to_owned())]);
+        let lookup = |key: &str| values.get(key).cloned();
+        assert!(ApiConfig::from_lookup(lookup).is_err());
+        assert!(JudgerConfig::from_lookup(lookup).is_err());
+    }
+}
+
+#[test]
+fn api_config_validates_redis_and_judger_url_schemes() {
+    for (key, valid) in [
+        ("REDIS_URL", "redis://localhost:6379"),
+        ("REDIS_URL", "rediss://localhost:6379"),
+        ("JUDGER_INTERNAL_URL", "http://localhost:8090"),
+        ("JUDGER_INTERNAL_URL", "https://localhost:8090"),
+    ] {
+        let values = HashMap::from([(key.to_owned(), valid.to_owned())]);
+        assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_ok());
+    }
+    for (key, invalid) in [
+        ("REDIS_URL", ""),
+        ("REDIS_URL", "localhost:6379"),
+        ("REDIS_URL", "ftp://localhost:6379"),
+        ("JUDGER_INTERNAL_URL", ""),
+        ("JUDGER_INTERNAL_URL", "localhost:8090"),
+        ("JUDGER_INTERNAL_URL", "ftp://localhost:8090"),
+    ] {
+        let values = HashMap::from([(key.to_owned(), invalid.to_owned())]);
+        assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
+    }
+}
+
+#[test]
+fn judger_config_validates_go_judge_url_scheme() {
+    for valid in ["http://localhost:5050", "https://localhost:5050"] {
+        let values = HashMap::from([(String::from("GO_JUDGE_URL"), valid.to_owned())]);
+        assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_ok());
+    }
+    for invalid in ["", "localhost:5050", "ftp://localhost:5050"] {
+        let values = HashMap::from([(String::from("GO_JUDGE_URL"), invalid.to_owned())]);
+        assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_err());
+    }
+}
+
+#[test]
+fn api_http_configuration_has_defaults_and_accepts_custom_values() {
+    let defaults = ApiConfig::from_lookup(|_| None).unwrap();
+    assert_eq!(
+        defaults.http,
+        super::HttpConfig {
+            trust_proxy_headers: true,
+            cors_allowed_origins: Vec::new(),
+            request_timeout_secs: 30,
+            max_body_bytes: 2_097_152,
+        }
+    );
+    let values = HashMap::from([
+        ("TRUST_PROXY_HEADERS".to_owned(), " FALSE ".to_owned()),
+        (
+            "CORS_ALLOWED_ORIGINS".to_owned(),
+            "http://localhost:5173, https://oj.example.com".to_owned(),
+        ),
+        ("HTTP_REQUEST_TIMEOUT_SECS".to_owned(), "45".to_owned()),
+        ("HTTP_MAX_BODY_BYTES".to_owned(), "4096".to_owned()),
+    ]);
+    let config = ApiConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
+    assert!(!config.http.trust_proxy_headers);
+    assert_eq!(
+        config.http.cors_allowed_origins,
+        ["http://localhost:5173", "https://oj.example.com"]
+    );
+    assert_eq!(config.http.request_timeout_secs, 45);
+    assert_eq!(config.http.max_body_bytes, 4096);
+}
+
+#[test]
+fn api_http_configuration_rejects_invalid_values() {
+    for (key, value) in [
+        ("TRUST_PROXY_HEADERS", "yes"),
+        ("CORS_ALLOWED_ORIGINS", "*"),
+        ("CORS_ALLOWED_ORIGINS", "http://localhost:5173/path"),
+        ("CORS_ALLOWED_ORIGINS", "ftp://a.com"),
+        ("CORS_ALLOWED_ORIGINS", "http://"),
+        ("HTTP_REQUEST_TIMEOUT_SECS", "0"),
+        ("HTTP_MAX_BODY_BYTES", "0"),
+    ] {
+        let values = HashMap::from([(key.to_owned(), value.to_owned())]);
+        assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
+    }
+}

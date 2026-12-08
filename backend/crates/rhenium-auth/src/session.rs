@@ -4,11 +4,10 @@ use rand::{rngs::OsRng, RngCore};
 use redis::{AsyncCommands, Script};
 use rhenium_core::{AppError, AppResult, UserId};
 use rhenium_infra::cache::{CacheClient, RedisKey};
+use rhenium_infra::config::SessionConfig;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-const SESSION_TTL: i64 = RedisKey::TOKEN_TTL_SECS as i64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssuedSession {
@@ -19,6 +18,7 @@ pub struct IssuedSession {
 #[derive(Clone)]
 pub struct SessionStore {
     backend: Backend,
+    config: SessionConfig,
     #[cfg(test)]
     test_now: Option<Arc<std::sync::atomic::AtomicI64>>,
     #[cfg(test)]
@@ -47,6 +47,7 @@ impl SessionStore {
     pub fn new(cache: CacheClient) -> Self {
         Self {
             backend: Backend::Redis(Box::new(cache)),
+            config: SessionConfig::default(),
             #[cfg(test)]
             test_now: None,
             #[cfg(test)]
@@ -57,6 +58,7 @@ impl SessionStore {
     pub fn in_memory() -> Self {
         Self {
             backend: Backend::InMemory(Arc::new(Mutex::new(MemorySessions::default()))),
+            config: SessionConfig::default(),
             #[cfg(test)]
             test_now: None,
             #[cfg(test)]
@@ -64,10 +66,35 @@ impl SessionStore {
         }
     }
 
+    pub fn with_config(cache: CacheClient, config: SessionConfig) -> AppResult<Self> {
+        config.validate()?;
+        Ok(Self {
+            backend: Backend::Redis(Box::new(cache)),
+            config,
+            #[cfg(test)]
+            test_now: None,
+            #[cfg(test)]
+            corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
+        })
+    }
+
+    pub fn in_memory_with_config(config: SessionConfig) -> AppResult<Self> {
+        config.validate()?;
+        Ok(Self {
+            backend: Backend::InMemory(Arc::new(Mutex::new(MemorySessions::default()))),
+            config,
+            #[cfg(test)]
+            test_now: None,
+            #[cfg(test)]
+            corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn in_memory_at(now: i64) -> Self {
         Self {
             backend: Backend::InMemory(Arc::new(Mutex::new(MemorySessions::default()))),
+            config: SessionConfig::default(),
             test_now: Some(Arc::new(std::sync::atomic::AtomicI64::new(now))),
             corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -113,7 +140,7 @@ impl SessionStore {
 
     pub async fn issue_session(&self, session: &AuthSession) -> AppResult<IssuedSession> {
         let token = generate_token();
-        let expires_at_unix = self.now().saturating_add(SESSION_TTL);
+        let expires_at_unix = self.now().saturating_add(self.config.token_ttl_secs as i64);
         match &self.backend {
             Backend::Redis(cache) => {
                 const LUA_ISSUE: &str = r#"
@@ -133,7 +160,7 @@ impl SessionStore {
                     .key(RedisKey::LoginUser(session.user_id).as_key())
                     .key(RedisKey::OnlineTokenIndex.as_key())
                     .arg(payload)
-                    .arg(SESSION_TTL)
+                    .arg(self.config.token_ttl_secs as i64)
                     .arg(&token)
                     .arg(expires_at_unix)
                     // Redis is deployed as a single node, so KEYS contains only real keys.
@@ -214,7 +241,7 @@ impl SessionStore {
                     if not raw then return false end
                     local ttl = redis.call('TTL', token_key)
                     if ttl <= 0 then return false end
-                    if ttl < tonumber(ARGV[2]) then
+                    if ttl <= tonumber(ARGV[2]) then
                         redis.call('EXPIRE', token_key, ARGV[3])
                         if redis.call('GET', KEYS[2]) == ARGV[1] then
                             redis.call('EXPIRE', KEYS[2], ARGV[3])
@@ -228,8 +255,8 @@ impl SessionStore {
                     .key(RedisKey::LoginUser(session.user_id).as_key())
                     .key(RedisKey::OnlineTokenIndex.as_key())
                     .arg(token)
-                    .arg(RedisKey::TOKEN_RENEW_THRESHOLD_SECS)
-                    .arg(SESSION_TTL)
+                    .arg(self.config.renew_threshold_secs as i64)
+                    .arg(self.config.token_ttl_secs as i64)
                     .arg(self.now())
                     .invoke_async(&mut cache.redis_conn())
                     .await
@@ -250,8 +277,8 @@ impl SessionStore {
                     .tokens
                     .get_mut(token)
                     .ok_or_else(|| AppError::internal("session disappeared"))?;
-                if stored.expires_at_unix - now < RedisKey::TOKEN_RENEW_THRESHOLD_SECS {
-                    stored.expires_at_unix = now.saturating_add(SESSION_TTL);
+                if stored.expires_at_unix - now <= self.config.renew_threshold_secs as i64 {
+                    stored.expires_at_unix = now.saturating_add(self.config.token_ttl_secs as i64);
                 }
                 Ok(Some(stored.session.clone()))
             }
@@ -438,153 +465,5 @@ fn login_user_key_prefix() -> AppResult<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{login_user_key_prefix, AuthSession, Backend, SessionStore, SESSION_TTL};
-    use rhenium_core::UserId;
-
-    fn session(id: i64, username: &str) -> AuthSession {
-        AuthSession {
-            user_id: UserId::new(id).expect("valid user id"),
-            username: username.to_owned(),
-            roles: vec!["user".to_owned()],
-            perms: vec![],
-        }
-    }
-
-    #[tokio::test]
-    async fn tokens_are_url_safe_distinct_and_single_login_evicts_old_index_entry() {
-        let store = SessionStore::in_memory_at(10_000);
-        let first = store.issue_session(&session(7, "old")).await.unwrap();
-        let second = store.issue_session(&session(7, "new")).await.unwrap();
-        assert_eq!(first.token.len(), 43);
-        assert!(first
-            .token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')));
-        assert_ne!(first.token, second.token);
-        assert!(store.get_session(&first.token).await.unwrap().is_none());
-        assert_eq!(
-            store
-                .get_session(&second.token)
-                .await
-                .unwrap()
-                .unwrap()
-                .username,
-            "new"
-        );
-        assert_eq!(store.count_online_sessions().await.unwrap(), 1);
-    }
-
-    #[tokio::test]
-    async fn renewal_obeys_strict_threshold_and_expiration() {
-        let store = SessionStore::in_memory_at(1_000);
-        let issued = store.issue_session(&session(1, "user")).await.unwrap();
-        store.set_test_now(issued.expires_at_unix - 1800);
-        assert!(store.get_and_renew(&issued.token).await.unwrap().is_some());
-        let Backend::InMemory(shared) = &store.backend else {
-            unreachable!()
-        };
-        assert_eq!(
-            shared.lock().unwrap().tokens[&issued.token].expires_at_unix,
-            issued.expires_at_unix
-        );
-        store.set_test_now(issued.expires_at_unix - 1799);
-        store.get_and_renew(&issued.token).await.unwrap().unwrap();
-        let renewed = shared.lock().unwrap().tokens[&issued.token].expires_at_unix;
-        assert_eq!(renewed, issued.expires_at_unix - 1799 + SESSION_TTL);
-        store.set_test_now(renewed + 1);
-        assert!(store.get_session(&issued.token).await.unwrap().is_none());
-        assert!(store.get_and_renew(&issued.token).await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn logout_revoke_and_stale_token_cleanup_are_safe() {
-        let store = SessionStore::in_memory();
-        let first = store.issue_session(&session(1, "one")).await.unwrap();
-        let current = store.issue_session(&session(1, "two")).await.unwrap();
-        store.logout(&first.token).await.unwrap();
-        assert_eq!(
-            store
-                .get_session(&current.token)
-                .await
-                .unwrap()
-                .unwrap()
-                .username,
-            "two"
-        );
-        store.logout(&current.token).await.unwrap();
-        assert!(store.get_session(&current.token).await.unwrap().is_none());
-        assert_eq!(store.count_online_sessions().await.unwrap(), 0);
-
-        let active = store.issue_session(&session(1, "active")).await.unwrap();
-        assert!(store
-            .revoke_user_sessions(UserId::new(1).unwrap())
-            .await
-            .unwrap());
-        assert!(!store
-            .revoke_user_sessions(UserId::new(1).unwrap())
-            .await
-            .unwrap());
-        assert!(store.get_session(&active.token).await.unwrap().is_none());
-        assert_eq!(store.count_online_sessions().await.unwrap(), 0);
-        store.logout(&active.token).await.unwrap();
-        assert!(store.get_session(&active.token).await.unwrap().is_none());
-        assert_eq!(store.count_online_sessions().await.unwrap(), 0);
-        assert!(store.get_session("").await.unwrap().is_none());
-        assert!(store.get_and_renew("").await.unwrap().is_none());
-        store.logout("").await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn keep_ttl_update_changes_payload_and_rejects_missing_or_expired() {
-        let store = SessionStore::in_memory_at(20_000);
-        let issued = store.issue_session(&session(1, "before")).await.unwrap();
-        assert!(store
-            .update_session_keep_ttl(&issued.token, &session(1, "after"))
-            .await
-            .unwrap());
-        assert_eq!(
-            store
-                .get_session(&issued.token)
-                .await
-                .unwrap()
-                .unwrap()
-                .username,
-            "after"
-        );
-        let Backend::InMemory(shared) = &store.backend else {
-            unreachable!()
-        };
-        assert_eq!(
-            shared.lock().unwrap().tokens[&issued.token].expires_at_unix,
-            issued.expires_at_unix
-        );
-        assert!(!store
-            .update_session_keep_ttl("missing", &session(1, "x"))
-            .await
-            .unwrap());
-        store.set_test_now(issued.expires_at_unix + 1);
-        assert!(!store
-            .update_session_keep_ttl(&issued.token, &session(1, "expired"))
-            .await
-            .unwrap());
-        assert_eq!(store.count_online_sessions().await.unwrap(), 0);
-    }
-
-    #[test]
-    fn redis_key_namespaces_remain_stable() {
-        use rhenium_infra::cache::RedisKey;
-        let user = UserId::new(42).unwrap();
-        assert_eq!(login_user_key_prefix().unwrap(), "rhenium:auth:user:");
-        assert_eq!(RedisKey::LoginToken("").as_key(), "rhenium:auth:token:");
-        assert_eq!(
-            RedisKey::LoginToken("abc").as_key(),
-            "rhenium:auth:token:abc"
-        );
-        assert_eq!(RedisKey::LoginUser(user).as_key(), "rhenium:auth:user:42");
-        assert_eq!(
-            RedisKey::OnlineTokenIndex.as_key(),
-            "rhenium:auth:online_tokens"
-        );
-    }
-}
+#[path = "session_tests.rs"]
+mod session_tests;

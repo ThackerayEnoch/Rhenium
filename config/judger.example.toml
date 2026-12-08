@@ -1,0 +1,23 @@
+# Judger deployment defaults. Set RHENIUM_CONFIG to this file path.
+# Precedence is environment > TOML > code default. Values ending in _secs are seconds,
+# and byte limits are bytes. Inject DATABASE_URL, REDIS_URL, AMQP_URL, and GO_JUDGE_TOKEN through
+# the environment as applicable to the service.
+# Credentials and internal engineering constants are prohibited in TOML.
+
+# Judger HTTP listener and sandbox concurrency.
+[server]
+bind_addr = "0.0.0.0:8090"
+max_concurrency = 8
+
+# RabbitMQ consumer tuning. The prefetch count is messages per consumer.
+[mq]
+consumer_prefetch = 8
+
+# Shared persistent storage path.
+[storage]
+data_dir = "/data/rhenium"
+
+# go-judge endpoint and request timeout in seconds. Keep GO_JUDGE_TOKEN in the environment.
+[go_judge]
+url = "http://127.0.0.1:5050"
+http_timeout_secs = 180

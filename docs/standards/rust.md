@@ -31,3 +31,9 @@ cargo nextest run --manifest-path backend/Cargo.toml --workspace --locked
 - **Vertical slicing inside a crate**: Split growing crates by sub-capability directories (e.g., `problem/`, `testcase/`, `stats.rs`) instead of cramming dozens of endpoints into a single file.
 - **Idiomatic Rust**: Prefer `pub async fn` with explicit state/connection arguments over single-implementation `trait` wrappers. Return `AppResult<T>` from internal functions and reserve `AppResult<ApiResponse<T>>` for HTTP boundary handlers.
 - **Query projections vs. write ownership**: Do not place full-table structs in `rhenium-infra` or maintain full-table POJOs. Use compact query-specific `sqlx::FromRow` structs (optionally also deriving `Serialize` and `utoipa::ToSchema` when no sensitive fields are included; use private `FromRow` structs when filtering credentials/internal columns). Read-only `JOIN` queries are permitted in consuming crates; mutations and cache invalidations stay in the single owning crate and compose via `&mut sqlx::Transaction`.
+
+## Test placement and configuration boundaries
+
+Use Option A for tests. Black-box behavior, contract, and integration tests belong in `tests/`. Short white-box tests up to 150 lines may remain in an inline `#[cfg(test)]` module. Longer white-box modules belong in a sibling `*_tests.rs` file or `module/tests.rs` while retaining private access through a child module.
+
+Configuration has three layers. Deployment and business static tunables belong in the checked-in service TOML examples and use `env > TOML > default` precedence without secrets or internal engineering constants. Credentials and deployment-specific overrides belong in environment variables. Future operational hot edits belong in PostgreSQL `system_config`.

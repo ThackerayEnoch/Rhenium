@@ -31,15 +31,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let config = JudgerConfig::from_lookup(|key| std::env::var(key).ok())?;
+    let config = JudgerConfig::load_from_env()?;
     let mq = connect_required_mq(&config.mq).await?;
 
     let state = JudgerState {
         sandbox_permits: Arc::new(Semaphore::new(config.max_concurrency)),
-        go_judge_url: config.go_judge_url,
-        go_judge_token: config.go_judge_token,
+        go_judge_url: config.go_judge.url.clone(),
+        go_judge_token: config.go_judge.token.clone(),
         _mq: mq,
-        http: build_http_client()?,
+        http: build_http_client(Duration::from_secs(config.go_judge.http_timeout_secs))?,
     };
 
     let app = Router::new()
@@ -57,10 +57,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn build_http_client() -> AppResult<reqwest::Client> {
+fn build_http_client(timeout: Duration) -> AppResult<reqwest::Client> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(180))
+        .timeout(timeout)
         .build()
         .map_err(AppError::internal)
 }
@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn builds_http_client_with_bounded_timeouts() {
-        assert!(build_http_client().is_ok());
+        assert!(build_http_client(Duration::from_secs(180)).is_ok());
     }
 
     #[tokio::test]

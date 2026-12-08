@@ -1,0 +1,51 @@
+# API deployment and business-tunable defaults. Set RHENIUM_CONFIG to this file path.
+# Precedence is environment > TOML > code default. Values ending in _secs are seconds,
+# and byte limits are bytes. Inject DATABASE_URL, REDIS_URL, AMQP_URL, and GO_JUDGE_TOKEN through
+# the environment as applicable to the service.
+# Credentials and internal engineering constants are prohibited in TOML.
+
+# HTTP listener and Judger internal service endpoints.
+[server]
+bind_addr = "0.0.0.0:8080"
+judger_internal_url = "http://127.0.0.1:8090"
+
+# HTTP governance limits and CORS policy.
+[http]
+trust_proxy_headers = true
+cors_allowed_origins = []
+request_timeout_secs = 30
+max_body_bytes = 2097152
+
+# PostgreSQL pool sizing and timeout values. Timeout fields are seconds.
+[database]
+max_connections = 20
+min_connections = 2
+acquire_timeout_secs = 5
+idle_timeout_secs = 600
+max_lifetime_secs = 1800
+
+# RabbitMQ consumer tuning. The prefetch count is messages per consumer.
+[mq]
+consumer_prefetch = 8
+
+# Persistent file storage path and image byte limit.
+[storage]
+data_dir = "/data/rhenium"
+max_image_bytes = 10485760
+
+# Session lifetime values in seconds.
+[auth.session]
+token_ttl_secs = 3600
+renew_threshold_secs = 1800
+
+# Login failure and IP rate-limit windows in seconds.
+[auth.login_guard]
+max_fail_attempts = 5
+fail_window_secs = 600
+ip_rate_limit = 10
+ip_window_secs = 60
+
+# Inclusive password length bounds in bytes.
+[auth.password]
+min_len = 8
+max_len = 64

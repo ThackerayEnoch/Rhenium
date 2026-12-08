@@ -10,7 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use rhenium_auth::{
     optional_auth_middleware, perm, require_auth_middleware, require_permission_middleware,
-    SessionStore,
+    LoginGuard, PasswordPolicyConfig, SessionStore,
 };
 use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::{
@@ -34,14 +34,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let config = ApiConfig::from_lookup(|key| std::env::var(key).ok())?;
-    let storage = StoragePaths::new(config.data_dir.clone())?;
+    let config = ApiConfig::load_from_env()?;
+    let storage = StoragePaths::with_max_image_bytes(
+        config.storage.data_dir.clone(),
+        config.storage.max_image_bytes,
+    )?;
     let (pool, cache, mq) = connect_dependencies(&config).await?;
     let (error_logger, error_log_worker) = SystemErrorLogger::spawn(pool.clone());
     let app_state = AppState {
         pool: pool.clone(),
         cache: cache.clone(),
-        sessions: SessionStore::new(cache.clone()),
+        sessions: SessionStore::with_config(cache.clone(), config.auth.session)?,
+        login_guard: LoginGuard::with_config(cache.clone(), config.auth.login_guard)?,
+        password_policy: config.auth.password,
         mq,
         judger_internal_url: config.judger_internal_url,
         storage,
@@ -155,6 +160,8 @@ struct AppState {
     pool: PgPool,
     cache: CacheClient,
     sessions: SessionStore,
+    login_guard: LoginGuard,
+    password_policy: PasswordPolicyConfig,
     mq: MqClient,
     judger_internal_url: String,
     storage: StoragePaths,
@@ -164,6 +171,18 @@ struct AppState {
 impl FromRef<AppState> for CacheClient {
     fn from_ref(state: &AppState) -> Self {
         state.cache.clone()
+    }
+}
+
+impl FromRef<AppState> for LoginGuard {
+    fn from_ref(state: &AppState) -> Self {
+        state.login_guard.clone()
+    }
+}
+
+impl FromRef<AppState> for PasswordPolicyConfig {
+    fn from_ref(state: &AppState) -> Self {
+        state.password_policy
     }
 }
 
@@ -316,6 +335,8 @@ mod tests {
         assert_from_ref::<SessionStore>();
         assert_from_ref::<PgPool>();
         assert_from_ref::<MqClient>();
+        assert_from_ref::<LoginGuard>();
+        assert_from_ref::<PasswordPolicyConfig>();
         assert_from_ref::<String>();
         assert_from_ref::<StoragePaths>();
         assert_from_ref::<SystemErrorLogger>();

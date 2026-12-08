@@ -1,437 +1,724 @@
 use crate::db::PgConfig;
 use crate::mq::MqConfig;
-use std::path::{Component, PathBuf};
+use serde::{Deserialize, Serialize};
+use std::path::{Component, Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct HttpConfig {
     pub trust_proxy_headers: bool,
     pub cors_allowed_origins: Vec<String>,
     pub request_timeout_secs: u64,
     pub max_body_bytes: usize,
 }
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            trust_proxy_headers: true,
+            cors_allowed_origins: Vec::new(),
+            request_timeout_secs: 30,
+            max_body_bytes: 2 * 1024 * 1024,
+        }
+    }
+}
+impl HttpConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        if self.request_timeout_secs == 0 || self.max_body_bytes == 0 {
+            return Err(rhenium_core::AppError::internal(
+                "invalid HTTP configuration",
+            ));
+        }
+        if self
+            .cors_allowed_origins
+            .iter()
+            .any(|origin| !is_valid_origin(origin))
+        {
+            return Err(rhenium_core::AppError::internal(
+                "invalid HTTP configuration",
+            ));
+        }
+        Ok(())
+    }
+}
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StorageConfig {
+    pub data_dir: PathBuf,
+    pub max_image_bytes: usize,
+}
+impl Default for StorageConfig {
+    fn default() -> Self {
+        Self {
+            data_dir: PathBuf::from("/data/rhenium"),
+            max_image_bytes: 10 * 1024 * 1024,
+        }
+    }
+}
+impl StorageConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        validate_data_dir(&self.data_dir)?;
+        if self.max_image_bytes == 0 {
+            return Err(rhenium_core::AppError::internal(
+                "max_image_bytes must be positive",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SessionConfig {
+    pub token_ttl_secs: u64,
+    pub renew_threshold_secs: u64,
+}
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            token_ttl_secs: 3600,
+            renew_threshold_secs: 1800,
+        }
+    }
+}
+impl SessionConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        if self.token_ttl_secs == 0
+            || self.renew_threshold_secs == 0
+            || self.token_ttl_secs > i64::MAX as u64
+            || self.renew_threshold_secs > i64::MAX as u64
+            || self.renew_threshold_secs >= self.token_ttl_secs
+        {
+            return Err(rhenium_core::AppError::internal(
+                "invalid session configuration",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LoginGuardConfig {
+    pub max_fail_attempts: u64,
+    pub fail_window_secs: u64,
+    pub ip_rate_limit: u64,
+    pub ip_window_secs: u64,
+}
+impl Default for LoginGuardConfig {
+    fn default() -> Self {
+        Self {
+            max_fail_attempts: 5,
+            fail_window_secs: 600,
+            ip_rate_limit: 10,
+            ip_window_secs: 60,
+        }
+    }
+}
+impl LoginGuardConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        if self.max_fail_attempts == 0
+            || self.fail_window_secs == 0
+            || self.ip_rate_limit == 0
+            || self.ip_window_secs == 0
+            || self.fail_window_secs > i64::MAX as u64
+            || self.ip_window_secs > i64::MAX as u64
+        {
+            return Err(rhenium_core::AppError::internal(
+                "invalid login guard configuration",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PasswordPolicyConfig {
+    pub min_len: usize,
+    pub max_len: usize,
+}
+impl Default for PasswordPolicyConfig {
+    fn default() -> Self {
+        Self {
+            min_len: 8,
+            max_len: 64,
+        }
+    }
+}
+impl PasswordPolicyConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        if self.min_len < 8 || self.max_len < self.min_len || self.max_len > 128 {
+            return Err(rhenium_core::AppError::internal(
+                "invalid password policy configuration",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuthConfig {
+    pub session: SessionConfig,
+    pub login_guard: LoginGuardConfig,
+    pub password: PasswordPolicyConfig,
+}
+impl AuthConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        self.session.validate()?;
+        self.login_guard.validate()?;
+        self.password.validate()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoJudgeConfig {
+    pub url: String,
+    pub token: String,
+    pub http_timeout_secs: u64,
+}
+impl Default for GoJudgeConfig {
+    fn default() -> Self {
+        Self {
+            url: "http://127.0.0.1:5050".to_owned(),
+            token: String::new(),
+            http_timeout_secs: 180,
+        }
+    }
+}
+impl GoJudgeConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        if !is_http_url(&self.url) || self.http_timeout_secs == 0 {
+            return Err(rhenium_core::AppError::internal(
+                "invalid go-judge configuration",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiConfig {
     pub bind_addr: String,
     pub postgres: PgConfig,
     pub redis_url: String,
     pub mq: MqConfig,
     pub judger_internal_url: String,
-    pub data_dir: PathBuf,
+    pub storage: StorageConfig,
+    pub auth: AuthConfig,
     pub http: HttpConfig,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JudgerConfig {
     pub bind_addr: String,
     pub mq: MqConfig,
-    pub go_judge_url: String,
-    pub go_judge_token: String,
+    pub go_judge: GoJudgeConfig,
     pub max_concurrency: usize,
-    pub data_dir: PathBuf,
+    pub storage: StorageConfig,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct ApiFileConfig {
+    server: ApiServerFile,
+    http: ApiHttpFile,
+    database: ApiDatabaseFile,
+    mq: MqFileConfig,
+    storage: StorageFileConfig,
+    auth: AuthFileConfig,
+}
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct ApiServerFile {
+    bind_addr: Option<String>,
+    judger_internal_url: Option<String>,
+}
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct ApiDatabaseFile {
+    max_connections: Option<u32>,
+    min_connections: Option<u32>,
+    acquire_timeout_secs: Option<u64>,
+    idle_timeout_secs: Option<u64>,
+    max_lifetime_secs: Option<u64>,
+}
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct MqFileConfig {
+    consumer_prefetch: Option<u16>,
+}
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct JudgerFileConfig {
+    server: JudgerServerFile,
+    mq: MqFileConfig,
+    storage: JudgerStorageFile,
+    go_judge: JudgerGoJudgeFile,
+}
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct JudgerServerFile {
+    bind_addr: Option<String>,
+    max_concurrency: Option<usize>,
+}
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct JudgerStorageFile {
+    data_dir: Option<PathBuf>,
+}
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct JudgerGoJudgeFile {
+    url: Option<String>,
+    http_timeout_secs: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct ApiHttpFile {
+    trust_proxy_headers: Option<bool>,
+    cors_allowed_origins: Option<Vec<String>>,
+    request_timeout_secs: Option<u64>,
+    max_body_bytes: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct StorageFileConfig {
+    data_dir: Option<PathBuf>,
+    max_image_bytes: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct AuthFileConfig {
+    session: SessionFileConfig,
+    login_guard: LoginGuardFileConfig,
+    password: PasswordFileConfig,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct SessionFileConfig {
+    token_ttl_secs: Option<u64>,
+    renew_threshold_secs: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct LoginGuardFileConfig {
+    max_fail_attempts: Option<u64>,
+    fail_window_secs: Option<u64>,
+    ip_rate_limit: Option<u64>,
+    ip_window_secs: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct PasswordFileConfig {
+    min_len: Option<usize>,
+    max_len: Option<usize>,
 }
 
 fn value(lookup: &impl Fn(&str) -> Option<String>, key: &str, default: &str) -> String {
     lookup(key).unwrap_or_else(|| default.to_owned())
 }
 
-fn data_dir(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<PathBuf> {
-    let raw = value(lookup, "DATA_DIR", "/data/rhenium");
-    let trimmed = raw.trim();
-    let path = PathBuf::from(trimmed);
-    if trimmed.is_empty()
-        || trimmed.contains(char::from(0))
+fn validate_data_dir(path: &Path) -> rhenium_core::AppResult<()> {
+    let raw = path.to_string_lossy();
+    if raw.trim().is_empty()
+        || raw.contains(char::from(0))
         || !path.is_absolute()
-        || path
-            .components()
-            .any(|component| matches!(component, Component::ParentDir))
+        || path.components().any(|c| matches!(c, Component::ParentDir))
     {
         return Err(rhenium_core::AppError::internal(
             "invalid data directory configuration",
         ));
     }
-    Ok(path)
+    Ok(())
 }
-
-fn http_config(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<HttpConfig> {
-    let trust_proxy_headers = match value(lookup, "TRUST_PROXY_HEADERS", "true")
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "true" => true,
-        "false" => false,
-        _ => return Err(invalid_http_config()),
-    };
-    let cors_allowed_origins = parse_cors_origins(&value(lookup, "CORS_ALLOWED_ORIGINS", ""))?;
-    let request_timeout_secs = parsed_value(lookup, "HTTP_REQUEST_TIMEOUT_SECS", 30_u64)?;
-    let max_body_bytes = parsed_value(lookup, "HTTP_MAX_BODY_BYTES", 2 * 1024 * 1024_usize)?;
-    if request_timeout_secs == 0 || max_body_bytes == 0 {
-        return Err(invalid_http_config());
-    }
-    Ok(HttpConfig {
-        trust_proxy_headers,
-        cors_allowed_origins,
-        request_timeout_secs,
-        max_body_bytes,
-    })
+fn is_http_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
 }
-
-fn parse_cors_origins(raw: &str) -> rhenium_core::AppResult<Vec<String>> {
+fn parse_origins(raw: &str) -> rhenium_core::AppResult<Vec<String>> {
     raw.split(',')
         .map(str::trim)
-        .filter(|origin| !origin.is_empty())
-        .map(|origin| {
-            if is_valid_origin(origin) {
-                Ok(origin.to_owned())
+        .filter(|v| !v.is_empty())
+        .map(|v| {
+            if is_valid_origin(v) {
+                Ok(v.to_owned())
             } else {
-                Err(invalid_http_config())
+                Err(rhenium_core::AppError::internal(
+                    "invalid HTTP configuration",
+                ))
             }
         })
         .collect()
 }
-
-fn is_valid_origin(origin: &str) -> bool {
+pub(crate) fn is_valid_origin(origin: &str) -> bool {
     if origin == "*" || origin.contains('*') || origin.chars().any(char::is_whitespace) {
         return false;
     }
-    let host = origin
+    origin
         .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"));
-    host.is_some_and(|host| {
-        !host.is_empty() && !host.contains(['/', '?', '#']) && !host.chars().any(char::is_control)
-    })
+        .or_else(|| origin.strip_prefix("https://"))
+        .is_some_and(|host| {
+            !host.is_empty()
+                && !host.contains(['/', '?', '#'])
+                && !host.chars().any(char::is_control)
+        })
+}
+fn env_or<T: std::str::FromStr>(
+    lookup: &impl Fn(&str) -> Option<String>,
+    key: &str,
+    toml_or_default: T,
+) -> rhenium_core::AppResult<T>
+where
+    T::Err: std::fmt::Display,
+{
+    match lookup(key) {
+        Some(raw) => raw.parse().map_err(rhenium_core::AppError::internal),
+        None => Ok(toml_or_default),
+    }
 }
 
-fn invalid_http_config() -> rhenium_core::AppError {
-    rhenium_core::AppError::internal("invalid HTTP configuration")
-}
-
-fn mq_config(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<MqConfig> {
-    let consumer_prefetch = value(&lookup, "AMQP_CONSUMER_PREFETCH", "8")
-        .parse::<u16>()
-        .map_err(rhenium_core::AppError::internal)?;
-    let config = MqConfig {
-        amqp_url: value(&lookup, "AMQP_URL", &MqConfig::default().amqp_url),
-        consumer_prefetch,
+fn read_config_file(path: Option<&Path>) -> rhenium_core::AppResult<Option<String>> {
+    let Some(path) = path else {
+        return Ok(None);
     };
-    config.validate()?;
-    Ok(config)
+    let Some(path_text) = path.to_str() else {
+        return Err(rhenium_core::AppError::internal(
+            "RHENIUM_CONFIG path must be valid UTF-8",
+        ));
+    };
+    if path_text.trim().is_empty() {
+        return Err(rhenium_core::AppError::internal(
+            "RHENIUM_CONFIG must name a file",
+        ));
+    }
+    std::fs::read_to_string(path)
+        .map(Some)
+        .map_err(rhenium_core::AppError::internal)
+}
+
+fn env_config_path() -> rhenium_core::AppResult<Option<PathBuf>> {
+    match std::env::var_os("RHENIUM_CONFIG") {
+        None => Ok(None),
+        Some(value) => {
+            let path = PathBuf::from(value);
+            if path.to_str().is_none() {
+                return Err(rhenium_core::AppError::internal(
+                    "RHENIUM_CONFIG path must be valid UTF-8",
+                ));
+            }
+            Ok(Some(path))
+        }
+    }
 }
 
 impl ApiConfig {
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<Self> {
+        Self::from_toml_and_lookup(None, lookup)
+    }
+
+    pub fn load_from_env() -> rhenium_core::AppResult<Self> {
+        Self::from_path_and_lookup(env_config_path()?.as_deref(), |key| std::env::var(key).ok())
+    }
+
+    pub fn from_path_and_lookup(
+        path: Option<&Path>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> rhenium_core::AppResult<Self> {
+        let content = read_config_file(path)?;
+        Self::from_toml_and_lookup(content.as_deref(), lookup)
+    }
+
+    pub fn from_toml_and_lookup(
+        toml_content: Option<&str>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> rhenium_core::AppResult<Self> {
+        let file = toml_content
+            .map(toml::from_str::<ApiFileConfig>)
+            .transpose()
+            .map_err(rhenium_core::AppError::internal)?
+            .unwrap_or_default();
         let defaults = PgConfig::default();
+        let fdb = file.database;
         let postgres = PgConfig {
             database_url: value(
                 &lookup,
                 "DATABASE_URL",
                 "postgres://rhenium:rhenium@127.0.0.1:5432/rhenium",
             ),
-            max_connections: parsed_value(&lookup, "DB_MAX_CONNECTIONS", defaults.max_connections)?,
-            min_connections: parsed_value(&lookup, "DB_MIN_CONNECTIONS", defaults.min_connections)?,
-            acquire_timeout_secs: parsed_value(
+            max_connections: env_or(
+                &lookup,
+                "DB_MAX_CONNECTIONS",
+                fdb.max_connections.unwrap_or(defaults.max_connections),
+            )?,
+            min_connections: env_or(
+                &lookup,
+                "DB_MIN_CONNECTIONS",
+                fdb.min_connections.unwrap_or(defaults.min_connections),
+            )?,
+            acquire_timeout_secs: env_or(
                 &lookup,
                 "DB_ACQUIRE_TIMEOUT_SECS",
-                defaults.acquire_timeout_secs,
+                fdb.acquire_timeout_secs
+                    .unwrap_or(defaults.acquire_timeout_secs),
             )?,
-            idle_timeout_secs: parsed_value(
+            idle_timeout_secs: env_or(
                 &lookup,
                 "DB_IDLE_TIMEOUT_SECS",
-                defaults.idle_timeout_secs,
+                fdb.idle_timeout_secs.unwrap_or(defaults.idle_timeout_secs),
             )?,
-            max_lifetime_secs: parsed_value(
+            max_lifetime_secs: env_or(
                 &lookup,
                 "DB_MAX_LIFETIME_SECS",
-                defaults.max_lifetime_secs,
+                fdb.max_lifetime_secs.unwrap_or(defaults.max_lifetime_secs),
+            )?,
+        };
+        let storage_defaults = StorageConfig::default();
+        let storage = StorageConfig {
+            data_dir: lookup("DATA_DIR")
+                .map(|value| PathBuf::from(value.trim()))
+                .or(file.storage.data_dir)
+                .unwrap_or(storage_defaults.data_dir),
+            max_image_bytes: env_or(
+                &lookup,
+                "STORAGE_MAX_IMAGE_BYTES",
+                file.storage
+                    .max_image_bytes
+                    .unwrap_or(storage_defaults.max_image_bytes),
+            )?,
+        };
+        let auth = AuthConfig {
+            session: SessionConfig {
+                token_ttl_secs: env_or(
+                    &lookup,
+                    "AUTH_SESSION_TOKEN_TTL_SECS",
+                    file.auth.session.token_ttl_secs.unwrap_or(3600),
+                )?,
+                renew_threshold_secs: env_or(
+                    &lookup,
+                    "AUTH_SESSION_RENEW_THRESHOLD_SECS",
+                    file.auth.session.renew_threshold_secs.unwrap_or(1800),
+                )?,
+            },
+            login_guard: LoginGuardConfig {
+                max_fail_attempts: env_or(
+                    &lookup,
+                    "AUTH_LOGIN_GUARD_MAX_FAIL_ATTEMPTS",
+                    file.auth.login_guard.max_fail_attempts.unwrap_or(5),
+                )?,
+                fail_window_secs: env_or(
+                    &lookup,
+                    "AUTH_LOGIN_GUARD_FAIL_WINDOW_SECS",
+                    file.auth.login_guard.fail_window_secs.unwrap_or(600),
+                )?,
+                ip_rate_limit: env_or(
+                    &lookup,
+                    "AUTH_LOGIN_GUARD_IP_RATE_LIMIT",
+                    file.auth.login_guard.ip_rate_limit.unwrap_or(10),
+                )?,
+                ip_window_secs: env_or(
+                    &lookup,
+                    "AUTH_LOGIN_GUARD_IP_WINDOW_SECS",
+                    file.auth.login_guard.ip_window_secs.unwrap_or(60),
+                )?,
+            },
+            password: PasswordPolicyConfig {
+                min_len: env_or(
+                    &lookup,
+                    "AUTH_PASSWORD_MIN_LEN",
+                    file.auth.password.min_len.unwrap_or(8),
+                )?,
+                max_len: env_or(
+                    &lookup,
+                    "AUTH_PASSWORD_MAX_LEN",
+                    file.auth.password.max_len.unwrap_or(64),
+                )?,
+            },
+        };
+        let mut http = HttpConfig {
+            trust_proxy_headers: file
+                .http
+                .trust_proxy_headers
+                .unwrap_or(HttpConfig::default().trust_proxy_headers),
+            cors_allowed_origins: file.http.cors_allowed_origins.unwrap_or_default(),
+            request_timeout_secs: file
+                .http
+                .request_timeout_secs
+                .unwrap_or(HttpConfig::default().request_timeout_secs),
+            max_body_bytes: file
+                .http
+                .max_body_bytes
+                .unwrap_or(HttpConfig::default().max_body_bytes),
+        };
+        if let Some(raw) = lookup("TRUST_PROXY_HEADERS") {
+            http.trust_proxy_headers = match raw.trim().to_ascii_lowercase().as_str() {
+                "true" => true,
+                "false" => false,
+                _ => return Err(rhenium_core::AppError::internal("invalid bool")),
+            };
+        }
+        http.request_timeout_secs = env_or(
+            &lookup,
+            "HTTP_REQUEST_TIMEOUT_SECS",
+            http.request_timeout_secs,
+        )?;
+        http.max_body_bytes = env_or(&lookup, "HTTP_MAX_BODY_BYTES", http.max_body_bytes)?;
+        if let Some(raw) = lookup("CORS_ALLOWED_ORIGINS") {
+            http.cors_allowed_origins = parse_origins(&raw)?;
+        }
+        let mq_defaults = MqConfig::default();
+        let mq = MqConfig {
+            amqp_url: value(&lookup, "AMQP_URL", &mq_defaults.amqp_url),
+            consumer_prefetch: env_or(
+                &lookup,
+                "AMQP_CONSUMER_PREFETCH",
+                file.mq
+                    .consumer_prefetch
+                    .unwrap_or(mq_defaults.consumer_prefetch),
             )?,
         };
         let config = Self {
-            bind_addr: value(&lookup, "API_BIND_ADDR", "0.0.0.0:8080"),
+            bind_addr: value(
+                &lookup,
+                "API_BIND_ADDR",
+                file.server.bind_addr.as_deref().unwrap_or("0.0.0.0:8080"),
+            ),
             postgres,
             redis_url: value(&lookup, "REDIS_URL", "redis://127.0.0.1:6379"),
-            mq: mq_config(&lookup)?,
-            judger_internal_url: value(&lookup, "JUDGER_INTERNAL_URL", "http://127.0.0.1:8090"),
-            data_dir: data_dir(&lookup)?,
-            http: http_config(&lookup)?,
+            mq,
+            judger_internal_url: value(
+                &lookup,
+                "JUDGER_INTERNAL_URL",
+                file.server
+                    .judger_internal_url
+                    .as_deref()
+                    .unwrap_or("http://127.0.0.1:8090"),
+            ),
+            storage,
+            auth,
+            http,
         };
-        config.postgres.validate()?;
-        if config.redis_url.trim().is_empty()
-            || config.bind_addr.trim().is_empty()
-            || config.judger_internal_url.trim().is_empty()
-            || !config.redis_url.starts_with("redis://")
-                && !config.redis_url.starts_with("rediss://")
-            || !is_http_url(&config.judger_internal_url)
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> rhenium_core::AppResult<()> {
+        self.postgres.validate()?;
+        self.mq.validate()?;
+        self.storage.validate()?;
+        self.auth.validate()?;
+        self.http.validate()?;
+        if self.bind_addr.trim().is_empty()
+            || !is_http_url(&self.judger_internal_url)
+            || (!self.redis_url.starts_with("redis://") && !self.redis_url.starts_with("rediss://"))
         {
             return Err(rhenium_core::AppError::internal(
                 "invalid API configuration",
             ));
         }
-        Ok(config)
+        Ok(())
     }
-}
-
-fn parsed_value<T>(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &str,
-    default: T,
-) -> rhenium_core::AppResult<T>
-where
-    T: std::str::FromStr,
-    T::Err: std::fmt::Display,
-{
-    lookup(key)
-        .map(|raw| raw.parse::<T>().map_err(rhenium_core::AppError::internal))
-        .unwrap_or(Ok(default))
-}
-
-fn is_http_url(url: &str) -> bool {
-    url.starts_with("http://") || url.starts_with("https://")
 }
 
 impl JudgerConfig {
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<Self> {
-        let concurrency = value(&lookup, "JUDGER_MAX_CONCURRENCY", "8")
-            .parse::<usize>()
-            .map_err(rhenium_core::AppError::internal)?;
-        let config = Self {
-            bind_addr: value(&lookup, "JUDGER_BIND_ADDR", "0.0.0.0:8090"),
-            mq: mq_config(&lookup)?,
-            go_judge_url: value(&lookup, "GO_JUDGE_URL", "http://127.0.0.1:5050"),
-            go_judge_token: value(&lookup, "GO_JUDGE_TOKEN", ""),
-            max_concurrency: concurrency,
-            data_dir: data_dir(&lookup)?,
+        Self::from_toml_and_lookup(None, lookup)
+    }
+
+    pub fn load_from_env() -> rhenium_core::AppResult<Self> {
+        Self::from_path_and_lookup(env_config_path()?.as_deref(), |key| std::env::var(key).ok())
+    }
+
+    pub fn from_path_and_lookup(
+        path: Option<&Path>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> rhenium_core::AppResult<Self> {
+        let content = read_config_file(path)?;
+        Self::from_toml_and_lookup(content.as_deref(), lookup)
+    }
+
+    pub fn from_toml_and_lookup(
+        toml_content: Option<&str>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> rhenium_core::AppResult<Self> {
+        let file = toml_content
+            .map(toml::from_str::<JudgerFileConfig>)
+            .transpose()
+            .map_err(rhenium_core::AppError::internal)?
+            .unwrap_or_default();
+        let storage = StorageConfig {
+            data_dir: lookup("DATA_DIR")
+                .map(|value| PathBuf::from(value.trim()))
+                .or(file.storage.data_dir)
+                .unwrap_or_else(|| StorageConfig::default().data_dir),
+            max_image_bytes: StorageConfig::default().max_image_bytes,
         };
-        if concurrency == 0
-            || config.bind_addr.trim().is_empty()
-            || config.go_judge_url.trim().is_empty()
-            || !is_http_url(&config.go_judge_url)
-        {
+        let go_judge = GoJudgeConfig {
+            url: value(
+                &lookup,
+                "GO_JUDGE_URL",
+                file.go_judge
+                    .url
+                    .as_deref()
+                    .unwrap_or("http://127.0.0.1:5050"),
+            ),
+            token: value(&lookup, "GO_JUDGE_TOKEN", ""),
+            http_timeout_secs: env_or(
+                &lookup,
+                "GO_JUDGE_HTTP_TIMEOUT_SECS",
+                file.go_judge.http_timeout_secs.unwrap_or(180),
+            )?,
+        };
+        let mq_defaults = MqConfig::default();
+        let mq = MqConfig {
+            amqp_url: value(&lookup, "AMQP_URL", &mq_defaults.amqp_url),
+            consumer_prefetch: env_or(
+                &lookup,
+                "AMQP_CONSUMER_PREFETCH",
+                file.mq
+                    .consumer_prefetch
+                    .unwrap_or(mq_defaults.consumer_prefetch),
+            )?,
+        };
+        let max_concurrency = env_or(
+            &lookup,
+            "JUDGER_MAX_CONCURRENCY",
+            file.server.max_concurrency.unwrap_or(8),
+        )?;
+        let config = Self {
+            bind_addr: value(
+                &lookup,
+                "JUDGER_BIND_ADDR",
+                file.server.bind_addr.as_deref().unwrap_or("0.0.0.0:8090"),
+            ),
+            mq,
+            go_judge,
+            max_concurrency,
+            storage,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> rhenium_core::AppResult<()> {
+        self.mq.validate()?;
+        self.storage.validate()?;
+        self.go_judge.validate()?;
+        if self.max_concurrency == 0 || self.bind_addr.trim().is_empty() {
             return Err(rhenium_core::AppError::internal(
                 "invalid judger configuration",
             ));
         }
-        Ok(config)
+        Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{ApiConfig, JudgerConfig};
-    use std::collections::HashMap;
-
-    #[test]
-    fn judger_config_does_not_read_database_or_redis() {
-        let values = HashMap::from([("AMQP_URL".to_owned(), "amqp://localhost".to_owned())]);
-        let config = JudgerConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
-        assert_eq!(config.max_concurrency, 8);
-        assert_eq!(config.mq.consumer_prefetch, 8);
-        assert_eq!(config.data_dir, std::path::PathBuf::from("/data/rhenium"));
-    }
-
-    #[test]
-    fn rejects_non_positive_concurrency() {
-        let values = HashMap::from([("JUDGER_MAX_CONCURRENCY".to_owned(), "0".to_owned())]);
-        assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_err());
-    }
-
-    #[test]
-    fn api_config_has_default_pool_settings() {
-        let config = ApiConfig::from_lookup(|_| None).unwrap();
-        assert_eq!(config.postgres.max_connections, 20);
-        assert_eq!(config.postgres.min_connections, 2);
-        assert_eq!(config.postgres.acquire_timeout_secs, 5);
-        assert_eq!(config.postgres.idle_timeout_secs, 600);
-        assert_eq!(config.postgres.max_lifetime_secs, 1800);
-        assert_eq!(config.mq.consumer_prefetch, 8);
-        assert_eq!(config.data_dir, std::path::PathBuf::from("/data/rhenium"));
-    }
-
-    #[test]
-    fn both_configs_validate_data_directory() {
-        let values = HashMap::from([("DATA_DIR".to_owned(), "/srv/rhenium-data".to_owned())]);
-        let lookup = |key: &str| values.get(key).cloned();
-        assert_eq!(
-            ApiConfig::from_lookup(lookup).unwrap().data_dir,
-            std::path::PathBuf::from("/srv/rhenium-data")
-        );
-        assert_eq!(
-            JudgerConfig::from_lookup(lookup).unwrap().data_dir,
-            std::path::PathBuf::from("/srv/rhenium-data")
-        );
-
-        for invalid in [
-            "",
-            "   ",
-            "./data",
-            "data/rhenium",
-            "/srv/../data",
-            "/tmp/..",
-        ] {
-            let values = HashMap::from([("DATA_DIR".to_owned(), invalid.to_owned())]);
-            let lookup = |key: &str| values.get(key).cloned();
-            assert!(ApiConfig::from_lookup(lookup).is_err());
-            assert!(JudgerConfig::from_lookup(lookup).is_err());
-        }
-        let values = HashMap::from([(
-            "DATA_DIR".to_owned(),
-            format!("/tmp/bad{}path", char::from(0)),
-        )]);
-        let lookup = |key: &str| values.get(key).cloned();
-        assert!(ApiConfig::from_lookup(lookup).is_err());
-        assert!(JudgerConfig::from_lookup(lookup).is_err());
-    }
-
-    #[test]
-    fn api_config_loads_all_postgres_pool_overrides() {
-        let values = HashMap::from([
-            ("DB_MAX_CONNECTIONS".to_owned(), "40".to_owned()),
-            ("DB_MIN_CONNECTIONS".to_owned(), "4".to_owned()),
-            ("DB_ACQUIRE_TIMEOUT_SECS".to_owned(), "9".to_owned()),
-            ("DB_IDLE_TIMEOUT_SECS".to_owned(), "300".to_owned()),
-            ("DB_MAX_LIFETIME_SECS".to_owned(), "1200".to_owned()),
-        ]);
-        let config = ApiConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
-        assert_eq!(config.postgres.max_connections, 40);
-        assert_eq!(config.postgres.min_connections, 4);
-        assert_eq!(config.postgres.acquire_timeout_secs, 9);
-        assert_eq!(config.postgres.idle_timeout_secs, 300);
-        assert_eq!(config.postgres.max_lifetime_secs, 1200);
-    }
-
-    #[test]
-    fn api_config_rejects_malformed_or_invalid_postgres_pool_settings() {
-        for (key, value) in [
-            ("DB_MAX_CONNECTIONS", "invalid"),
-            ("DB_MIN_CONNECTIONS", "invalid"),
-            ("DB_ACQUIRE_TIMEOUT_SECS", "invalid"),
-            ("DB_IDLE_TIMEOUT_SECS", "invalid"),
-            ("DB_MAX_LIFETIME_SECS", "invalid"),
-            ("DB_MAX_CONNECTIONS", "0"),
-            ("DB_MIN_CONNECTIONS", "21"),
-            ("DB_ACQUIRE_TIMEOUT_SECS", "0"),
-            ("DB_IDLE_TIMEOUT_SECS", "0"),
-            ("DB_MAX_LIFETIME_SECS", "0"),
-            ("DB_MAX_CONNECTIONS", "4294967296"),
-            ("DB_ACQUIRE_TIMEOUT_SECS", "18446744073709551616"),
-        ] {
-            let values = HashMap::from([(key.to_owned(), value.to_owned())]);
-            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
-        }
-    }
-
-    #[test]
-    fn api_config_rejects_empty_judger_internal_url() {
-        for value in ["", "   "] {
-            let values = HashMap::from([("JUDGER_INTERNAL_URL".to_owned(), value.to_owned())]);
-            assert!(ApiConfig::from_lookup(|key| values.get(key).cloned()).is_err());
-        }
-    }
-
-    #[test]
-    fn both_configs_load_custom_prefetch_and_reject_invalid_values() {
-        let values = HashMap::from([("AMQP_CONSUMER_PREFETCH".to_owned(), "12".to_owned())]);
-        let lookup = |key: &str| values.get(key).cloned();
-        assert_eq!(
-            ApiConfig::from_lookup(lookup).unwrap().mq.consumer_prefetch,
-            12
-        );
-        assert_eq!(
-            JudgerConfig::from_lookup(lookup)
-                .unwrap()
-                .mq
-                .consumer_prefetch,
-            12
-        );
-
-        for value in ["invalid", "0"] {
-            let values = HashMap::from([("AMQP_CONSUMER_PREFETCH".to_owned(), value.to_owned())]);
-            let lookup = |key: &str| values.get(key).cloned();
-            assert!(ApiConfig::from_lookup(lookup).is_err());
-            assert!(JudgerConfig::from_lookup(lookup).is_err());
-        }
-    }
-
-    #[test]
-    fn api_config_validates_redis_and_judger_url_schemes() {
-        for (key, valid) in [
-            ("REDIS_URL", "redis://localhost:6379"),
-            ("REDIS_URL", "rediss://localhost:6379"),
-            ("JUDGER_INTERNAL_URL", "http://localhost:8090"),
-            ("JUDGER_INTERNAL_URL", "https://localhost:8090"),
-        ] {
-            let values = HashMap::from([(key.to_owned(), valid.to_owned())]);
-            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_ok());
-        }
-        for (key, invalid) in [
-            ("REDIS_URL", ""),
-            ("REDIS_URL", "localhost:6379"),
-            ("REDIS_URL", "ftp://localhost:6379"),
-            ("JUDGER_INTERNAL_URL", ""),
-            ("JUDGER_INTERNAL_URL", "localhost:8090"),
-            ("JUDGER_INTERNAL_URL", "ftp://localhost:8090"),
-        ] {
-            let values = HashMap::from([(key.to_owned(), invalid.to_owned())]);
-            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
-        }
-    }
-
-    #[test]
-    fn judger_config_validates_go_judge_url_scheme() {
-        for valid in ["http://localhost:5050", "https://localhost:5050"] {
-            let values = HashMap::from([(String::from("GO_JUDGE_URL"), valid.to_owned())]);
-            assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_ok());
-        }
-        for invalid in ["", "localhost:5050", "ftp://localhost:5050"] {
-            let values = HashMap::from([(String::from("GO_JUDGE_URL"), invalid.to_owned())]);
-            assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_err());
-        }
-    }
-
-    #[test]
-    fn api_http_configuration_has_defaults_and_accepts_custom_values() {
-        let defaults = ApiConfig::from_lookup(|_| None).unwrap();
-        assert_eq!(
-            defaults.http,
-            super::HttpConfig {
-                trust_proxy_headers: true,
-                cors_allowed_origins: Vec::new(),
-                request_timeout_secs: 30,
-                max_body_bytes: 2_097_152,
-            }
-        );
-        let values = HashMap::from([
-            ("TRUST_PROXY_HEADERS".to_owned(), "false".to_owned()),
-            (
-                "CORS_ALLOWED_ORIGINS".to_owned(),
-                "http://localhost:5173, https://oj.example.com".to_owned(),
-            ),
-            ("HTTP_REQUEST_TIMEOUT_SECS".to_owned(), "45".to_owned()),
-            ("HTTP_MAX_BODY_BYTES".to_owned(), "4096".to_owned()),
-        ]);
-        let config = ApiConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
-        assert!(!config.http.trust_proxy_headers);
-        assert_eq!(
-            config.http.cors_allowed_origins,
-            ["http://localhost:5173", "https://oj.example.com"]
-        );
-        assert_eq!(config.http.request_timeout_secs, 45);
-        assert_eq!(config.http.max_body_bytes, 4096);
-    }
-
-    #[test]
-    fn api_http_configuration_rejects_invalid_values() {
-        for (key, value) in [
-            ("TRUST_PROXY_HEADERS", "yes"),
-            ("CORS_ALLOWED_ORIGINS", "*"),
-            ("CORS_ALLOWED_ORIGINS", "http://localhost:5173/path"),
-            ("CORS_ALLOWED_ORIGINS", "ftp://a.com"),
-            ("CORS_ALLOWED_ORIGINS", "http://"),
-            ("HTTP_REQUEST_TIMEOUT_SECS", "0"),
-            ("HTTP_MAX_BODY_BYTES", "0"),
-        ] {
-            let values = HashMap::from([(key.to_owned(), value.to_owned())]);
-            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
-        }
-    }
-}
+#[path = "config_tests.rs"]
+mod config_tests;
