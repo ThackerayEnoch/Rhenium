@@ -34,6 +34,14 @@ axum = { version = "0.8", features = ["macros", "multipart"] }
 tower = { version = "0.5", features = ["timeout", "limit", "util"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "limit"] }
 
+# Security & Password Hashing
+argon2 = { version = "0.5", features = ["std", "password-hash", "rand"] }
+bcrypt = "0.17"
+md-5 = "0.10"
+sha1 = "0.10"
+base64 = "0.22"
+subtle = "2.6"
+
 # Serialization & Error handling
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

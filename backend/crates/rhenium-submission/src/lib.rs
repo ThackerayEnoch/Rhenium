@@ -20,6 +20,7 @@ where
     get,
     path = "/api/submission/ping",
     tag = "submission",
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     responses(
         (status = 200, description = "Submission module health check", body = ApiResponse<String>)
     )

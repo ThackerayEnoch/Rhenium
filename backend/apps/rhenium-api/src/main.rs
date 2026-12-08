@@ -1,11 +1,17 @@
 mod http;
 mod openapi;
 
+#[cfg(test)]
+mod router_tests;
+
 use axum::extract::FromRef;
 use axum::middleware;
 use axum::routing::get;
 use axum::{Json, Router};
-use rhenium_auth::auth_middleware;
+use rhenium_auth::{
+    optional_auth_middleware, perm, require_auth_middleware, require_permission_middleware,
+    SessionStore,
+};
 use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::{
     cache::CacheClient,
@@ -35,6 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app_state = AppState {
         pool: pool.clone(),
         cache: cache.clone(),
+        sessions: SessionStore::new(cache.clone()),
         mq,
         judger_internal_url: config.judger_internal_url,
         storage,
@@ -61,38 +68,93 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Router> {
     let governance =
         http::HttpGovernance::from_config(http_config, app_state.error_logger.clone())?;
-    let public_routes = Router::new()
-        .route("/health", get(health))
-        .route("/api-docs/openapi.json", get(openapi_json))
-        .nest("/api/user", rhenium_user::public_routes::<AppState>())
-        .nest("/api/problem", rhenium_problem::public_routes::<AppState>())
-        .nest("/api/contest", rhenium_contest::public_routes::<AppState>());
-
-    let protected_routes = Router::new()
-        .nest(
+    let sessions = app_state.sessions.clone();
+    let tiers = RouteTiers {
+        public: Router::new()
+            .route("/health", get(health))
+            .route("/api-docs/openapi.json", get(openapi_json))
+            .nest("/api/user", rhenium_user::public_routes::<AppState>())
+            .nest("/api/problem", rhenium_problem::public_routes::<AppState>())
+            .nest("/api/contest", rhenium_contest::public_routes::<AppState>()),
+        optional_auth: None,
+        authenticated: Router::new().nest(
             "/api/submission",
             rhenium_submission::protected_routes::<AppState>(),
-        )
-        .nest(
+        ),
+        admin_monitor: Router::new().nest(
             "/api/admin/monitor",
             rhenium_monitor::admin_routes::<AppState>(),
-        )
-        .route_layer(middleware::from_fn_with_state(
-            app_state.clone(),
-            auth_middleware,
-        ));
+        ),
+    };
+    Ok(assemble_four_tier_router(
+        app_state, sessions, tiers, governance,
+    ))
+}
 
+struct RouteTiers<S> {
+    public: Router<S>,
+    optional_auth: Option<Router<S>>,
+    authenticated: Router<S>,
+    admin_monitor: Router<S>,
+}
+
+fn assemble_four_tier_router<S>(
+    state: S,
+    sessions: SessionStore,
+    tiers: RouteTiers<S>,
+    governance: http::HttpGovernance,
+) -> Router
+where
+    S: Clone + Send + Sync + 'static,
+{
+    let optional_auth_routes = tiers.optional_auth.map_or_else(Router::new, |router| {
+        if router.has_routes() {
+            router.route_layer(middleware::from_fn_with_state(
+                sessions.clone(),
+                optional_auth_middleware,
+            ))
+        } else {
+            router
+        }
+    });
+    let authenticated_routes = if tiers.authenticated.has_routes() {
+        tiers
+            .authenticated
+            .route_layer(middleware::from_fn_with_state(
+                sessions.clone(),
+                require_auth_middleware,
+            ))
+    } else {
+        tiers.authenticated
+    };
+    let admin_routes = if tiers.admin_monitor.has_routes() {
+        tiers
+            .admin_monitor
+            .route_layer(middleware::from_fn_with_state(
+                perm::MONITOR_VIEW,
+                require_permission_middleware,
+            ))
+            .route_layer(middleware::from_fn_with_state(
+                sessions,
+                require_auth_middleware,
+            ))
+    } else {
+        tiers.admin_monitor
+    };
     let router = Router::new()
-        .merge(public_routes)
-        .merge(protected_routes)
-        .with_state(app_state);
-    Ok(http::apply_http_governance(router, governance))
+        .merge(tiers.public)
+        .merge(optional_auth_routes)
+        .merge(authenticated_routes)
+        .merge(admin_routes)
+        .with_state(state);
+    http::apply_http_governance(router, governance)
 }
 
 #[derive(Clone)]
 struct AppState {
     pool: PgPool,
     cache: CacheClient,
+    sessions: SessionStore,
     mq: MqClient,
     judger_internal_url: String,
     storage: StoragePaths,
@@ -102,6 +164,12 @@ struct AppState {
 impl FromRef<AppState> for CacheClient {
     fn from_ref(state: &AppState) -> Self {
         state.cache.clone()
+    }
+}
+
+impl FromRef<AppState> for SessionStore {
+    fn from_ref(state: &AppState) -> Self {
+        state.sessions.clone()
     }
 }
 
@@ -245,6 +313,7 @@ mod tests {
         fn assert_from_ref<T: FromRef<AppState>>() {}
 
         assert_from_ref::<CacheClient>();
+        assert_from_ref::<SessionStore>();
         assert_from_ref::<PgPool>();
         assert_from_ref::<MqClient>();
         assert_from_ref::<String>();

@@ -87,3 +87,84 @@ VALUES
         50
     )
 ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO permission (name, code, description, is_enabled)
+VALUES
+    ('View all users', 'user:view:all', 'View all user accounts', TRUE),
+    ('Create users', 'user:create', 'Create user accounts', TRUE),
+    ('Update users', 'user:update', 'Update user accounts', TRUE),
+    ('Update nickname', 'user:update:nickname', 'Update own nickname', TRUE),
+    ('Delete users', 'user:delete', 'Delete user accounts', TRUE),
+    ('View roles', 'role:view', 'View assigned roles', TRUE),
+    ('View all roles', 'role:view:all', 'View all role definitions', TRUE),
+    ('Update roles', 'role:update', 'Update role definitions', TRUE),
+    ('Assign roles', 'role:assign', 'Assign roles to users', TRUE),
+    ('View permissions', 'perm:view', 'View permission definitions', TRUE),
+    ('Manage permissions', 'perm:manage', 'Manage permission definitions', TRUE),
+    ('View online users', 'online:view', 'View online user sessions', TRUE),
+    ('Delete online sessions', 'online:delete', 'Revoke online user sessions', TRUE),
+    ('View login logs', 'login_log:view', 'View login history records', TRUE),
+    ('View whitelist', 'whitelist:view', 'View IP whitelist entries', TRUE),
+    ('Manage whitelist', 'whitelist:manage', 'Manage IP whitelist entries', TRUE),
+    ('View notices', 'notice:view', 'View published notices', TRUE),
+    ('Manage notices', 'notice:manage', 'Create and update notices', TRUE),
+    ('View all issues', 'issue:view:all', 'View all issue reports', TRUE),
+    ('Manage issues', 'issue:manage', 'Manage issue reports', TRUE),
+    ('View system config', 'system_config:view', 'View system configuration', TRUE),
+    ('Update system config', 'system_config:update', 'Update system configuration', TRUE),
+    ('View problems', 'problem:view', 'View available problems', TRUE),
+    ('View all problems', 'problem:view:all', 'View all problems', TRUE),
+    ('Create problems', 'problem:create', 'Create problem definitions', TRUE),
+    ('Update problems', 'problem:update', 'Update problem definitions', TRUE),
+    ('Delete problems', 'problem:delete', 'Delete problem definitions', TRUE),
+    ('Manage problem testcases', 'problem:testcase:manage', 'Manage problem testcases', TRUE),
+    ('Manage tags', 'tag:manage', 'Create and update problem tags', TRUE),
+    ('View contests', 'contest:view', 'View available contests', TRUE),
+    ('View all contests', 'contest:view:all', 'View all contests', TRUE),
+    ('Create contests', 'contest:create', 'Create contest definitions', TRUE),
+    ('Update contests', 'contest:update', 'Update contest definitions', TRUE),
+    ('Delete contests', 'contest:delete', 'Delete contest definitions', TRUE),
+    ('View all submissions', 'submission:view:all', 'View all submissions', TRUE),
+    ('Rejudge submissions', 'judge:rejudge', 'Rejudge submissions', TRUE),
+    ('View monitor', 'monitor:view', 'View administrator monitor', TRUE)
+ON CONFLICT (code) DO NOTHING;
+
+SELECT setval(
+    pg_get_serial_sequence('permission', 'id'),
+    COALESCE((SELECT MAX(id) FROM permission), 1),
+    TRUE
+);
+
+INSERT INTO role_permission (role_id, permission_id)
+SELECT r.id, p.id
+FROM role AS r
+JOIN permission AS p ON
+    (r.code = 'sysadmin')
+    OR (r.code = 'admin' AND p.code IN (
+        'user:view:all', 'user:create', 'user:update', 'user:update:nickname', 'user:delete',
+        'role:view', 'role:view:all',
+        'online:view', 'online:delete', 'login_log:view', 'whitelist:view', 'whitelist:manage',
+        'notice:view', 'notice:manage', 'issue:view:all', 'issue:manage', 'system_config:view',
+        'problem:view', 'problem:view:all', 'problem:create', 'problem:update', 'problem:delete',
+        'problem:testcase:manage', 'tag:manage',
+        'contest:view', 'contest:view:all', 'contest:create', 'contest:update', 'contest:delete',
+        'submission:view:all', 'judge:rejudge', 'monitor:view'
+    ))
+    OR (r.code = 'problem_editor' AND p.code IN (
+        'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
+        'problem:delete', 'problem:testcase:manage', 'tag:manage', 'notice:view', 'issue:view:all'
+    ))
+    OR (r.code = 'teacher' AND p.code IN (
+        'user:view:all', 'user:create', 'problem:view', 'problem:view:all', 'problem:create',
+        'problem:update', 'problem:testcase:manage', 'tag:manage', 'contest:view',
+        'contest:view:all', 'contest:create', 'contest:update', 'contest:delete',
+        'submission:view:all', 'judge:rejudge', 'notice:view', 'issue:view:all', 'issue:manage'
+    ))
+    OR (r.code = 'collaborator' AND p.code IN (
+        'problem:view', 'problem:view:all', 'problem:update', 'contest:view',
+        'contest:view:all', 'contest:update', 'submission:view:all', 'notice:view', 'issue:view:all'
+    ))
+    OR (r.code = 'user' AND p.code IN (
+        'user:update:nickname', 'problem:view', 'contest:view', 'notice:view'
+    ))
+ON CONFLICT (role_id, permission_id) DO NOTHING;

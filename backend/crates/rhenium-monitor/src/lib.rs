@@ -18,6 +18,7 @@ where
     get,
     path = "/api/admin/monitor/ping",
     tag = "monitor",
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     responses(
         (status = 200, description = "Monitor module health check", body = ApiResponse<String>)
     )

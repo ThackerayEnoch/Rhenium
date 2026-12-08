@@ -26,7 +26,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/contest/ping": {
@@ -86,7 +94,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/user/ping": {
@@ -326,6 +342,20 @@
             "type": "string"
           }
         }
+      }
+    },
+    "securitySchemes": {
+      "bearer_auth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "Bearer session token in Authorization header"
+      },
+      "cookie_auth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "Authorization",
+        "description": "Session token in Authorization cookie"
       }
     }
   }

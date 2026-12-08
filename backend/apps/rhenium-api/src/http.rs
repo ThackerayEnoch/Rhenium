@@ -9,6 +9,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use axum::Router;
+use rhenium_auth::AuthenticatedUserId;
 use rhenium_core::{
     resolve_request_id, ApiResponse, ErrorCode, InternalErrorDiagnostic, RequestContext,
 };
@@ -247,6 +248,10 @@ fn record_internal_error(
     uri: &str,
     client_ip: Option<IpAddr>,
 ) {
+    let user_id = response
+        .extensions_mut()
+        .remove::<AuthenticatedUserId>()
+        .map(|marker| marker.0.get());
     let Some(diagnostic) = response
         .extensions_mut()
         .remove::<InternalErrorDiagnostic>()
@@ -266,6 +271,7 @@ fn record_internal_error(
             "method": method,
             "uri": uri,
             "client_ip": client_ip.map(|address| address.to_string()),
+            "user_id": user_id,
         }));
     if !logger.record(record) {
         tracing::warn!(trace_id, "Failed to enqueue internal HTTP error log");
@@ -281,13 +287,16 @@ mod tests {
     use axum::body::{to_bytes, Body};
     use axum::extract::ConnectInfo;
     use axum::http::{header, Request, StatusCode};
+    use axum::middleware;
     use axum::routing::{get, post};
     use axum::Router;
+    use rhenium_auth::{require_auth_middleware, AuthSession, AuthenticatedUserId, SessionStore};
+    use rhenium_core::UserId;
     use rhenium_core::{ApiResponse, AppError, ErrorCode, RequestContext};
     use rhenium_infra::error_log::{spawn_with_sink, SystemErrorLogWorker, SystemErrorRecord};
     use tower::ServiceExt;
 
-    use super::{apply_http_governance, extract_client_ip, HttpGovernance};
+    use super::{apply_http_governance, extract_client_ip, record_internal_error, HttpGovernance};
 
     type Records = Arc<Mutex<Vec<SystemErrorRecord>>>;
 
@@ -467,6 +476,76 @@ mod tests {
         assert_eq!(entry.context["method"], "GET");
         assert_eq!(entry.context["uri"], "/private");
         assert_eq!(entry.context["client_ip"], "203.0.113.7");
+    }
+
+    #[tokio::test]
+    async fn authenticated_and_anonymous_internal_errors_record_user_context() {
+        let store = SessionStore::in_memory();
+        let issued = store
+            .issue_session(&AuthSession {
+                user_id: UserId::new(42).unwrap(),
+                username: "user".to_owned(),
+                roles: vec![],
+                perms: vec![],
+            })
+            .await
+            .unwrap();
+        let protected = Router::new()
+            .route(
+                "/",
+                get(|| async { Err::<(), _>(AppError::internal("hidden detail")) }),
+            )
+            .layer(middleware::from_fn_with_state(
+                store,
+                require_auth_middleware,
+            ));
+        let (logger, worker, records) = logger();
+        let governance = governance(logger.clone());
+        let app = apply_http_governance(protected, governance.clone());
+        let anonymous_app = apply_http_governance(
+            Router::new().route(
+                "/",
+                get(|| async { Err::<(), _>(AppError::internal("anonymous detail")) }),
+            ),
+            governance,
+        );
+        let request = Request::builder()
+            .uri("/")
+            .header("authorization", format!("Bearer {}", issued.token))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = json_body(response).await;
+        assert_eq!(body["message"], "服务器内部错误，请凭 trace_id 联系管理员");
+        let response = anonymous_app
+            .clone()
+            .oneshot(make_request("/"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        drop(app);
+        drop(anonymous_app);
+        drop(logger);
+        worker.shutdown(Duration::from_secs(1)).await;
+        assert_eq!(records.lock().unwrap()[0].context["user_id"], 42);
+        assert_eq!(
+            records.lock().unwrap()[1].context["user_id"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[tokio::test]
+    async fn response_user_marker_is_removed_without_internal_diagnostic() {
+        let (logger, worker, _) = logger();
+        let mut response = axum::response::Response::new(Body::empty());
+        response
+            .extensions_mut()
+            .insert(AuthenticatedUserId(UserId::new(42).unwrap()));
+        record_internal_error(&mut response, &logger, "trace", "GET", "/", None);
+        assert!(response.extensions().get::<AuthenticatedUserId>().is_none());
+        drop(logger);
+        worker.shutdown(Duration::from_secs(1)).await;
     }
 
     #[tokio::test]

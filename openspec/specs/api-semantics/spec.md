@@ -22,16 +22,26 @@ Successful and application-error responses MUST use the shared `code`, `message`
 
 ### Requirement: Protected API operations require a valid authenticated session
 
-Operations designated as protected MUST require a valid session before their handler executes. The current protected route groups are `/api/submission/*` and `/api/admin/monitor/*`; future operations must explicitly declare their intended access policy.
+Operations designated as protected MUST require a valid session before their handler executes, and admin/RBAC-scoped operations MUST additionally enforce their declared permission guard. The API router MUST organize routes into explicit `public`, `optional_auth`, `authenticated`, and `admin` tiers, and OpenAPI MUST declare matching security schemes (`bearer_auth` and `cookie_auth`) and operation-level security requirements for protected endpoints.
 
 #### Scenario: Protected request has no usable token
-- **WHEN** a client requests a protected operation without a usable bearer or supported cookie token
+- **WHEN** a client requests a protected operation (`/api/submission/*` or `/api/admin/monitor/*`) without a usable bearer or supported cookie token
 - **THEN** the operation is not executed
-- **AND** the client receives an unauthorized response in the shared envelope
+- **AND** the client receives HTTP 401 with `ErrorCode::AuthUnauthorized` in the shared envelope
 
 #### Scenario: Protected request has a valid session
-- **WHEN** a client requests a protected operation with a token resolving to a valid session
+- **WHEN** a client requests `/api/submission/*` with a token resolving to a valid session
 - **THEN** the session is made available to the operation
+
+#### Scenario: Admin request lacks required permission
+- **WHEN** a client requests `/api/admin/monitor/*` with a valid session that lacks `monitor:view` (and is not `sysadmin`)
+- **THEN** the operation is not executed
+- **AND** the client receives HTTP 403 with `ErrorCode::PermForbidden` in the shared envelope
+
+#### Scenario: OpenAPI security metadata matches runtime protection
+- **WHEN** `contracts/openapi.json` is generated from `rhenium-api`
+- **THEN** `components.securitySchemes` declares `bearer_auth` (HTTP bearer) and `cookie_auth` (cookie `Authorization`)
+- **AND** `/api/submission/ping` and `/api/admin/monitor/ping` declare those security requirements while public endpoints do not
 
 ### Requirement: Public health and discovery endpoints do not require an end-user session
 
@@ -43,4 +53,4 @@ The health endpoint, OpenAPI document endpoint, and explicitly documented public
 
 ## Implementation and verification note
 
-The current generated OpenAPI document does not declare security schemes or security requirements for the submission and admin-monitor ping operations, although the runtime router protects those groups. This is a known contract mismatch, not intended behavior. Update the OpenAPI annotations and regenerate the contract in a separately reviewed API-contract change before claiming runtime and OpenAPI security parity. The current `/internal/compile-*` judger handlers are placeholders and are intentionally outside this end-user API specification; they are not approved for production use.
+The generated OpenAPI document (`contracts/openapi.json`) declares `bearer_auth` and `cookie_auth` security schemes and operation-level security requirements matching runtime protection for `/api/submission/ping` and `/api/admin/monitor/ping`. The current `/internal/compile-*` judger handlers are placeholders and are intentionally outside this end-user API specification; they are not approved for production use.
