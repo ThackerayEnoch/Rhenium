@@ -2,6 +2,14 @@ use crate::db::PgConfig;
 use crate::mq::MqConfig;
 use std::path::{Component, PathBuf};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpConfig {
+    pub trust_proxy_headers: bool,
+    pub cors_allowed_origins: Vec<String>,
+    pub request_timeout_secs: u64,
+    pub max_body_bytes: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct ApiConfig {
     pub bind_addr: String,
@@ -10,6 +18,7 @@ pub struct ApiConfig {
     pub mq: MqConfig,
     pub judger_internal_url: String,
     pub data_dir: PathBuf,
+    pub http: HttpConfig,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +51,60 @@ fn data_dir(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult
         ));
     }
     Ok(path)
+}
+
+fn http_config(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<HttpConfig> {
+    let trust_proxy_headers = match value(lookup, "TRUST_PROXY_HEADERS", "true")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "true" => true,
+        "false" => false,
+        _ => return Err(invalid_http_config()),
+    };
+    let cors_allowed_origins = parse_cors_origins(&value(lookup, "CORS_ALLOWED_ORIGINS", ""))?;
+    let request_timeout_secs = parsed_value(lookup, "HTTP_REQUEST_TIMEOUT_SECS", 30_u64)?;
+    let max_body_bytes = parsed_value(lookup, "HTTP_MAX_BODY_BYTES", 2 * 1024 * 1024_usize)?;
+    if request_timeout_secs == 0 || max_body_bytes == 0 {
+        return Err(invalid_http_config());
+    }
+    Ok(HttpConfig {
+        trust_proxy_headers,
+        cors_allowed_origins,
+        request_timeout_secs,
+        max_body_bytes,
+    })
+}
+
+fn parse_cors_origins(raw: &str) -> rhenium_core::AppResult<Vec<String>> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty())
+        .map(|origin| {
+            if is_valid_origin(origin) {
+                Ok(origin.to_owned())
+            } else {
+                Err(invalid_http_config())
+            }
+        })
+        .collect()
+}
+
+fn is_valid_origin(origin: &str) -> bool {
+    if origin == "*" || origin.contains('*') || origin.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let host = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"));
+    host.is_some_and(|host| {
+        !host.is_empty() && !host.contains(['/', '?', '#']) && !host.chars().any(char::is_control)
+    })
+}
+
+fn invalid_http_config() -> rhenium_core::AppError {
+    rhenium_core::AppError::internal("invalid HTTP configuration")
 }
 
 fn mq_config(lookup: &impl Fn(&str) -> Option<String>) -> rhenium_core::AppResult<MqConfig> {
@@ -90,6 +153,7 @@ impl ApiConfig {
             mq: mq_config(&lookup)?,
             judger_internal_url: value(&lookup, "JUDGER_INTERNAL_URL", "http://127.0.0.1:8090"),
             data_dir: data_dir(&lookup)?,
+            http: http_config(&lookup)?,
         };
         config.postgres.validate()?;
         if config.redis_url.trim().is_empty()
@@ -321,6 +385,53 @@ mod tests {
         for invalid in ["", "localhost:5050", "ftp://localhost:5050"] {
             let values = HashMap::from([(String::from("GO_JUDGE_URL"), invalid.to_owned())]);
             assert!(JudgerConfig::from_lookup(|key| values.get(key).cloned()).is_err());
+        }
+    }
+
+    #[test]
+    fn api_http_configuration_has_defaults_and_accepts_custom_values() {
+        let defaults = ApiConfig::from_lookup(|_| None).unwrap();
+        assert_eq!(
+            defaults.http,
+            super::HttpConfig {
+                trust_proxy_headers: true,
+                cors_allowed_origins: Vec::new(),
+                request_timeout_secs: 30,
+                max_body_bytes: 2_097_152,
+            }
+        );
+        let values = HashMap::from([
+            ("TRUST_PROXY_HEADERS".to_owned(), "false".to_owned()),
+            (
+                "CORS_ALLOWED_ORIGINS".to_owned(),
+                "http://localhost:5173, https://oj.example.com".to_owned(),
+            ),
+            ("HTTP_REQUEST_TIMEOUT_SECS".to_owned(), "45".to_owned()),
+            ("HTTP_MAX_BODY_BYTES".to_owned(), "4096".to_owned()),
+        ]);
+        let config = ApiConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
+        assert!(!config.http.trust_proxy_headers);
+        assert_eq!(
+            config.http.cors_allowed_origins,
+            ["http://localhost:5173", "https://oj.example.com"]
+        );
+        assert_eq!(config.http.request_timeout_secs, 45);
+        assert_eq!(config.http.max_body_bytes, 4096);
+    }
+
+    #[test]
+    fn api_http_configuration_rejects_invalid_values() {
+        for (key, value) in [
+            ("TRUST_PROXY_HEADERS", "yes"),
+            ("CORS_ALLOWED_ORIGINS", "*"),
+            ("CORS_ALLOWED_ORIGINS", "http://localhost:5173/path"),
+            ("CORS_ALLOWED_ORIGINS", "ftp://a.com"),
+            ("CORS_ALLOWED_ORIGINS", "http://"),
+            ("HTTP_REQUEST_TIMEOUT_SECS", "0"),
+            ("HTTP_MAX_BODY_BYTES", "0"),
+        ] {
+            let values = HashMap::from([(key.to_owned(), value.to_owned())]);
+            assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
         }
     }
 }

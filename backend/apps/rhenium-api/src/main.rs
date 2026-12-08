@@ -1,3 +1,4 @@
+mod http;
 mod openapi;
 
 use axum::extract::FromRef;
@@ -8,13 +9,12 @@ use rhenium_auth::auth_middleware;
 use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::{
     cache::CacheClient,
-    config::ApiConfig,
+    config::{ApiConfig, HttpConfig},
     db::{self, PgPool},
     error_log::SystemErrorLogger,
     mq::MqClient,
     storage::StoragePaths,
 };
-use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use utoipa::OpenApi;
 
@@ -41,52 +41,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         error_logger,
     };
 
+    let app = build_router(app_state, &config.http)?;
+
+    let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
+    tracing::info!(addr = %config.bind_addr, "rhenium-api listening");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
+    error_log_worker
+        .shutdown(std::time::Duration::from_secs(5))
+        .await;
+    pool.close().await;
+    Ok(())
+}
+
+fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Router> {
+    let governance =
+        http::HttpGovernance::from_config(http_config, app_state.error_logger.clone())?;
     let public_routes = Router::new()
         .route("/health", get(health))
         .route("/api-docs/openapi.json", get(openapi_json))
-        .nest(
-            "/api/user",
-            rhenium_user::public_routes().with_state::<AppState>(app_state.cache.clone()),
-        )
-        .nest(
-            "/api/problem",
-            rhenium_problem::public_routes().with_state::<AppState>(app_state.cache.clone()),
-        )
-        .nest(
-            "/api/contest",
-            rhenium_contest::public_routes().with_state::<AppState>(app_state.cache.clone()),
-        );
+        .nest("/api/user", rhenium_user::public_routes::<AppState>())
+        .nest("/api/problem", rhenium_problem::public_routes::<AppState>())
+        .nest("/api/contest", rhenium_contest::public_routes::<AppState>());
 
     let protected_routes = Router::new()
         .nest(
             "/api/submission",
-            rhenium_submission::protected_routes().with_state::<AppState>(app_state.cache.clone()),
+            rhenium_submission::protected_routes::<AppState>(),
         )
         .nest(
             "/api/admin/monitor",
-            rhenium_monitor::admin_routes().with_state::<AppState>(app_state.cache.clone()),
+            rhenium_monitor::admin_routes::<AppState>(),
         )
         .route_layer(middleware::from_fn_with_state(
             app_state.clone(),
             auth_middleware,
         ));
 
-    let app = Router::new()
+    let router = Router::new()
         .merge(public_routes)
         .merge(protected_routes)
-        .with_state(app_state)
-        .layer(TraceLayer::new_for_http());
-
-    let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
-    tracing::info!(addr = %config.bind_addr, "rhenium-api listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
-    error_log_worker
-        .shutdown(std::time::Duration::from_secs(5))
-        .await;
-    pool.close().await;
-    Ok(())
+        .with_state(app_state);
+    Ok(http::apply_http_governance(router, governance))
 }
 
 #[derive(Clone)]

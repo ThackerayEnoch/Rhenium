@@ -1,7 +1,10 @@
+use axum::extract::FromRef;
 use axum::routing::get;
 use axum::Router;
 use rhenium_core::{ApiResponse, AppResult, ContestId};
 use rhenium_infra::cache::CacheClient;
+use rhenium_infra::db::PgPool;
+use rhenium_infra::storage::StoragePaths;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
@@ -13,7 +16,13 @@ pub struct ContestSummaryDto {
     pub title: String,
 }
 
-pub fn public_routes() -> Router<CacheClient> {
+pub fn public_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+    StoragePaths: FromRef<S>,
+{
     Router::new().route("/ping", get(ping_contest))
 }
 

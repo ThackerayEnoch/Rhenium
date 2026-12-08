@@ -1,12 +1,11 @@
+use crate::error::ErrorCode;
+use crate::request_context::current_or_new_trace_id;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
-use uuid::Uuid;
-
-use crate::error::ErrorCode;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
 #[ts(export)]
@@ -23,7 +22,7 @@ impl<T> ApiResponse<T> {
             code: ErrorCode::Ok,
             message: "success".to_owned(),
             data: Some(data),
-            trace_id: Uuid::now_v7().to_string(),
+            trace_id: current_or_new_trace_id(),
         }
     }
 
@@ -32,7 +31,7 @@ impl<T> ApiResponse<T> {
             code: ErrorCode::Ok,
             message: message.into(),
             data: Some(data),
-            trace_id: Uuid::now_v7().to_string(),
+            trace_id: current_or_new_trace_id(),
         }
     }
 }
@@ -43,7 +42,7 @@ impl ApiResponse<()> {
             code: ErrorCode::Ok,
             message: "success".to_owned(),
             data: None,
-            trace_id: Uuid::now_v7().to_string(),
+            trace_id: current_or_new_trace_id(),
         }
     }
 }

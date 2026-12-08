@@ -1,16 +1,21 @@
 pub mod error;
 pub mod judge;
 pub mod pagination;
+pub mod request_context;
 pub mod response;
 pub mod types;
 
-pub use error::{AppError, AppResult, ErrorCode};
+pub use error::{AppError, AppResult, ErrorCode, InternalErrorDiagnostic};
 
 pub use judge::{
     InternalJudgeResult, InternalJudgeTask, JudgeResultState, JudgeStatus, JudgeTaskMessage,
 };
 pub use pagination::{
     normalize_search_keyword, CursorPageData, CursorPageQuery, NormalizedPage, PageQuery,
+};
+pub use request_context::{
+    current_or_new_trace_id, current_trace_id, resolve_request_id, sanitize_request_id,
+    scope_trace_id, RequestContext,
 };
 pub use response::{ApiResponse, PageData};
 pub use types::{ContestId, IssueId, NoticeId, ProblemId, SubmissionId, UserId, UtcDateTime};

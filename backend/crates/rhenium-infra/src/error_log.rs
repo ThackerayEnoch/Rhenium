@@ -188,7 +188,10 @@ impl SystemErrorLogWorker {
     }
 }
 
-fn spawn_with_sink<F, Fut>(capacity: usize, sink: F) -> (SystemErrorLogger, SystemErrorLogWorker)
+pub fn spawn_with_sink<F, Fut>(
+    capacity: usize,
+    sink: F,
+) -> (SystemErrorLogger, SystemErrorLogWorker)
 where
     F: Fn(SystemErrorRecord) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<(), String>> + Send + 'static,

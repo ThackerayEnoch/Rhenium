@@ -1,9 +1,16 @@
+use axum::extract::FromRef;
 use axum::routing::get;
 use axum::Router;
 use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::cache::CacheClient;
+use rhenium_infra::db::PgPool;
 
-pub fn admin_routes() -> Router<CacheClient> {
+pub fn admin_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+{
     Router::new().route("/ping", get(ping_monitor))
 }
 
