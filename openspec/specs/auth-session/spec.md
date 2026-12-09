@@ -63,3 +63,10 @@ The API process MUST construct its login guard using the validated `auth.login_g
 - **WHEN** API configuration specifies custom positive values for `max_fail_attempts`, `fail_window_secs`, `ip_rate_limit`, and `ip_window_secs`
 - **THEN** the constructed login guard enforces those configured thresholds and windows
 - **AND** zero values for any login guard field fail configuration validation at startup
+
+### Requirement: Sessions carry login audit metadata and support ZSET-backed online listing
+`AuthSession` MUST support optional `login_ip` and `login_at` metadata captured at login, and `SessionStore` MUST provide paginated listing of active online sessions sourced exclusively from `RedisKey::OnlineTokenIndex` (pruning expired entries via `ZREMRANGEBYSCORE`, never using `KEYS *`) returning remaining TTL alongside each active session.
+
+#### Scenario: Listing active online sessions excludes expired tokens without KEYS scan
+- **WHEN** multiple users hold active sessions with `login_ip` and `login_at` recorded and one session has expired
+- **THEN** listing online sessions prunes expired index entries, returns only active sessions with their `login_ip`, `login_at`, and positive remaining TTL, and does not invoke Redis `KEYS`

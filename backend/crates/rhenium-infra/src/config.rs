@@ -72,12 +72,14 @@ impl StorageConfig {
 pub struct SessionConfig {
     pub token_ttl_secs: u64,
     pub renew_threshold_secs: u64,
+    pub cookie_secure: bool,
 }
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             token_ttl_secs: 3600,
             renew_threshold_secs: 1800,
+            cookie_secure: false,
         }
     }
 }
@@ -304,6 +306,7 @@ struct AuthFileConfig {
 struct SessionFileConfig {
     token_ttl_secs: Option<u64>,
     renew_threshold_secs: Option<u64>,
+    cookie_secure: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -495,6 +498,18 @@ impl ApiConfig {
         };
         let auth = AuthConfig {
             session: SessionConfig {
+                cookie_secure: match lookup("AUTH_SESSION_COOKIE_SECURE") {
+                    Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                        "true" => true,
+                        "false" => false,
+                        _ => {
+                            return Err(rhenium_core::AppError::internal(
+                                "invalid AUTH_SESSION_COOKIE_SECURE boolean",
+                            ))
+                        }
+                    },
+                    None => file.auth.session.cookie_secure.unwrap_or(false),
+                },
                 token_ttl_secs: env_or(
                     &lookup,
                     "AUTH_SESSION_TOKEN_TTL_SECS",

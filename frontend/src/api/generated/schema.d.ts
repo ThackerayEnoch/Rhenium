@@ -4,6 +4,70 @@
  */
 
 export interface paths {
+  '/api/admin/ip-strategies/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['import_ip_strategies'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/ip-strategies/import/parse': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['parse_ip_strategy_import'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/login-logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_login_logs'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/login-logs/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['login_log_stats'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/monitor/ping': {
     parameters: {
       query?: never;
@@ -14,6 +78,230 @@ export interface paths {
     get: operations['ping_monitor'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/online-users': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_online_users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/online-users/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: operations['kick_online_user'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/permissions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_permissions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/roles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_roles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/roles/{id}/permissions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['get_role_permissions'];
+    put: operations['update_role_permissions'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/roles/{id}/users': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_role_users'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_users'];
+    put?: never;
+    post: operations['create_user'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['import_users'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['update_user'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/ip-strategy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['get_ip_strategy'];
+    put: operations['update_ip_strategy'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/users/{id}/roles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['update_user_roles'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/login': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['login'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/logout': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['logout'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/register': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['register'];
     delete?: never;
     options?: never;
     head?: never;
@@ -68,14 +356,78 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/user/ping': {
+  '/api/users/me': {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get: operations['ping_user'];
+    get: operations['get_me'];
+    put: operations['update_me'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/me/password': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['change_password'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/me/password/first': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['first_password'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/rank': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['rank'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['get_public_profile'];
     put?: never;
     post?: never;
     delete?: never;
@@ -88,17 +440,413 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AdminCreateUserRequest: {
+      email?: string | null;
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      need_change_password?: boolean | null;
+      nickname?: string | null;
+      password: string;
+      profile?: null | components['schemas']['UserProfileFields'];
+      student_no?: string | null;
+      username: string;
+    };
+    AdminUpdateUserRequest: {
+      clear_expire_at?: boolean | null;
+      email?: string | null;
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      is_disabled?: boolean | null;
+      nickname?: string | null;
+      profile?: null | components['schemas']['UserProfileFields'];
+      reset_password?: string | null;
+      student_no?: string | null;
+    };
+    AdminUserDto: {
+      avatar_url?: string | null;
+      created_at: components['schemas']['UtcDateTime'];
+      email?: string | null;
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      id: components['schemas']['UserId'];
+      is_disabled: boolean;
+      last_login_at?: null | components['schemas']['UtcDateTime'];
+      nickname: string;
+      password_initialized: boolean;
+      profile: components['schemas']['UserProfileFields'];
+      roles: components['schemas']['RoleBadgeDto'][];
+      student_no?: string | null;
+      updated_at: components['schemas']['UtcDateTime'];
+      username: string;
+    };
+    AdminUserListQuery: components['schemas']['PageQuery'] & {
+      keyword?: string | null;
+    };
+    ApiResponse_AdminUserDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        avatar_url?: string | null;
+        created_at: components['schemas']['UtcDateTime'];
+        email?: string | null;
+        expire_at?: null | components['schemas']['UtcDateTime'];
+        id: components['schemas']['UserId'];
+        is_disabled: boolean;
+        last_login_at?: null | components['schemas']['UtcDateTime'];
+        nickname: string;
+        password_initialized: boolean;
+        profile: components['schemas']['UserProfileFields'];
+        roles: components['schemas']['RoleBadgeDto'][];
+        student_no?: string | null;
+        updated_at: components['schemas']['UtcDateTime'];
+        username: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_BatchImportUsersResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        created_count: number;
+        items: components['schemas']['BatchImportedUserItemDto'][];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_BatchIpStrategyImportResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        imported_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_BatchIpStrategyParseResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        error_count: number;
+        items: components['schemas']['BatchIpStrategyParsedItemDto'][];
+        valid_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_CurrentUserDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        avatar_url?: string | null;
+        created_at: components['schemas']['UtcDateTime'];
+        email?: string | null;
+        expire_at?: null | components['schemas']['UtcDateTime'];
+        id: components['schemas']['UserId'];
+        nickname: string;
+        password_initialized: boolean;
+        perms: string[];
+        profile: components['schemas']['UserProfileFields'];
+        roles: components['schemas']['RoleBadgeDto'][];
+        stats: components['schemas']['UserStatsDto'];
+        student_no?: string | null;
+        updated_at: components['schemas']['UtcDateTime'];
+        username: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_CursorPageData_LoginLogDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        has_more: boolean;
+        items: {
+          created_at: components['schemas']['UtcDateTime'];
+          failure_reason?: string | null;
+          /** Format: int64 */
+          id: number;
+          ip: string;
+          is_success: boolean;
+          user_agent?: string | null;
+          user_id?: null | components['schemas']['UserId'];
+          username: string;
+        }[];
+        /** Format: int64 */
+        next_cursor?: number | null;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_IpStrategyDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        expire_at?: null | components['schemas']['UtcDateTime'];
+        ip_scope: components['schemas']['IpScope'];
+        ipv4_mode: components['schemas']['IpMode'];
+        ipv6_mode: components['schemas']['IpMode'];
+        is_enabled: boolean;
+        remark?: string | null;
+        updated_at?: null | components['schemas']['UtcDateTime'];
+        whitelist: string[];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_LoginLogStatsDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int64 */
+        failure_count: number;
+        /** Format: int64 */
+        success_count: number;
+        /** Format: int64 */
+        total_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_LoginUserDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        id: components['schemas']['UserId'];
+        nickname: string;
+        password_initialized: boolean;
+        perms: string[];
+        roles: string[];
+        username: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_PageData_AdminUserDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: {
+          avatar_url?: string | null;
+          created_at: components['schemas']['UtcDateTime'];
+          email?: string | null;
+          expire_at?: null | components['schemas']['UtcDateTime'];
+          id: components['schemas']['UserId'];
+          is_disabled: boolean;
+          last_login_at?: null | components['schemas']['UtcDateTime'];
+          nickname: string;
+          password_initialized: boolean;
+          profile: components['schemas']['UserProfileFields'];
+          roles: components['schemas']['RoleBadgeDto'][];
+          student_no?: string | null;
+          updated_at: components['schemas']['UtcDateTime'];
+          username: string;
+        }[];
+        /** Format: int32 */
+        page: number;
+        /** Format: int32 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_PageData_OnlineUserDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: {
+          expires_at: components['schemas']['UtcDateTime'];
+          login_at?: null | components['schemas']['UtcDateTime'];
+          login_ip?: string | null;
+          roles: string[];
+          /** Format: int64 */
+          ttl_secs: number;
+          user_id: components['schemas']['UserId'];
+          username: string;
+        }[];
+        /** Format: int32 */
+        page: number;
+        /** Format: int32 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_PageData_RoleMemberDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: {
+          created_at: components['schemas']['UtcDateTime'];
+          email?: string | null;
+          id: components['schemas']['UserId'];
+          is_disabled: boolean;
+          nickname: string;
+          username: string;
+        }[];
+        /** Format: int32 */
+        page: number;
+        /** Format: int32 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_PageData_UserRankItemDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: {
+          /** Format: int32 */
+          ac_count: number;
+          avatar_url?: string | null;
+          id: components['schemas']['UserId'];
+          last_solved_at?: null | components['schemas']['UtcDateTime'];
+          nickname: string;
+          /** Format: int64 */
+          rank: number;
+          roles: components['schemas']['RoleBadgeDto'][];
+          /** Format: int32 */
+          solved_count: number;
+          /** Format: int32 */
+          submission_count: number;
+          username: string;
+        }[];
+        /** Format: int32 */
+        page: number;
+        /** Format: int32 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_PublicUserProfileDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        avatar_url?: string | null;
+        created_at: components['schemas']['UtcDateTime'];
+        id: components['schemas']['UserId'];
+        nickname: string;
+        profile: components['schemas']['UserProfileFields'];
+        roles: components['schemas']['RoleBadgeDto'][];
+        stats: components['schemas']['UserStatsDto'];
+        username: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_RegisteredUserDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        created_at: components['schemas']['UtcDateTime'];
+        id: components['schemas']['UserId'];
+        nickname: string;
+        username: string;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_String: {
       code: components['schemas']['ErrorCode'];
       data?: string;
       message: string;
       trace_id: string;
     };
+    ApiResponse_Vec_PermissionDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        code: string;
+        description?: string | null;
+        /** Format: int64 */
+        id: number;
+        is_enabled: boolean;
+        name: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_RoleBadgeDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        code: string;
+        name: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_RoleDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        code: string;
+        description?: string | null;
+        /** Format: int64 */
+        id: number;
+        is_enabled: boolean;
+        name: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
     AuthSession: {
+      /** Format: int64 */
+      login_at?: number | null;
+      login_ip?: string | null;
       perms: string[];
       roles: string[];
       user_id: components['schemas']['UserId'];
       username: string;
+    };
+    BatchImportUserItem: {
+      email?: string | null;
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      need_change_password?: boolean | null;
+      nickname?: string | null;
+      password?: string | null;
+      profile?: null | components['schemas']['UserProfileFields'];
+      student_no?: string | null;
+      username: string;
+    };
+    BatchImportUsersRequest: {
+      default_expire_at?: null | components['schemas']['UtcDateTime'];
+      items: components['schemas']['BatchImportUserItem'][];
+      need_change_password?: boolean | null;
+    };
+    BatchImportUsersResponse: {
+      created_count: number;
+      items: components['schemas']['BatchImportedUserItemDto'][];
+    };
+    BatchImportedUserItemDto: {
+      generated_password?: string | null;
+      user: components['schemas']['AdminUserDto'];
+    };
+    BatchIpStrategyImportItem: {
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      ip_scope: components['schemas']['IpScope'];
+      ipv4_mode: components['schemas']['IpMode'];
+      ipv6_mode: components['schemas']['IpMode'];
+      is_enabled: boolean;
+      remark?: string | null;
+      username: string;
+      whitelist: string[];
+    };
+    BatchIpStrategyImportRequest: {
+      items: components['schemas']['BatchIpStrategyImportItem'][];
+    };
+    BatchIpStrategyImportResponse: {
+      imported_count: number;
+    };
+    BatchIpStrategyParseResponse: {
+      error_count: number;
+      items: components['schemas']['BatchIpStrategyParsedItemDto'][];
+      valid_count: number;
+    };
+    BatchIpStrategyParsedItemDto: {
+      error?: string | null;
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      ip_scope: components['schemas']['IpScope'];
+      ipv4_mode: components['schemas']['IpMode'];
+      ipv6_mode: components['schemas']['IpMode'];
+      is_enabled: boolean;
+      remark?: string | null;
+      user_id?: null | components['schemas']['UserId'];
+      username: string;
+      whitelist: string[];
+    };
+    ChangePasswordRequest: {
+      new_password: string;
+      old_password: string;
     };
     /**
      * Format: int64
@@ -108,6 +856,40 @@ export interface components {
     ContestSummaryDto: {
       id: components['schemas']['ContestId'];
       title: string;
+    };
+    CurrentUserDto: {
+      avatar_url?: string | null;
+      created_at: components['schemas']['UtcDateTime'];
+      email?: string | null;
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      id: components['schemas']['UserId'];
+      nickname: string;
+      password_initialized: boolean;
+      perms: string[];
+      profile: components['schemas']['UserProfileFields'];
+      roles: components['schemas']['RoleBadgeDto'][];
+      stats: components['schemas']['UserStatsDto'];
+      student_no?: string | null;
+      updated_at: components['schemas']['UtcDateTime'];
+      username: string;
+    };
+    CursorPageQuery: {
+      /**
+       * Format: int64
+       * @default null
+       */
+      cursor: number | null;
+      /**
+       * Format: int32
+       * @default 20
+       */
+      size: number;
+    };
+    EmptyResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: Record<string, never> | null;
+      message: string;
+      trace_id: string;
     };
     /**
      * @description Collision-free semantic business error codes synchronized to `contracts/ts/`.
@@ -128,6 +910,7 @@ export interface components {
       | 'PERM_FORBIDDEN'
       | 'PERM_RESOURCE_OWNERSHIP_REQUIRED'
       | 'USER_NOT_FOUND'
+      | 'ROLE_NOT_FOUND'
       | 'USER_ALREADY_EXISTS'
       | 'USER_PASSWORD_MISMATCH'
       | 'PROBLEM_NOT_FOUND'
@@ -150,6 +933,23 @@ export interface components {
       | 'FILE_PATH_INVALID'
       | 'NOTICE_NOT_FOUND'
       | 'ISSUE_NOT_FOUND';
+    FirstPasswordRequest: {
+      new_password: string;
+    };
+    /** @enum {string} */
+    IpMode: 'ALLOW_ALL' | 'DENY_ALL' | 'WHITELIST';
+    /** @enum {string} */
+    IpScope: 'ALL' | 'PRIVATE_ONLY' | 'PUBLIC_ONLY';
+    IpStrategyDto: {
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      ip_scope: components['schemas']['IpScope'];
+      ipv4_mode: components['schemas']['IpMode'];
+      ipv6_mode: components['schemas']['IpMode'];
+      is_enabled: boolean;
+      remark?: string | null;
+      updated_at?: null | components['schemas']['UtcDateTime'];
+      whitelist: string[];
+    };
     JudgeTaskMessage: {
       contest_id?: null | components['schemas']['ContestId'];
       /** Format: int64 */
@@ -166,6 +966,73 @@ export interface components {
        */
       time_limit_ms: number;
     };
+    LoginLogDto: {
+      created_at: components['schemas']['UtcDateTime'];
+      failure_reason?: string | null;
+      /** Format: int64 */
+      id: number;
+      ip: string;
+      is_success: boolean;
+      user_agent?: string | null;
+      user_id?: null | components['schemas']['UserId'];
+      username: string;
+    };
+    LoginLogQuery: components['schemas']['CursorPageQuery'] & {
+      ip?: string | null;
+      is_success?: boolean | null;
+      username?: string | null;
+    };
+    LoginLogStatsDto: {
+      /** Format: int64 */
+      failure_count: number;
+      /** Format: int64 */
+      success_count: number;
+      /** Format: int64 */
+      total_count: number;
+    };
+    LoginRequest: {
+      password: string;
+      username: string;
+    };
+    LoginUserDto: {
+      id: components['schemas']['UserId'];
+      nickname: string;
+      password_initialized: boolean;
+      perms: string[];
+      roles: string[];
+      username: string;
+    };
+    OnlineUserDto: {
+      expires_at: components['schemas']['UtcDateTime'];
+      login_at?: null | components['schemas']['UtcDateTime'];
+      login_ip?: string | null;
+      roles: string[];
+      /** Format: int64 */
+      ttl_secs: number;
+      user_id: components['schemas']['UserId'];
+      username: string;
+    };
+    OnlineUsersQuery: components['schemas']['PageQuery'];
+    PageQuery: {
+      /**
+       * Format: int32
+       * @default 1
+       */
+      page: number;
+      /**
+       * Format: int32
+       * @default 20
+       */
+      page_size: number;
+    };
+    PermissionDto: {
+      code: string;
+      description?: string | null;
+      /** Format: int64 */
+      id: number;
+      is_enabled: boolean;
+      name: string;
+    };
     /**
      * Format: int64
      * @description Non-zero positive problem identifier (`problem.id`).
@@ -177,21 +1044,114 @@ export interface components {
       judge_version: number;
       title: string;
     };
+    PublicUserProfileDto: {
+      avatar_url?: string | null;
+      created_at: components['schemas']['UtcDateTime'];
+      id: components['schemas']['UserId'];
+      nickname: string;
+      profile: components['schemas']['UserProfileFields'];
+      roles: components['schemas']['RoleBadgeDto'][];
+      stats: components['schemas']['UserStatsDto'];
+      username: string;
+    };
+    RegisterRequest: {
+      email?: string | null;
+      nickname?: string | null;
+      password: string;
+      student_no?: string | null;
+      username: string;
+    };
+    RegisteredUserDto: {
+      created_at: components['schemas']['UtcDateTime'];
+      id: components['schemas']['UserId'];
+      nickname: string;
+      username: string;
+    };
+    RoleBadgeDto: {
+      code: string;
+      name: string;
+    };
+    RoleDto: {
+      code: string;
+      description?: string | null;
+      /** Format: int64 */
+      id: number;
+      is_enabled: boolean;
+      name: string;
+    };
+    RoleMemberDto: {
+      created_at: components['schemas']['UtcDateTime'];
+      email?: string | null;
+      id: components['schemas']['UserId'];
+      is_disabled: boolean;
+      nickname: string;
+      username: string;
+    };
     /**
      * Format: int64
      * @description Non-zero positive submission identifier (`submission.id`).
      */
     SubmissionId: number;
+    UpdateMyProfileRequest: {
+      email?: string | null;
+      nickname?: string | null;
+      profile?: null | components['schemas']['UserProfileFields'];
+    };
+    UpdateRolePermissionsRequest: {
+      permission_ids: number[];
+    };
+    UpdateUserRolesRequest: {
+      role_ids: number[];
+    };
+    UpsertUserIpStrategyRequest: {
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      ip_scope: components['schemas']['IpScope'];
+      ipv4_mode: components['schemas']['IpMode'];
+      ipv6_mode: components['schemas']['IpMode'];
+      is_enabled: boolean;
+      remark?: string | null;
+      whitelist: string[];
+    };
     /**
      * Format: int64
      * @description Non-zero positive user identifier (`user_account.id`).
      */
     UserId: number;
-    UserProfileDto: {
+    UserProfileFields: {
+      major?: string | null;
+      real_name?: string | null;
+      school?: string | null;
+      signature?: string | null;
+    };
+    UserRankItemDto: {
+      /** Format: int32 */
+      ac_count: number;
+      avatar_url?: string | null;
       id: components['schemas']['UserId'];
-      nickname?: string | null;
+      last_solved_at?: null | components['schemas']['UtcDateTime'];
+      nickname: string;
+      /** Format: int64 */
+      rank: number;
+      roles: components['schemas']['RoleBadgeDto'][];
+      /** Format: int32 */
+      solved_count: number;
+      /** Format: int32 */
+      submission_count: number;
       username: string;
     };
+    UserStatsDto: {
+      /** Format: int32 */
+      ac_count: number;
+      last_solved_at?: null | components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      rank?: number | null;
+      /** Format: int32 */
+      solved_count: number;
+      /** Format: int32 */
+      submission_count: number;
+    };
+    /** Format: date-time */
+    UtcDateTime: string;
   };
   responses: never;
   parameters: never;
@@ -201,6 +1161,96 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  import_ip_strategies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BatchIpStrategyImportRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_BatchIpStrategyImportResponse'];
+        };
+      };
+    };
+  };
+  parse_ip_strategy_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BatchIpStrategyImportRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_BatchIpStrategyParseResponse'];
+        };
+      };
+    };
+  };
+  list_login_logs: {
+    parameters: {
+      query?: {
+        cursor?: number;
+        size?: number;
+        username?: string;
+        ip?: string;
+        is_success?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_CursorPageData_LoginLogDto'];
+        };
+      };
+    };
+  };
+  login_log_stats: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_LoginLogStatsDto'];
+        };
+      };
+    };
+  };
   ping_monitor: {
     parameters: {
       query?: never;
@@ -218,6 +1268,415 @@ export interface operations {
         content: {
           'application/json': components['schemas']['ApiResponse_String'];
         };
+      };
+    };
+  };
+  list_online_users: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_PageData_OnlineUserDto'];
+        };
+      };
+    };
+  };
+  kick_online_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: components['schemas']['UserId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  list_permissions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_PermissionDto'];
+        };
+      };
+    };
+  };
+  list_roles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_RoleDto'];
+        };
+      };
+    };
+  };
+  get_role_permissions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_PermissionDto'];
+        };
+      };
+    };
+  };
+  update_role_permissions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateRolePermissionsRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_PermissionDto'];
+        };
+      };
+    };
+  };
+  list_role_users: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_PageData_RoleMemberDto'];
+        };
+      };
+    };
+  };
+  list_users: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_PageData_AdminUserDto'];
+        };
+      };
+    };
+  };
+  create_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AdminCreateUserRequest'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_AdminUserDto'];
+        };
+      };
+    };
+  };
+  import_users: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BatchImportUsersRequest'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_BatchImportUsersResponse'];
+        };
+      };
+    };
+  };
+  update_user: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['UserId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AdminUpdateUserRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_AdminUserDto'];
+        };
+      };
+    };
+  };
+  get_ip_strategy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['UserId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_IpStrategyDto'];
+        };
+      };
+    };
+  };
+  update_ip_strategy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['UserId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpsertUserIpStrategyRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_IpStrategyDto'];
+        };
+      };
+    };
+  };
+  update_user_roles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['UserId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateUserRolesRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_RoleBadgeDto'];
+        };
+      };
+    };
+  };
+  login: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LoginRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_LoginUserDto'];
+        };
+      };
+      /** @description Invalid credentials */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Account or IP blocked */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  logout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  register: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RegisterRequest'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_RegisteredUserDto'];
+        };
+      };
+      /** @description Registration disabled */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description User already exists */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -281,7 +1740,7 @@ export interface operations {
       };
     };
   };
-  ping_user: {
+  get_me: {
     parameters: {
       query?: never;
       header?: never;
@@ -290,14 +1749,160 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description User module health check */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_String'];
+          'application/json': components['schemas']['ApiResponse_CurrentUserDto'];
         };
+      };
+    };
+  };
+  update_me: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateMyProfileRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Nickname permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Email already exists */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  change_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangePasswordRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Password mismatch or invalid new password */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  first_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FirstPasswordRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Password already initialized or invalid new password */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  rank: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_PageData_UserRankItemDto'];
+        };
+      };
+    };
+  };
+  get_public_profile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['UserId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_PublicUserProfileDto'];
+        };
+      };
+      /** @description User not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

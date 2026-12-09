@@ -221,3 +221,27 @@ fn api_http_configuration_rejects_invalid_values() {
         assert!(ApiConfig::from_lookup(|name| values.get(name).cloned()).is_err());
     }
 }
+
+#[test]
+fn session_cookie_secure_defaults_and_strict_environment_boolean() {
+    assert!(
+        !ApiConfig::from_lookup(|_| None)
+            .unwrap()
+            .auth
+            .session
+            .cookie_secure
+    );
+    for (raw, expected) in [(" TRUE ", true), (" FaLsE ", false)] {
+        let config = ApiConfig::from_lookup(|key| {
+            (key == "AUTH_SESSION_COOKIE_SECURE").then(|| raw.to_owned())
+        })
+        .unwrap();
+        assert_eq!(config.auth.session.cookie_secure, expected);
+    }
+    for raw in ["", "1", "yes", "tru", "false true"] {
+        assert!(ApiConfig::from_lookup(
+            |key| (key == "AUTH_SESSION_COOKIE_SECURE").then(|| raw.to_owned())
+        )
+        .is_err());
+    }
+}

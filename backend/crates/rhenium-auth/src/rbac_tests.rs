@@ -18,7 +18,6 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         perm::USER_CREATE,
         perm::USER_UPDATE,
         perm::USER_UPDATE_NICKNAME,
-        perm::USER_DELETE,
         perm::ROLE_VIEW,
         perm::ROLE_VIEW_ALL,
         perm::ROLE_UPDATE,
@@ -40,14 +39,12 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         perm::PROBLEM_VIEW_ALL,
         perm::PROBLEM_CREATE,
         perm::PROBLEM_UPDATE,
-        perm::PROBLEM_DELETE,
         perm::PROBLEM_TESTCASE_MANAGE,
         perm::TAG_MANAGE,
         perm::CONTEST_VIEW,
         perm::CONTEST_VIEW_ALL,
         perm::CONTEST_CREATE,
         perm::CONTEST_UPDATE,
-        perm::CONTEST_DELETE,
         perm::SUBMISSION_VIEW_ALL,
         perm::JUDGE_REJUDGE,
         perm::MONITOR_VIEW,
@@ -61,6 +58,10 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         role::USER,
     ];
 
+    assert_eq!(permissions.len(), 34);
+    for removed in ["'user:delete'", "'problem:delete'", "'contest:delete'"] {
+        assert!(!seed.contains(removed));
+    }
     for permission in permissions {
         assert!(
             seed.contains(&format!("'{permission}'")),
@@ -76,6 +77,8 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
 
 fn session(user_id: i64, roles: &[&str], perms: &[&str]) -> AuthSession {
     AuthSession {
+        login_ip: None,
+        login_at: None,
         user_id: UserId::new(user_id).expect("positive user id"),
         username: "test".to_owned(),
         roles: roles.iter().map(|v| (*v).to_owned()).collect(),

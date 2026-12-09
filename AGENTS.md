@@ -41,7 +41,7 @@
    - 严禁使用 `KEYS *`（在线用户等集合必须走 `ZSET` 或 `SCAN`）。
    - 数据修改事务 `COMMIT` 成功后必须显式调用 `CacheClient::invalidate_many(...)`；更新登录态必须用 `KEEPTTL` 保持过期时间。
    - 赛内时空覆写（`contest_problem`）不得写入全局题目缓存键，必须走隔离键 `RedisKey::ContestProblemLimits` 并通过 `JudgeTaskMessage` 下发给判题机。
-   - 所有受保护路由必须挂载在 `protected_routes` 下并在业务层显式校验资源归属权（`PolicyGuard`），严禁为图省事跳过权限校验；所有文件读取/写入路径必须防止 `..` 路径穿越。
+   - 所有受保护路由必须按访问级别挂载到 `rhenium-api` 的对应路由档位（`optional_auth` / `authenticated` / `admin_monitor`，一般管理路由在 `authenticated` 档下叠加路由级 `require_permission_middleware` 或 `require_permission_prefix_middleware`），并在业务层按需用 `PolicyGuard` 显式校验资源归属权与角色层级，严禁为图省事跳过权限校验；所有文件读取/写入路径必须防止 `..` 路径穿越。
 5. **Tokio 异步并发红线**：
    - 严禁在 `async fn` 中调用 `std::thread::sleep` 或重阻塞 `std::fs`；
    - 严禁将 `std::sync::MutexGuard` 跨越 `.await` 持有（`await_holding_lock` 已设为 deny）；
@@ -53,7 +53,7 @@
    - 业务 Crate 之间禁止相互依赖；跨多域用例编排与 `judge.result` 消费落库统一收口于 `apps/rhenium-api` 应用编排模块，不堆入 `main.rs` 或 `rhenium-core`。`rhenium-judger` 仅依赖 `rhenium-core` 与 `rhenium-infra`（无数据库依赖，也不依赖 `rhenium-submission`）。
    - 涉及权限判定、ACM 罚时/排序、重判校准、IP CIDR 校验、结果回写幂等及缓存键逻辑时，必须附带对应单元测试。
 7. **依赖安全与工具链基线**：
-   - 新增或升级 Crate 依赖前必须经过漏洞公告、许可证与依赖来源审查（`cargo deny check all`、`cargo audit`），禁止在未说明原因的情况下引入多余或高风险依赖；若确需临时豁免某个 RustSec 公告，必须在 `backend/deny.toml` 写明可达性/影响面、上游约束及复审截止日期。定期用 `cargo machete` 审计冗余依赖但禁止盲目删除。
+   - 新增或升级 Crate 依赖前必须经过漏洞公告、许可证与依赖来源审查（`cargo deny check all`、`cargo audit`），禁止在未说明原因的情况下引入多余或高风险依赖；若确需临时豁免某个 RustSec 公告，必须在 `backend/deny.toml` 写明可达性/影响面、上游约束及复审截止日期。改动涉及 `backend/Cargo.toml`、`backend/Cargo.lock` 或 `backend/deny.toml` 时必须执行 `cargo deny` 与 `cargo audit`；在无外网或共享 advisory-db 锁只读的受限环境中，允许把本地缓存的 advisory-db 复制到 `/tmp` 后执行离线/`--no-fetch` 检查，并如实注明所用快照 revision。定期用 `cargo machete` 审计冗余依赖但禁止盲目删除。
 
 ---
 
@@ -73,7 +73,7 @@
 make check             # 日常综合门禁：Clippy、Rust tests、契约比对、前端 check/test
 make openspec-validate # 活动 OpenSpec Changes/Specs 严格校验
 make openspec-archived # 已归档 Changes 校验
-make fmt-check         # 独立 Rust 格式检查；当前基线有已知格式差异
+make fmt-check         # 独立 Rust 格式检查；必过绿灯门禁
 ```
 
 `make check` 已包含 `make verify-contracts`，无需重复运行；`pnpm exec openspec validate --all --strict` 与 `make openspec-validate` 等价，`pnpm exec openspec validate --archived` 与 `make openspec-archived` 等价。`pnpm exec openspec status` 仅查看 Change 进度，不是校验门禁。
@@ -84,7 +84,6 @@ make fmt-check         # 独立 Rust 格式检查；当前基线有已知格式�
 
 - `go-judge` 当前在两个 Compose 文件中使用 `privileged: true`；开发 Compose 还发布 `5050:5050` 且未限定宿主机绑定地址。容器能启动不代表不可信代码已安全隔离。未完成专项威胁建模、最小权限评估与对抗测试前，禁止生产运行真实不可信提交。
 - `rhenium-judger` 的 `/internal/compile-*` 当前是无应用鉴权的占位路由，尚未消费 `GO_JUDGE_TOKEN`；禁止将其描述为已认证的判题执行服务。
-- `contracts/openapi.json` 当前未声明 submission/admin-monitor 路由的安全 scheme/requirements，尽管运行时 router 已挂载认证中间件。契约与运行行为一致性尚未完成。
 - `deploy/docker/Dockerfile.{api,judger,frontend-dev,web}` 与 `deploy/compose.dev.yml` 已就位，但在无 Docker 守护进程的受限环境或未跑通 `docker compose build` 前，不得宣称镜像构建与容器运行时已验证。
 
 ## 七、工作区保护

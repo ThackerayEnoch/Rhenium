@@ -10,7 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use rhenium_auth::{
     optional_auth_middleware, perm, require_auth_middleware, require_permission_middleware,
-    LoginGuard, PasswordPolicyConfig, SessionStore,
+    LoginGuard, PasswordPolicyConfig, SessionConfig, SessionStore,
 };
 use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::{
@@ -44,6 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app_state = AppState {
         pool: pool.clone(),
         cache: cache.clone(),
+        session_config: config.auth.session,
         sessions: SessionStore::with_config(cache.clone(), config.auth.session)?,
         login_guard: LoginGuard::with_config(cache.clone(), config.auth.login_guard)?,
         password_policy: config.auth.password,
@@ -78,14 +79,21 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
         public: Router::new()
             .route("/health", get(health))
             .route("/api-docs/openapi.json", get(openapi_json))
-            .nest("/api/user", rhenium_user::public_routes::<AppState>())
+            .nest("/api/auth", rhenium_user::auth_public_routes::<AppState>())
+            .nest("/api/users", rhenium_user::user_public_routes::<AppState>())
             .nest("/api/problem", rhenium_problem::public_routes::<AppState>())
             .nest("/api/contest", rhenium_contest::public_routes::<AppState>()),
         optional_auth: None,
-        authenticated: Router::new().nest(
-            "/api/submission",
-            rhenium_submission::protected_routes::<AppState>(),
-        ),
+        authenticated: Router::new()
+            .nest(
+                "/api/users",
+                rhenium_user::user_authenticated_routes::<AppState>(),
+            )
+            .nest("/api/admin", rhenium_user::admin_routes::<AppState>())
+            .nest(
+                "/api/submission",
+                rhenium_submission::protected_routes::<AppState>(),
+            ),
         admin_monitor: Router::new().nest(
             "/api/admin/monitor",
             rhenium_monitor::admin_routes::<AppState>(),
@@ -160,6 +168,7 @@ struct AppState {
     pool: PgPool,
     cache: CacheClient,
     sessions: SessionStore,
+    session_config: SessionConfig,
     login_guard: LoginGuard,
     password_policy: PasswordPolicyConfig,
     mq: MqClient,
@@ -183,6 +192,12 @@ impl FromRef<AppState> for LoginGuard {
 impl FromRef<AppState> for PasswordPolicyConfig {
     fn from_ref(state: &AppState) -> Self {
         state.password_policy
+    }
+}
+
+impl FromRef<AppState> for SessionConfig {
+    fn from_ref(state: &AppState) -> Self {
+        state.session_config
     }
 }
 
@@ -333,6 +348,7 @@ mod tests {
 
         assert_from_ref::<CacheClient>();
         assert_from_ref::<SessionStore>();
+        assert_from_ref::<SessionConfig>();
         assert_from_ref::<PgPool>();
         assert_from_ref::<MqClient>();
         assert_from_ref::<LoginGuard>();

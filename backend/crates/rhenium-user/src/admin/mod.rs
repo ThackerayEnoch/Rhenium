@@ -1,0 +1,102 @@
+use crate::shared::gated_permission;
+pub mod dto;
+pub mod import;
+mod service;
+
+use self::dto::AdminUserListQuery;
+use axum::extract::{FromRef, Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use rhenium_auth::{perm, CurrentUser, PasswordPolicyConfig, PolicyGuard, SessionStore};
+use rhenium_core::{ApiResponse, AppResult, PageData, RequestContext, UserId};
+use rhenium_infra::cache::CacheClient;
+use rhenium_infra::db::PgPool;
+
+pub fn routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    PasswordPolicyConfig: FromRef<S>,
+    CacheClient: FromRef<S>,
+    SessionStore: FromRef<S>,
+{
+    gated_permission(
+        Router::new().route("/users", get(list_users)),
+        perm::USER_VIEW_ALL,
+    )
+    .merge(gated_permission(
+        Router::new().route("/users", post(create_user)),
+        perm::USER_CREATE,
+    ))
+    .merge(gated_permission(
+        Router::new().route("/users/import", post(import_users)),
+        perm::USER_CREATE,
+    ))
+    .merge(gated_permission(
+        Router::new().route("/users/{id}", put(update_user)),
+        perm::USER_UPDATE,
+    ))
+}
+
+#[utoipa::path(get, path = "/api/admin/users", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query), ("keyword" = Option<String>, Query)), responses((status = 200, body = ApiResponse<PageData<dto::AdminUserDto>>)))]
+pub async fn list_users(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    Query(query): Query<AdminUserListQuery>,
+) -> AppResult<ApiResponse<PageData<dto::AdminUserDto>>> {
+    PolicyGuard::require_permission(&actor, perm::USER_VIEW_ALL)?;
+    Ok(ApiResponse::ok(service::list_users(pool, query).await?))
+}
+
+#[utoipa::path(post, path = "/api/admin/users", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::AdminCreateUserRequest, responses((status = 201, body = ApiResponse<dto::AdminUserDto>)))]
+pub async fn create_user(
+    State(pool): State<PgPool>,
+    State(policy): State<PasswordPolicyConfig>,
+    CurrentUser(actor): CurrentUser,
+    context: RequestContext,
+    Json(request): Json<dto::AdminCreateUserRequest>,
+) -> AppResult<(StatusCode, Json<ApiResponse<dto::AdminUserDto>>)> {
+    PolicyGuard::require_permission(&actor, perm::USER_CREATE)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok(
+            service::create_user(pool, policy, actor, context, request).await?,
+        )),
+    ))
+}
+
+#[utoipa::path(post, path = "/api/admin/users/import", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::BatchImportUsersRequest, responses((status = 201, body = ApiResponse<dto::BatchImportUsersResponse>)))]
+pub async fn import_users(
+    State(pool): State<PgPool>,
+    State(policy): State<PasswordPolicyConfig>,
+    CurrentUser(actor): CurrentUser,
+    context: RequestContext,
+    Json(request): Json<dto::BatchImportUsersRequest>,
+) -> AppResult<(StatusCode, Json<ApiResponse<dto::BatchImportUsersResponse>>)> {
+    PolicyGuard::require_permission(&actor, perm::USER_CREATE)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok(
+            service::import_users(pool, policy, actor, context, request).await?,
+        )),
+    ))
+}
+
+#[utoipa::path(put, path = "/api/admin/users/{id}", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)), request_body = dto::AdminUpdateUserRequest, responses((status = 200, body = ApiResponse<dto::AdminUserDto>)))]
+#[allow(clippy::too_many_arguments)]
+pub async fn update_user(
+    State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
+    State(sessions): State<SessionStore>,
+    State(policy): State<PasswordPolicyConfig>,
+    CurrentUser(actor): CurrentUser,
+    context: RequestContext,
+    Path(id): Path<UserId>,
+    Json(request): Json<dto::AdminUpdateUserRequest>,
+) -> AppResult<ApiResponse<dto::AdminUserDto>> {
+    PolicyGuard::require_permission(&actor, perm::USER_UPDATE)?;
+    Ok(ApiResponse::ok(
+        service::update_user(pool, cache, sessions, policy, actor, context, id, request).await?,
+    ))
+}

@@ -2495,11 +2495,14 @@ name = "rhenium-user"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "rand 0.8.8",
+ "rhenium-auth",
  "rhenium-core",
  "rhenium-infra",
  "serde",
+ "serde_json",
  "sqlx",
- "ts-rs",
+ "tracing",
  "utoipa",
 ]
 

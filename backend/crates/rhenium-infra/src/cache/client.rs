@@ -117,6 +117,38 @@ impl CacheClient {
         self.redis.clone()
     }
 
+    pub async fn get_json<T: DeserializeOwned>(&self, key: RedisKey<'_>) -> Option<T> {
+        let mut conn = self.redis.clone();
+        let raw = match conn.get::<_, Option<String>>(key.as_key()).await {
+            Ok(Some(raw)) => raw,
+            Ok(None) => return None,
+            Err(error) => {
+                tracing::warn!(key = %key.as_key(), %error, "JSON cache read failed");
+                return None;
+            }
+        };
+        match serde_json::from_str(&raw) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                tracing::warn!(key = %key.as_key(), %error, "Ignoring invalid JSON cache payload");
+                None
+            }
+        }
+    }
+
+    pub async fn set_json<T: Serialize>(&self, key: RedisKey<'_>, value: &T) -> AppResult<()> {
+        let raw = serde_json::to_string(value).map_err(AppError::internal)?;
+        let ttl = key
+            .default_ttl()
+            .resolve_secs()
+            .ok_or_else(|| AppError::internal("JSON cache TTL must be finite"))?;
+        let mut conn = self.redis.clone();
+        if let Err(error) = conn.set_ex::<_, _, ()>(key.as_key(), raw, ttl).await {
+            tracing::warn!(%error, "JSON cache write failed");
+        }
+        Ok(())
+    }
+
     pub async fn ping(&self) -> AppResult<()> {
         let mut conn = self.redis.clone();
         let _: String = redis::cmd("PING")

@@ -11,8 +11,8 @@ pub mod session;
 
 pub use login_guard::LoginGuard;
 pub use middleware::{
-    auth_middleware, optional_auth_middleware, require_auth_middleware, AuthenticatedUserId,
-    CurrentUser, OptionalUser,
+    auth_middleware, extract_token_from_headers, optional_auth_middleware, require_auth_middleware,
+    AuthenticatedUserId, CurrentUser, OptionalUser,
 };
 pub use password::{
     hash_password, validate_strong_password, validate_strong_password_with_policy, verify_password,
@@ -24,7 +24,7 @@ pub use rbac::{
 pub use rhenium_infra::config::{
     AuthConfig, LoginGuardConfig, PasswordPolicyConfig, SessionConfig,
 };
-pub use session::{IssuedSession, SessionStore};
+pub use session::{IssuedSession, OnlineSessionEntry, OnlineSessionPage, SessionStore};
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
 #[ts(export)]
@@ -33,4 +33,8 @@ pub struct AuthSession {
     pub username: String,
     pub roles: Vec<String>,
     pub perms: Vec<String>,
+    #[serde(default)]
+    pub login_ip: Option<String>,
+    #[serde(default)]
+    pub login_at: Option<i64>,
 }

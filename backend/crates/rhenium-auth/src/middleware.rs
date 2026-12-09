@@ -49,7 +49,7 @@ pub async fn require_auth_middleware(
     mut request: Request,
     next: Next,
 ) -> AppResult<Response> {
-    let token = extract_token(&request)
+    let token = extract_token_from_headers(request.headers())
         .ok_or_else(|| AppError::biz(ErrorCode::AuthUnauthorized, "请先登录"))?;
     let session = store
         .get_and_renew(&token)
@@ -69,7 +69,7 @@ pub async fn optional_auth_middleware(
     mut request: Request,
     next: Next,
 ) -> Response {
-    if let Some(token) = extract_token(&request) {
+    if let Some(token) = extract_token_from_headers(request.headers()) {
         match store.get_and_renew(&token).await {
             Ok(Some(session)) => {
                 let user_id = session.user_id;
@@ -95,9 +95,8 @@ pub async fn auth_middleware(
     require_auth_middleware(State(SessionStore::new(cache)), request, next).await
 }
 
-fn extract_token(request: &Request) -> Option<String> {
-    if let Some(value) = request
-        .headers()
+pub fn extract_token_from_headers(headers: &axum::http::HeaderMap) -> Option<String> {
+    if let Some(value) = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
     {
@@ -109,8 +108,7 @@ fn extract_token(request: &Request) -> Option<String> {
             return Some(token.to_owned());
         }
     }
-    request
-        .headers()
+    headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|header| header.to_str().ok())

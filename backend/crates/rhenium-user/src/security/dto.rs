@@ -1,0 +1,120 @@
+use crate::ip_policy::{IpMode, IpScope};
+use rhenium_core::{UserId, UtcDateTime};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct OnlineUserDto {
+    pub user_id: UserId,
+    pub username: String,
+    pub roles: Vec<String>,
+    pub login_ip: Option<String>,
+    pub login_at: Option<UtcDateTime>,
+    pub expires_at: UtcDateTime,
+    pub ttl_secs: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LoginLogQuery {
+    #[serde(flatten)]
+    pub page: rhenium_core::CursorPageQuery,
+    pub username: Option<String>,
+    pub ip: Option<String>,
+    pub is_success: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
+pub struct LoginLogDto {
+    pub id: i64,
+    pub user_id: Option<UserId>,
+    pub username: String,
+    pub ip: String,
+    pub is_success: bool,
+    pub failure_reason: Option<String>,
+    pub user_agent: Option<String>,
+    pub created_at: UtcDateTime,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct LoginLogStatsDto {
+    pub success_count: u64,
+    pub failure_count: u64,
+    pub total_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct IpStrategyDto {
+    pub ipv4_mode: crate::ip_policy::IpMode,
+    pub ipv6_mode: crate::ip_policy::IpMode,
+    pub ip_scope: crate::ip_policy::IpScope,
+    pub is_enabled: bool,
+    pub remark: Option<String>,
+    pub expire_at: Option<UtcDateTime>,
+    pub whitelist: Vec<String>,
+    pub updated_at: Option<UtcDateTime>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpsertUserIpStrategyRequest {
+    pub ipv4_mode: IpMode,
+    pub ipv6_mode: IpMode,
+    pub ip_scope: IpScope,
+    pub is_enabled: bool,
+    pub remark: Option<String>,
+    pub expire_at: Option<UtcDateTime>,
+    pub whitelist: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BatchIpStrategyImportRequest {
+    pub items: Vec<BatchIpStrategyImportItem>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BatchIpStrategyImportItem {
+    pub username: String,
+    pub ipv4_mode: IpMode,
+    pub ipv6_mode: IpMode,
+    pub ip_scope: IpScope,
+    pub is_enabled: bool,
+    pub remark: Option<String>,
+    pub expire_at: Option<UtcDateTime>,
+    pub whitelist: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct BatchIpStrategyParsedItemDto {
+    pub username: String,
+    pub user_id: Option<UserId>,
+    pub ipv4_mode: IpMode,
+    pub ipv6_mode: IpMode,
+    pub ip_scope: IpScope,
+    pub is_enabled: bool,
+    pub remark: Option<String>,
+    pub expire_at: Option<UtcDateTime>,
+    pub whitelist: Vec<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct BatchIpStrategyParseResponse {
+    pub valid_count: usize,
+    pub error_count: usize,
+    pub items: Vec<BatchIpStrategyParsedItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct BatchIpStrategyImportResponse {
+    pub imported_count: usize,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OnlineUsersQuery {
+    #[serde(flatten)]
+    pub page: rhenium_core::PageQuery,
+}

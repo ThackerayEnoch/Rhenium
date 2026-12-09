@@ -9,6 +9,183 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/ip-strategies/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "import_ip_strategies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchIpStrategyImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchIpStrategyImportResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/ip-strategies/import/parse": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "parse_ip_strategy_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchIpStrategyImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchIpStrategyParseResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/login-logs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_login_logs",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "is_success",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CursorPageData_LoginLogDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/login-logs/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "login_log_stats",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LoginLogStatsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/monitor/ping": {
       "get": {
         "tags": [
@@ -35,6 +212,699 @@
             "cookie_auth": []
           }
         ]
+      }
+    },
+    "/api/admin/online-users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_online_users",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PageData_OnlineUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/online-users/{user_id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "kick_online_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/permissions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_permissions",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_PermissionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/roles": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_roles",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_RoleDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/roles/{id}/permissions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "get_role_permissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_PermissionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_role_permissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRolePermissionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_PermissionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/roles/{id}/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_role_users",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PageData_RoleMemberDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PageData_AdminUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCreateUserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "import_users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchImportUsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchImportUsersResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUpdateUserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/ip-strategy": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "get_ip_strategy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_IpStrategyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_ip_strategy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertUserIpStrategyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_IpStrategyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/users/{id}/roles": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_user_roles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserRolesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_RoleBadgeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LoginUserDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials"
+          },
+          "403": {
+            "description": "Account or IP blocked"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "logout",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RegisteredUserDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Registration disabled"
+          },
+          "409": {
+            "description": "User already exists"
+          }
+        }
       }
     },
     "/api/contest/ping": {
@@ -105,22 +975,229 @@
         ]
       }
     },
-    "/api/user/ping": {
+    "/api/users/me": {
       "get": {
         "tags": [
           "user"
         ],
-        "operationId": "ping_user",
+        "operationId": "get_me",
         "responses": {
           "200": {
-            "description": "User module health check",
+            "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_String"
+                  "$ref": "#/components/schemas/ApiResponse_CurrentUserDto"
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "update_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMyProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Nickname permission required"
+          },
+          "409": {
+            "description": "Email already exists"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/password": {
+      "put": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Password mismatch or invalid new password"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/users/me/password/first": {
+      "put": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "first_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Password already initialized or invalid new password"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/users/rank": {
+      "get": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "rank",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PageData_UserRankItemDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}": {
+      "get": {
+        "tags": [
+          "user"
+        ],
+        "operationId": "get_public_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PublicUserProfileDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found"
           }
         }
       }
@@ -128,6 +1205,1331 @@
   },
   "components": {
     "schemas": {
+      "AdminCreateUserRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "need_change_password": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": "string"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserProfileFields"
+              }
+            ]
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminUpdateUserRequest": {
+        "type": "object",
+        "properties": {
+          "clear_expire_at": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "is_disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserProfileFields"
+              }
+            ]
+          },
+          "reset_password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminUserDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "nickname",
+          "profile",
+          "password_initialized",
+          "is_disabled",
+          "created_at",
+          "updated_at",
+          "roles"
+        ],
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "is_disabled": {
+            "type": "boolean"
+          },
+          "last_login_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "password_initialized": {
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/UserProfileFields"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleBadgeDto"
+            }
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminUserListQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageQuery"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "keyword": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ApiResponse_AdminUserDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "username",
+              "nickname",
+              "profile",
+              "password_initialized",
+              "is_disabled",
+              "created_at",
+              "updated_at",
+              "roles"
+            ],
+            "properties": {
+              "avatar_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expire_at": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "is_disabled": {
+                "type": "boolean"
+              },
+              "last_login_at": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  }
+                ]
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "password_initialized": {
+                "type": "boolean"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/UserProfileFields"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RoleBadgeDto"
+                }
+              },
+              "student_no": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_BatchImportUsersResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "created_count",
+              "items"
+            ],
+            "properties": {
+              "created_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BatchImportedUserItemDto"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_BatchIpStrategyImportResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "imported_count"
+            ],
+            "properties": {
+              "imported_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_BatchIpStrategyParseResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "valid_count",
+              "error_count",
+              "items"
+            ],
+            "properties": {
+              "error_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BatchIpStrategyParsedItemDto"
+                }
+              },
+              "valid_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_CurrentUserDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "username",
+              "nickname",
+              "profile",
+              "password_initialized",
+              "created_at",
+              "updated_at",
+              "roles",
+              "perms",
+              "stats"
+            ],
+            "properties": {
+              "avatar_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expire_at": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "password_initialized": {
+                "type": "boolean"
+              },
+              "perms": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "profile": {
+                "$ref": "#/components/schemas/UserProfileFields"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RoleBadgeDto"
+                }
+              },
+              "stats": {
+                "$ref": "#/components/schemas/UserStatsDto"
+              },
+              "student_no": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_CursorPageData_LoginLogDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "has_more"
+            ],
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "username",
+                    "ip",
+                    "is_success",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "created_at": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "failure_reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "ip": {
+                      "type": "string"
+                    },
+                    "is_success": {
+                      "type": "boolean"
+                    },
+                    "user_agent": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "user_id": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/components/schemas/UserId"
+                        }
+                      ]
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "next_cursor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_IpStrategyDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "ipv4_mode",
+              "ipv6_mode",
+              "ip_scope",
+              "is_enabled",
+              "whitelist"
+            ],
+            "properties": {
+              "expire_at": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  }
+                ]
+              },
+              "ip_scope": {
+                "$ref": "#/components/schemas/IpScope"
+              },
+              "ipv4_mode": {
+                "$ref": "#/components/schemas/IpMode"
+              },
+              "ipv6_mode": {
+                "$ref": "#/components/schemas/IpMode"
+              },
+              "is_enabled": {
+                "type": "boolean"
+              },
+              "remark": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UtcDateTime"
+                  }
+                ]
+              },
+              "whitelist": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_LoginLogStatsDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "success_count",
+              "failure_count",
+              "total_count"
+            ],
+            "properties": {
+              "failure_count": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "success_count": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "total_count": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_LoginUserDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "username",
+              "nickname",
+              "roles",
+              "perms",
+              "password_initialized"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "password_initialized": {
+                "type": "boolean"
+              },
+              "perms": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_PageData_AdminUserDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "username",
+                    "nickname",
+                    "profile",
+                    "password_initialized",
+                    "is_disabled",
+                    "created_at",
+                    "updated_at",
+                    "roles"
+                  ],
+                  "properties": {
+                    "avatar_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "created_at": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "expire_at": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/components/schemas/UtcDateTime"
+                        }
+                      ]
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/UserId"
+                    },
+                    "is_disabled": {
+                      "type": "boolean"
+                    },
+                    "last_login_at": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/components/schemas/UtcDateTime"
+                        }
+                      ]
+                    },
+                    "nickname": {
+                      "type": "string"
+                    },
+                    "password_initialized": {
+                      "type": "boolean"
+                    },
+                    "profile": {
+                      "$ref": "#/components/schemas/UserProfileFields"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RoleBadgeDto"
+                      }
+                    },
+                    "student_no": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "updated_at": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_PageData_OnlineUserDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "user_id",
+                    "username",
+                    "roles",
+                    "expires_at",
+                    "ttl_secs"
+                  ],
+                  "properties": {
+                    "expires_at": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "login_at": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/components/schemas/UtcDateTime"
+                        }
+                      ]
+                    },
+                    "login_ip": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "ttl_secs": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "user_id": {
+                      "$ref": "#/components/schemas/UserId"
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_PageData_RoleMemberDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "username",
+                    "nickname",
+                    "is_disabled",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "created_at": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/UserId"
+                    },
+                    "is_disabled": {
+                      "type": "boolean"
+                    },
+                    "nickname": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_PageData_UserRankItemDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "rank",
+                    "id",
+                    "username",
+                    "nickname",
+                    "roles",
+                    "solved_count",
+                    "submission_count",
+                    "ac_count"
+                  ],
+                  "properties": {
+                    "ac_count": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "avatar_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/UserId"
+                    },
+                    "last_solved_at": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/components/schemas/UtcDateTime"
+                        }
+                      ]
+                    },
+                    "nickname": {
+                      "type": "string"
+                    },
+                    "rank": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RoleBadgeDto"
+                      }
+                    },
+                    "solved_count": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "submission_count": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_PublicUserProfileDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "username",
+              "nickname",
+              "profile",
+              "roles",
+              "stats",
+              "created_at"
+            ],
+            "properties": {
+              "avatar_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "id": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/UserProfileFields"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RoleBadgeDto"
+                }
+              },
+              "stats": {
+                "$ref": "#/components/schemas/UserStatsDto"
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_RegisteredUserDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "username",
+              "nickname",
+              "created_at"
+            ],
+            "properties": {
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "id": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_String": {
         "type": "object",
         "required": [
@@ -150,6 +2552,147 @@
           }
         }
       },
+      "ApiResponse_Vec_PermissionDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "code",
+                "is_enabled"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "is_enabled": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_RoleBadgeDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "name"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_RoleDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "code",
+                "is_enabled"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "is_enabled": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "AuthSession": {
         "type": "object",
         "required": [
@@ -159,6 +2702,19 @@
           "perms"
         ],
         "properties": {
+          "login_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "login_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "perms": {
             "type": "array",
             "items": {
@@ -179,6 +2735,319 @@
           }
         }
       },
+      "BatchImportUserItem": {
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "need_change_password": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserProfileFields"
+              }
+            ]
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchImportUsersRequest": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "default_expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchImportUserItem"
+            }
+          },
+          "need_change_password": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchImportUsersResponse": {
+        "type": "object",
+        "required": [
+          "created_count",
+          "items"
+        ],
+        "properties": {
+          "created_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchImportedUserItemDto"
+            }
+          }
+        }
+      },
+      "BatchImportedUserItemDto": {
+        "type": "object",
+        "required": [
+          "user"
+        ],
+        "properties": {
+          "generated_password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/AdminUserDto"
+          }
+        }
+      },
+      "BatchIpStrategyImportItem": {
+        "type": "object",
+        "required": [
+          "username",
+          "ipv4_mode",
+          "ipv6_mode",
+          "ip_scope",
+          "is_enabled",
+          "whitelist"
+        ],
+        "properties": {
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "ip_scope": {
+            "$ref": "#/components/schemas/IpScope"
+          },
+          "ipv4_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "ipv6_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "whitelist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchIpStrategyImportRequest": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchIpStrategyImportItem"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchIpStrategyImportResponse": {
+        "type": "object",
+        "required": [
+          "imported_count"
+        ],
+        "properties": {
+          "imported_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BatchIpStrategyParseResponse": {
+        "type": "object",
+        "required": [
+          "valid_count",
+          "error_count",
+          "items"
+        ],
+        "properties": {
+          "error_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchIpStrategyParsedItemDto"
+            }
+          },
+          "valid_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BatchIpStrategyParsedItemDto": {
+        "type": "object",
+        "required": [
+          "username",
+          "ipv4_mode",
+          "ipv6_mode",
+          "ip_scope",
+          "is_enabled",
+          "whitelist"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "ip_scope": {
+            "$ref": "#/components/schemas/IpScope"
+          },
+          "ipv4_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "ipv6_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserId"
+              }
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "whitelist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": [
+          "old_password",
+          "new_password"
+        ],
+        "properties": {
+          "new_password": {
+            "type": "string"
+          },
+          "old_password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ContestId": {
         "type": "integer",
         "format": "int64",
@@ -195,6 +3064,131 @@
             "$ref": "#/components/schemas/ContestId"
           },
           "title": {
+            "type": "string"
+          }
+        }
+      },
+      "CurrentUserDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "nickname",
+          "profile",
+          "password_initialized",
+          "created_at",
+          "updated_at",
+          "roles",
+          "perms",
+          "stats"
+        ],
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "password_initialized": {
+            "type": "boolean"
+          },
+          "perms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "profile": {
+            "$ref": "#/components/schemas/UserProfileFields"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleBadgeDto"
+            }
+          },
+          "stats": {
+            "$ref": "#/components/schemas/UserStatsDto"
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "CursorPageQuery": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "default": 20,
+            "minimum": 0
+          }
+        }
+      },
+      "EmptyResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
             "type": "string"
           }
         }
@@ -217,6 +3211,7 @@
           "PERM_FORBIDDEN",
           "PERM_RESOURCE_OWNERSHIP_REQUIRED",
           "USER_NOT_FOUND",
+          "ROLE_NOT_FOUND",
           "USER_ALREADY_EXISTS",
           "USER_PASSWORD_MISMATCH",
           "PROBLEM_NOT_FOUND",
@@ -240,6 +3235,90 @@
           "NOTICE_NOT_FOUND",
           "ISSUE_NOT_FOUND"
         ]
+      },
+      "FirstPasswordRequest": {
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "properties": {
+          "new_password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "IpMode": {
+        "type": "string",
+        "enum": [
+          "ALLOW_ALL",
+          "DENY_ALL",
+          "WHITELIST"
+        ]
+      },
+      "IpScope": {
+        "type": "string",
+        "enum": [
+          "ALL",
+          "PRIVATE_ONLY",
+          "PUBLIC_ONLY"
+        ]
+      },
+      "IpStrategyDto": {
+        "type": "object",
+        "required": [
+          "ipv4_mode",
+          "ipv6_mode",
+          "ip_scope",
+          "is_enabled",
+          "whitelist"
+        ],
+        "properties": {
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "ip_scope": {
+            "$ref": "#/components/schemas/IpScope"
+          },
+          "ipv4_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "ipv6_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "whitelist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "JudgeTaskMessage": {
         "type": "object",
@@ -287,6 +3366,265 @@
           }
         }
       },
+      "LoginLogDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "ip",
+          "is_success",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "is_success": {
+            "type": "boolean"
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserId"
+              }
+            ]
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginLogQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CursorPageQuery"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ip": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_success": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "LoginLogStatsDto": {
+        "type": "object",
+        "required": [
+          "success_count",
+          "failure_count",
+          "total_count"
+        ],
+        "properties": {
+          "failure_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "success_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LoginUserDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "nickname",
+          "roles",
+          "perms",
+          "password_initialized"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "password_initialized": {
+            "type": "boolean"
+          },
+          "perms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "OnlineUserDto": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "roles",
+          "expires_at",
+          "ttl_secs"
+        ],
+        "properties": {
+          "expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "login_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "login_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ttl_secs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "OnlineUsersQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageQuery"
+          }
+        ]
+      },
+      "PageQuery": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "default": 1,
+            "minimum": 0
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "default": 20,
+            "minimum": 0
+          }
+        }
+      },
+      "PermissionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "code",
+          "is_enabled"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ProblemId": {
         "type": "integer",
         "format": "int64",
@@ -312,27 +3650,73 @@
           }
         }
       },
-      "SubmissionId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "Non-zero positive submission identifier (`submission.id`)."
-      },
-      "UserId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "Non-zero positive user identifier (`user_account.id`)."
-      },
-      "UserProfileDto": {
+      "PublicUserProfileDto": {
         "type": "object",
         "required": [
           "id",
-          "username"
+          "username",
+          "nickname",
+          "profile",
+          "roles",
+          "stats",
+          "created_at"
         ],
         "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
           "id": {
             "$ref": "#/components/schemas/UserId"
           },
           "nickname": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/UserProfileFields"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleBadgeDto"
+            }
+          },
+          "stats": {
+            "$ref": "#/components/schemas/UserStatsDto"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "password": {
+            "type": "string"
+          },
+          "student_no": {
             "type": [
               "string",
               "null"
@@ -341,7 +3725,363 @@
           "username": {
             "type": "string"
           }
+        },
+        "additionalProperties": false
+      },
+      "RegisteredUserDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "nickname",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
         }
+      },
+      "RoleBadgeDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RoleDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "code",
+          "is_enabled"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RoleMemberDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "nickname",
+          "is_disabled",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "is_disabled": {
+            "type": "boolean"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "SubmissionId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Non-zero positive submission identifier (`submission.id`)."
+      },
+      "UpdateMyProfileRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserProfileFields"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateRolePermissionsRequest": {
+        "type": "object",
+        "required": [
+          "permission_ids"
+        ],
+        "properties": {
+          "permission_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateUserRolesRequest": {
+        "type": "object",
+        "required": [
+          "role_ids"
+        ],
+        "properties": {
+          "role_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpsertUserIpStrategyRequest": {
+        "type": "object",
+        "required": [
+          "ipv4_mode",
+          "ipv6_mode",
+          "ip_scope",
+          "is_enabled",
+          "whitelist"
+        ],
+        "properties": {
+          "expire_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "ip_scope": {
+            "$ref": "#/components/schemas/IpScope"
+          },
+          "ipv4_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "ipv6_mode": {
+            "$ref": "#/components/schemas/IpMode"
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whitelist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Non-zero positive user identifier (`user_account.id`)."
+      },
+      "UserProfileFields": {
+        "type": "object",
+        "properties": {
+          "major": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "real_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "school": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserRankItemDto": {
+        "type": "object",
+        "required": [
+          "rank",
+          "id",
+          "username",
+          "nickname",
+          "roles",
+          "solved_count",
+          "submission_count",
+          "ac_count"
+        ],
+        "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "last_solved_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "rank": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleBadgeDto"
+            }
+          },
+          "solved_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "UserStatsDto": {
+        "type": "object",
+        "required": [
+          "solved_count",
+          "submission_count",
+          "ac_count"
+        ],
+        "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "last_solved_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "solved_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "UtcDateTime": {
+        "type": "string",
+        "format": "date-time"
       }
     },
     "securitySchemes": {

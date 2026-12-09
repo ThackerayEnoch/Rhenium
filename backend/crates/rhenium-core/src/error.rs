@@ -40,6 +40,7 @@ pub enum ErrorCode {
     PermResourceOwnershipRequired,
 
     UserNotFound,
+    RoleNotFound,
     UserAlreadyExists,
     UserPasswordMismatch,
 
@@ -97,6 +98,7 @@ impl ErrorCode {
             | Self::ContestPasswordInvalid => StatusCode::FORBIDDEN,
 
             Self::UserNotFound
+            | Self::RoleNotFound
             | Self::ProblemNotFound
             | Self::ProblemTestcaseMissing
             | Self::ContestNotFound
@@ -236,6 +238,7 @@ mod tests {
             (ErrorCode::AuthUnauthorized, StatusCode::UNAUTHORIZED),
             (ErrorCode::PermForbidden, StatusCode::FORBIDDEN),
             (ErrorCode::UserNotFound, StatusCode::NOT_FOUND),
+            (ErrorCode::RoleNotFound, StatusCode::NOT_FOUND),
             (ErrorCode::UserAlreadyExists, StatusCode::CONFLICT),
             (ErrorCode::RateLimitExceeded, StatusCode::TOO_MANY_REQUESTS),
             (

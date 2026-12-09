@@ -20,6 +20,8 @@ type Records = Arc<Mutex<Vec<SystemErrorRecord>>>;
 
 fn test_session(user_id: i64, username: &str, roles: &[&str], perms: &[&str]) -> AuthSession {
     AuthSession {
+        login_ip: None,
+        login_at: None,
         user_id: UserId::new(user_id).expect("positive test user id"),
         username: username.to_owned(),
         roles: roles.iter().map(|value| (*value).to_owned()).collect(),
@@ -60,13 +62,13 @@ fn public_tier() -> Router<()> {
     Router::new()
         .route("/health", get(health))
         .route("/api-docs/openapi.json", get(openapi_json))
-        .route("/api/user/ping", get(rhenium_user::ping_user))
+        .route("/api/problem/ping", get(rhenium_problem::ping_problem))
 }
 
 fn counted_public_tier(counter: HandlerCount) -> Router<()> {
     let health_counter = Arc::clone(&counter);
     let openapi_counter = Arc::clone(&counter);
-    let user_counter = Arc::clone(&counter);
+    let problem_counter = Arc::clone(&counter);
     Router::new()
         .route(
             "/health",
@@ -89,12 +91,12 @@ fn counted_public_tier(counter: HandlerCount) -> Router<()> {
             }),
         )
         .route(
-            "/api/user/ping",
+            "/api/problem/ping",
             get(move || {
-                let user_counter = Arc::clone(&user_counter);
+                let problem_counter = Arc::clone(&problem_counter);
                 async move {
-                    user_counter.fetch_add(1, Ordering::SeqCst);
-                    rhenium_user::ping_user().await
+                    problem_counter.fetch_add(1, Ordering::SeqCst);
+                    rhenium_problem::ping_problem().await
                 }
             }),
         )
@@ -252,7 +254,7 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
         governance,
     );
 
-    for uri in ["/health", "/api/user/ping"] {
+    for uri in ["/health", "/api/problem/ping"] {
         let response = response_for(&app, "GET", uri, None, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         let trace_id = response.headers()["x-request-id"]
@@ -263,7 +265,7 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
         assert_eq!(body["trace_id"].as_str(), Some(trace_id.as_str()));
     }
 
-    for uri in ["/health", "/api/user/ping"] {
+    for uri in ["/health", "/api/problem/ping"] {
         let response = response_for(&app, "GET", uri, Some("invalid-token"), None).await;
         assert_eq!(response.status(), StatusCode::OK);
     }
@@ -290,7 +292,7 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
             .iter()
             .any(|entry| entry == &json!({"cookie_auth": []})));
     }
-    assert!(document["paths"]["/api/user/ping"]["get"]
+    assert!(document["paths"]["/api/problem/ping"]["get"]
         .get("security")
         .is_none());
     assert_eq!(counter.load(Ordering::SeqCst), 5);
@@ -712,6 +714,322 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
     let missing_monitor = response_for(&empty, "GET", "/api/admin/monitor/ping", None, None).await;
     assert_eq!(missing_monitor.status(), StatusCode::NOT_FOUND);
     drop(empty);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[derive(Clone)]
+struct UserRouteState {
+    pool: rhenium_infra::db::PgPool,
+    pool_extractions: HandlerCount,
+    sessions: SessionStore,
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_infra::db::PgPool {
+    fn from_ref(state: &UserRouteState) -> Self {
+        state.pool_extractions.fetch_add(1, Ordering::SeqCst);
+        state.pool.clone()
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_infra::cache::CacheClient {
+    fn from_ref(_: &UserRouteState) -> Self {
+        panic!("offline routing test crossed the Redis boundary")
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for SessionStore {
+    fn from_ref(state: &UserRouteState) -> Self {
+        state.sessions.clone()
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_auth::SessionConfig {
+    fn from_ref(_: &UserRouteState) -> Self {
+        Self::default()
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_auth::PasswordPolicyConfig {
+    fn from_ref(_: &UserRouteState) -> Self {
+        Self::default()
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_auth::LoginGuard {
+    fn from_ref(_: &UserRouteState) -> Self {
+        Self::in_memory_default()
+    }
+}
+
+async fn user_route_state() -> UserRouteState {
+    let pool =
+        rhenium_infra::db::PgPool::connect_lazy("postgresql://unused:unused@127.0.0.1:1/unused")
+            .unwrap();
+    pool.close().await;
+    UserRouteState {
+        pool,
+        pool_extractions: Arc::new(AtomicUsize::new(0)),
+        sessions: SessionStore::in_memory(),
+    }
+}
+
+async fn user_route_probe(
+    OptionalUser(user): OptionalUser,
+    _request: axum::extract::Request,
+    _next: axum::middleware::Next,
+) -> ApiResponse<Value> {
+    ApiResponse::ok(json!({"user_id": user.map(|session| session.user_id.get())}))
+}
+
+#[tokio::test]
+async fn user_routes_merge_public_and_authenticated_paths_with_static_precedence() {
+    let state = user_route_state().await;
+    let issued = state
+        .sessions
+        .issue_session(&test_session(42, "user", &["user"], &[]))
+        .await
+        .unwrap();
+    let (governance, logger, worker, _records) = governance();
+    let tiers = RouteTiers {
+        public: Router::new()
+            .nest(
+                "/api/auth",
+                rhenium_user::auth_public_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api/users",
+                rhenium_user::user_public_routes::<UserRouteState>(),
+            )
+            .route_layer(axum::middleware::from_fn(user_route_probe)),
+        optional_auth: None,
+        authenticated: Router::new()
+            .nest(
+                "/api/users",
+                rhenium_user::user_authenticated_routes::<UserRouteState>(),
+            )
+            .route_layer(axum::middleware::from_fn(user_route_probe)),
+        admin_monitor: Router::new(),
+    };
+    let app = assemble_four_tier_router(state.clone(), state.sessions.clone(), tiers, governance);
+    // The probe replaces business I/O after route matching and tier middleware.
+    for (method, uri) in [
+        ("POST", "/api/auth/login"),
+        ("POST", "/api/auth/register"),
+        ("POST", "/api/auth/logout"),
+        ("GET", "/api/users/rank"),
+        ("GET", "/api/users/42"),
+    ] {
+        for bearer in [None, Some("invalid-token")] {
+            let response = response_for(&app, method, uri, bearer, None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{method} {uri}");
+            assert_eq!(json_body(response).await["data"]["user_id"], Value::Null);
+        }
+    }
+    for (method, uri) in [
+        ("GET", "/api/users/me"),
+        ("PUT", "/api/users/me"),
+        ("PUT", "/api/users/me/password"),
+        ("PUT", "/api/users/me/password/first"),
+    ] {
+        for bearer in [None, Some("invalid-token")] {
+            let response = response_for(&app, method, uri, bearer, None).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "{method} {uri}"
+            );
+        }
+        for (bearer, cookie) in [
+            (Some(issued.token.as_str()), None),
+            (None, Some(issued.token.as_str())),
+        ] {
+            let response = response_for(&app, method, uri, bearer, cookie).await;
+            assert_eq!(response.status(), StatusCode::OK, "{method} {uri}");
+            assert_eq!(json_body(response).await["data"]["user_id"], 42);
+        }
+    }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    drop(app);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn user_admin_permissions_and_monitor_protection_remain_independent() {
+    let state = user_route_state().await;
+    let ordinary = state
+        .sessions
+        .issue_session(&test_session(1, "ordinary", &["user"], &[]))
+        .await
+        .unwrap();
+    let online = state
+        .sessions
+        .issue_session(&test_session(
+            2,
+            "online",
+            &["teacher"],
+            &[perm::ONLINE_VIEW],
+        ))
+        .await
+        .unwrap();
+    let monitor = state
+        .sessions
+        .issue_session(&test_session(
+            3,
+            "monitor",
+            &["teacher"],
+            &[perm::MONITOR_VIEW],
+        ))
+        .await
+        .unwrap();
+    let sysadmin = state
+        .sessions
+        .issue_session(&test_session(4, "sysadmin", &["sysadmin"], &[]))
+        .await
+        .unwrap();
+    let (governance, logger, worker, _records) = governance();
+    let tiers = RouteTiers {
+        public: Router::new(),
+        optional_auth: None,
+        authenticated: Router::new()
+            .nest("/api/admin", rhenium_user::admin_routes::<UserRouteState>()),
+        admin_monitor: Router::new().nest(
+            "/api/admin/monitor",
+            rhenium_monitor::admin_routes::<UserRouteState>(),
+        ),
+    };
+    let app = assemble_four_tier_router(state.clone(), state.sessions.clone(), tiers, governance);
+    for (method, uri) in [
+        ("GET", "/api/admin/users?page=bad"),
+        ("POST", "/api/admin/users"),
+        ("POST", "/api/admin/users/import"),
+        ("PUT", "/api/admin/users/bad"),
+        ("GET", "/api/admin/roles"),
+        ("GET", "/api/admin/roles/bad/permissions"),
+        ("PUT", "/api/admin/roles/bad/permissions"),
+        ("GET", "/api/admin/roles/bad/users"),
+        ("PUT", "/api/admin/users/bad/roles"),
+        ("GET", "/api/admin/permissions"),
+        ("GET", "/api/admin/online-users"),
+        ("DELETE", "/api/admin/online-users/bad"),
+        ("GET", "/api/admin/login-logs?size=bad"),
+        ("GET", "/api/admin/login-logs/stats"),
+        ("GET", "/api/admin/users/bad/ip-strategy"),
+        ("PUT", "/api/admin/users/bad/ip-strategy"),
+        ("POST", "/api/admin/ip-strategies/import/parse"),
+        ("POST", "/api/admin/ip-strategies/import"),
+    ] {
+        for (token, status, code) in [
+            (None, StatusCode::UNAUTHORIZED, "AUTH_UNAUTHORIZED"),
+            (
+                Some("invalid-token"),
+                StatusCode::UNAUTHORIZED,
+                "AUTH_TOKEN_EXPIRED",
+            ),
+            (
+                Some(ordinary.token.as_str()),
+                StatusCode::FORBIDDEN,
+                "PERM_FORBIDDEN",
+            ),
+            (
+                Some(monitor.token.as_str()),
+                StatusCode::FORBIDDEN,
+                "PERM_FORBIDDEN",
+            ),
+        ] {
+            let response = response_for(&app, method, uri, token, None).await;
+            assert_eq!(response.status(), status, "{method} {uri}");
+            assert_eq!(json_body(response).await["code"], code, "{method} {uri}");
+        }
+    }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    for (token, uri, status) in [
+        (&online.token, "/api/admin/online-users", StatusCode::OK),
+        (
+            &online.token,
+            "/api/admin/monitor/ping",
+            StatusCode::FORBIDDEN,
+        ),
+        (&monitor.token, "/api/admin/monitor/ping", StatusCode::OK),
+        (&sysadmin.token, "/api/admin/online-users", StatusCode::OK),
+        (&sysadmin.token, "/api/admin/monitor/ping", StatusCode::OK),
+    ] {
+        for (bearer, cookie) in [(Some(token.as_str()), None), (None, Some(token.as_str()))] {
+            assert_eq!(
+                response_for(&app, "GET", uri, bearer, cookie)
+                    .await
+                    .status(),
+                status,
+                "{uri}"
+            );
+        }
+    }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    drop(app);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn user_admin_method_permissions_and_role_prefix_run_before_handler_extraction() {
+    let state = user_route_state().await;
+    let (governance, logger, worker, _records) = governance();
+    let tiers = RouteTiers {
+        public: Router::new(),
+        optional_auth: None,
+        authenticated: Router::new()
+            .nest("/api/admin", rhenium_user::admin_routes::<UserRouteState>()),
+        admin_monitor: Router::new(),
+    };
+    let app = assemble_four_tier_router(state.clone(), state.sessions.clone(), tiers, governance);
+    for (permission, method, uri) in [
+        (perm::USER_VIEW_ALL, "POST", "/api/admin/users"),
+        (perm::USER_CREATE, "GET", "/api/admin/users"),
+        (
+            perm::ROLE_VIEW_ALL,
+            "PUT",
+            "/api/admin/roles/bad/permissions",
+        ),
+        (perm::ROLE_UPDATE, "GET", "/api/admin/roles/bad/permissions"),
+        (
+            perm::WHITELIST_VIEW,
+            "PUT",
+            "/api/admin/users/bad/ip-strategy",
+        ),
+        (
+            perm::WHITELIST_MANAGE,
+            "GET",
+            "/api/admin/users/bad/ip-strategy",
+        ),
+        ("role:viewing", "GET", "/api/admin/roles"),
+    ] {
+        let issued = state
+            .sessions
+            .issue_session(&test_session(42, "admin", &["teacher"], &[permission]))
+            .await
+            .unwrap();
+        let response = response_for(&app, method, uri, Some(&issued.token), None).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "{permission} {method} {uri}"
+        );
+        assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    }
+    for permission in [perm::ROLE_VIEW, perm::ROLE_VIEW_ALL] {
+        let issued = state
+            .sessions
+            .issue_session(&test_session(42, "admin", &["teacher"], &[permission]))
+            .await
+            .unwrap();
+        let before = state.pool_extractions.load(Ordering::SeqCst);
+        let response =
+            response_for(&app, "GET", "/api/admin/roles", Some(&issued.token), None).await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(state.pool_extractions.load(Ordering::SeqCst), before + 1);
+    }
+    drop(app);
     drop(logger);
     worker.shutdown(Duration::from_secs(1)).await;
 }

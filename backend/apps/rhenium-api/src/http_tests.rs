@@ -201,6 +201,8 @@ async fn authenticated_and_anonymous_internal_errors_record_user_context() {
     let store = SessionStore::in_memory();
     let issued = store
         .issue_session(&AuthSession {
+            login_ip: None,
+            login_at: None,
             user_id: UserId::new(42).unwrap(),
             username: "user".to_owned(),
             roles: vec![],

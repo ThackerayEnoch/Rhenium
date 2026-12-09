@@ -96,3 +96,36 @@ fn rejects_security_bound_violations() {
     )
     .is_err());
 }
+
+#[test]
+fn cookie_secure_toml_and_environment_precedence() {
+    assert!(
+        !ApiConfig::from_toml_and_lookup(Some(API), |_| None)
+            .unwrap()
+            .auth
+            .session
+            .cookie_secure
+    );
+    let toml = "[auth.session]\ncookie_secure = true";
+    assert!(
+        ApiConfig::from_toml_and_lookup(Some(toml), |_| None)
+            .unwrap()
+            .auth
+            .session
+            .cookie_secure
+    );
+    let overridden = ApiConfig::from_toml_and_lookup(Some(toml), |key| {
+        (key == "AUTH_SESSION_COOKIE_SECURE").then(|| " FALSE ".to_owned())
+    })
+    .unwrap();
+    assert!(!overridden.auth.session.cookie_secure);
+    assert!(ApiConfig::from_toml_and_lookup(Some(toml), |key| (key
+        == "AUTH_SESSION_COOKIE_SECURE")
+        .then(|| "yes".to_owned()))
+    .is_err());
+    assert!(ApiConfig::from_toml_and_lookup(
+        Some("[auth.session]\ncookie_secure = 'true'"),
+        |_| None
+    )
+    .is_err());
+}

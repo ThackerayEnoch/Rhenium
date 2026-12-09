@@ -2,7 +2,7 @@ use rhenium_auth::AuthSession;
 use rhenium_contest::ContestSummaryDto;
 use rhenium_core::{ErrorCode, JudgeTaskMessage};
 use rhenium_problem::ProblemSummaryDto;
-use rhenium_user::UserProfileDto;
+use rhenium_user::{admin, auth, ip_policy, profile, rbac, security, shared};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
@@ -39,7 +39,33 @@ impl Modify for SecurityAddon {
         description = "Rhenium modular Rust backend OpenAPI 3.1 contract (Single Source of Truth for frontend TS codegen)."
     ),
     paths(
-        rhenium_user::ping_user,
+        auth::login,
+        auth::register,
+        auth::logout,
+        profile::get_me,
+        profile::update_me,
+        profile::change_password,
+        profile::first_password,
+        profile::rank,
+        profile::get_public_profile,
+        admin::list_users,
+        admin::create_user,
+        admin::import_users,
+        admin::update_user,
+        rbac::list_roles,
+        rbac::get_role_permissions,
+        rbac::update_role_permissions,
+        rbac::list_role_users,
+        rbac::update_user_roles,
+        rbac::list_permissions,
+        security::list_online_users,
+        security::kick_online_user,
+        security::list_login_logs,
+        security::login_log_stats,
+        security::get_ip_strategy,
+        security::update_ip_strategy,
+        security::parse_ip_strategy_import,
+        security::import_ip_strategies,
         rhenium_problem::ping_problem,
         rhenium_contest::ping_contest,
         rhenium_submission::ping_submission,
@@ -48,7 +74,47 @@ impl Modify for SecurityAddon {
     components(schemas(
         ErrorCode,
         AuthSession,
-        UserProfileDto,
+        auth::dto::LoginRequest,
+        auth::dto::LoginUserDto,
+        auth::dto::RegisterRequest,
+        auth::dto::RegisteredUserDto,
+        profile::dto::ChangePasswordRequest,
+        profile::dto::FirstPasswordRequest,
+        profile::dto::UpdateMyProfileRequest,
+        profile::dto::CurrentUserDto,
+        profile::dto::PublicUserProfileDto,
+        profile::dto::UserRankItemDto,
+        admin::dto::AdminUserDto,
+        admin::dto::AdminUserListQuery,
+        admin::dto::AdminCreateUserRequest,
+        admin::dto::BatchImportUsersRequest,
+        admin::dto::BatchImportUserItem,
+        admin::dto::BatchImportedUserItemDto,
+        admin::dto::BatchImportUsersResponse,
+        admin::dto::AdminUpdateUserRequest,
+        rbac::dto::RoleDto,
+        rbac::dto::PermissionDto,
+        rbac::dto::UpdateRolePermissionsRequest,
+        rbac::dto::UpdateUserRolesRequest,
+        rbac::dto::RoleMemberDto,
+        security::dto::OnlineUserDto,
+        security::dto::LoginLogQuery,
+        security::dto::LoginLogDto,
+        security::dto::LoginLogStatsDto,
+        security::dto::IpStrategyDto,
+        security::dto::UpsertUserIpStrategyRequest,
+        security::dto::BatchIpStrategyImportRequest,
+        security::dto::BatchIpStrategyImportItem,
+        security::dto::BatchIpStrategyParsedItemDto,
+        security::dto::BatchIpStrategyParseResponse,
+        security::dto::BatchIpStrategyImportResponse,
+        security::dto::OnlineUsersQuery,
+        shared::UserProfileFields,
+        shared::RoleBadgeDto,
+        shared::UserStatsDto,
+        shared::EmptyResponse,
+        ip_policy::IpMode,
+        ip_policy::IpScope,
         ProblemSummaryDto,
         ContestSummaryDto,
         JudgeTaskMessage,
@@ -86,8 +152,33 @@ mod tests {
             document["components"]["securitySchemes"]["cookie_auth"]["name"],
             "Authorization"
         );
-        for path in ["/api/submission/ping", "/api/admin/monitor/ping"] {
-            let security = document["paths"][path]["get"]["security"]
+        for (path, method) in [
+            ("/api/submission/ping", "get"),
+            ("/api/admin/monitor/ping", "get"),
+            ("/api/users/me", "get"),
+            ("/api/users/me", "put"),
+            ("/api/users/me/password", "put"),
+            ("/api/users/me/password/first", "put"),
+            ("/api/admin/users", "get"),
+            ("/api/admin/users", "post"),
+            ("/api/admin/users/import", "post"),
+            ("/api/admin/users/{id}", "put"),
+            ("/api/admin/roles", "get"),
+            ("/api/admin/roles/{id}/permissions", "get"),
+            ("/api/admin/roles/{id}/permissions", "put"),
+            ("/api/admin/roles/{id}/users", "get"),
+            ("/api/admin/users/{id}/roles", "put"),
+            ("/api/admin/permissions", "get"),
+            ("/api/admin/online-users", "get"),
+            ("/api/admin/online-users/{user_id}", "delete"),
+            ("/api/admin/login-logs", "get"),
+            ("/api/admin/login-logs/stats", "get"),
+            ("/api/admin/users/{id}/ip-strategy", "get"),
+            ("/api/admin/users/{id}/ip-strategy", "put"),
+            ("/api/admin/ip-strategies/import/parse", "post"),
+            ("/api/admin/ip-strategies/import", "post"),
+        ] {
+            let security = document["paths"][path][method]["security"]
                 .as_array()
                 .expect("protected security requirements");
             assert!(security
@@ -97,9 +188,32 @@ mod tests {
                 .iter()
                 .any(|entry| entry == &serde_json::json!({"cookie_auth": []})));
         }
-        for path in ["/api/user/ping", "/api/problem/ping", "/api/contest/ping"] {
-            assert!(document["paths"][path]["get"].get("security").is_none());
+        for (path, method) in [
+            ("/api/problem/ping", "get"),
+            ("/api/contest/ping", "get"),
+            ("/api/auth/login", "post"),
+            ("/api/auth/register", "post"),
+            ("/api/auth/logout", "post"),
+            ("/api/users/rank", "get"),
+            ("/api/users/{id}", "get"),
+        ] {
+            assert!(
+                document["paths"][path][method].is_object(),
+                "{method} {path}"
+            );
+            assert!(document["paths"][path][method].get("security").is_none());
         }
+        assert!(document["paths"].get("/api/user/ping").is_none());
+        assert!(document["components"]["schemas"]
+            .get("UserProfileDto")
+            .is_none());
+        let operation_count: usize = document["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|path| path.as_object().unwrap().len())
+            .sum();
+        assert_eq!(operation_count, 31);
     }
 
     #[test]

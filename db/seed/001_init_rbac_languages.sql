@@ -94,7 +94,6 @@ VALUES
     ('Create users', 'user:create', 'Create user accounts', TRUE),
     ('Update users', 'user:update', 'Update user accounts', TRUE),
     ('Update nickname', 'user:update:nickname', 'Update own nickname', TRUE),
-    ('Delete users', 'user:delete', 'Delete user accounts', TRUE),
     ('View roles', 'role:view', 'View assigned roles', TRUE),
     ('View all roles', 'role:view:all', 'View all role definitions', TRUE),
     ('Update roles', 'role:update', 'Update role definitions', TRUE),
@@ -116,14 +115,12 @@ VALUES
     ('View all problems', 'problem:view:all', 'View all problems', TRUE),
     ('Create problems', 'problem:create', 'Create problem definitions', TRUE),
     ('Update problems', 'problem:update', 'Update problem definitions', TRUE),
-    ('Delete problems', 'problem:delete', 'Delete problem definitions', TRUE),
     ('Manage problem testcases', 'problem:testcase:manage', 'Manage problem testcases', TRUE),
     ('Manage tags', 'tag:manage', 'Create and update problem tags', TRUE),
     ('View contests', 'contest:view', 'View available contests', TRUE),
     ('View all contests', 'contest:view:all', 'View all contests', TRUE),
     ('Create contests', 'contest:create', 'Create contest definitions', TRUE),
     ('Update contests', 'contest:update', 'Update contest definitions', TRUE),
-    ('Delete contests', 'contest:delete', 'Delete contest definitions', TRUE),
     ('View all submissions', 'submission:view:all', 'View all submissions', TRUE),
     ('Rejudge submissions', 'judge:rejudge', 'Rejudge submissions', TRUE),
     ('View monitor', 'monitor:view', 'View administrator monitor', TRUE)
@@ -141,23 +138,23 @@ FROM role AS r
 JOIN permission AS p ON
     (r.code = 'sysadmin')
     OR (r.code = 'admin' AND p.code IN (
-        'user:view:all', 'user:create', 'user:update', 'user:update:nickname', 'user:delete',
+        'user:view:all', 'user:create', 'user:update', 'user:update:nickname',
         'role:view', 'role:view:all',
         'online:view', 'online:delete', 'login_log:view', 'whitelist:view', 'whitelist:manage',
         'notice:view', 'notice:manage', 'issue:view:all', 'issue:manage', 'system_config:view',
-        'problem:view', 'problem:view:all', 'problem:create', 'problem:update', 'problem:delete',
+        'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
         'problem:testcase:manage', 'tag:manage',
-        'contest:view', 'contest:view:all', 'contest:create', 'contest:update', 'contest:delete',
+        'contest:view', 'contest:view:all', 'contest:create', 'contest:update',
         'submission:view:all', 'judge:rejudge', 'monitor:view'
     ))
     OR (r.code = 'problem_editor' AND p.code IN (
         'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
-        'problem:delete', 'problem:testcase:manage', 'tag:manage', 'notice:view', 'issue:view:all'
+        'problem:testcase:manage', 'tag:manage', 'notice:view', 'issue:view:all'
     ))
     OR (r.code = 'teacher' AND p.code IN (
         'user:view:all', 'user:create', 'problem:view', 'problem:view:all', 'problem:create',
         'problem:update', 'problem:testcase:manage', 'tag:manage', 'contest:view',
-        'contest:view:all', 'contest:create', 'contest:update', 'contest:delete',
+        'contest:view:all', 'contest:create', 'contest:update',
         'submission:view:all', 'judge:rejudge', 'notice:view', 'issue:view:all', 'issue:manage'
     ))
     OR (r.code = 'collaborator' AND p.code IN (

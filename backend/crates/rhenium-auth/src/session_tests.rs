@@ -3,6 +3,8 @@ use rhenium_core::UserId;
 
 fn session(id: i64, username: &str) -> AuthSession {
     AuthSession {
+        login_ip: None,
+        login_at: None,
         user_id: UserId::new(id).expect("valid user id"),
         username: username.to_owned(),
         roles: vec!["user".to_owned()],
@@ -67,6 +69,7 @@ async fn custom_renewal_threshold_is_inclusive_and_validated() {
     let config = rhenium_infra::config::SessionConfig {
         token_ttl_secs: 7200,
         renew_threshold_secs: 1200,
+        cookie_secure: false,
     };
     let store = SessionStore::in_memory_with_config(config).unwrap();
     let issued = store.issue_session(&session(2, "custom")).await.unwrap();
@@ -98,14 +101,17 @@ fn invalid_session_config_is_rejected_before_construction() {
         rhenium_infra::config::SessionConfig {
             token_ttl_secs: 0,
             renew_threshold_secs: 1,
+            cookie_secure: false,
         },
         rhenium_infra::config::SessionConfig {
             token_ttl_secs: 7200,
             renew_threshold_secs: 0,
+            cookie_secure: false,
         },
         rhenium_infra::config::SessionConfig {
             token_ttl_secs: 1200,
             renew_threshold_secs: 1200,
+            cookie_secure: false,
         },
     ] {
         assert!(SessionStore::in_memory_with_config(config).is_err());
@@ -201,4 +207,86 @@ fn redis_key_namespaces_remain_stable() {
         RedisKey::OnlineTokenIndex.as_key(),
         "rhenium:auth:online_tokens"
     );
+}
+
+#[test]
+fn legacy_sessions_default_login_metadata() {
+    let decoded: AuthSession =
+        serde_json::from_str(r#"{"user_id":1,"username":"legacy","roles":[],"perms":[]}"#).unwrap();
+    assert_eq!(decoded.login_ip, None);
+    assert_eq!(decoded.login_at, None);
+}
+
+#[tokio::test]
+async fn online_listing_orders_paginates_and_cleans_expired_sessions() {
+    use rhenium_core::PageQuery;
+    let store = SessionStore::in_memory_at(1000);
+    let mut one = session(1, "one");
+    one.login_ip = Some("127.0.0.1".to_owned());
+    one.login_at = Some(1000);
+    let first = store.issue_session(&one).await.unwrap();
+    let second = store.issue_session(&session(2, "two")).await.unwrap();
+    store.set_test_now(1010);
+    let third = store.issue_session(&session(3, "three")).await.unwrap();
+    let page = store
+        .list_online_sessions(
+            PageQuery {
+                page: 1,
+                page_size: 2,
+            }
+            .validate()
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.total, 3);
+    assert_eq!(page.items[0].session.username, "three");
+    assert_eq!(page.items[0].ttl_secs, 3600);
+    let tie_first = if first.token < second.token {
+        "one"
+    } else {
+        "two"
+    };
+    assert_eq!(page.items[1].session.username, tie_first);
+    let page = store
+        .list_online_sessions(
+            PageQuery {
+                page: 2,
+                page_size: 2,
+            }
+            .validate()
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].ttl_secs, 3590);
+    let all = store
+        .list_online_sessions(PageQuery::default().validate().unwrap())
+        .await
+        .unwrap();
+    let metadata = all
+        .items
+        .iter()
+        .find(|item| item.session.username == "one")
+        .unwrap();
+    assert_eq!(metadata.session.login_ip, one.login_ip);
+    assert_eq!(metadata.session.login_at, one.login_at);
+    assert_eq!(metadata.expires_at_unix, first.expires_at_unix);
+    store.set_test_now(first.expires_at_unix);
+    let remaining = store
+        .list_online_sessions(PageQuery::default().validate().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(remaining.total, 1);
+    assert_eq!(remaining.items[0].session.username, "three");
+    assert_eq!(remaining.items[0].ttl_secs, 10);
+    assert_eq!(store.count_online_sessions().await.unwrap(), 1);
+    store.set_test_now(third.expires_at_unix);
+    assert!(store
+        .list_online_sessions(PageQuery::default().validate().unwrap())
+        .await
+        .unwrap()
+        .items
+        .is_empty());
 }

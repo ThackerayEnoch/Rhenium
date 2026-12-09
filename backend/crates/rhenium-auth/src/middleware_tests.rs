@@ -1,4 +1,4 @@
-use super::{extract_token, AuthenticatedUserId, CurrentUser, OptionalUser};
+use super::{extract_token_from_headers, AuthenticatedUserId, CurrentUser, OptionalUser};
 use crate::{AuthSession, SessionStore};
 use axum::body::{to_bytes, Body};
 use axum::extract::FromRequestParts;
@@ -18,6 +18,8 @@ async fn assert_error_code(response: axum::response::Response, expected: &str) {
 
 fn session(user_id: i64) -> AuthSession {
     AuthSession {
+        login_ip: None,
+        login_at: None,
         user_id: UserId::new(user_id).expect("valid test user id"),
         username: "example".to_owned(),
         roles: vec![],
@@ -33,19 +35,28 @@ fn bearer_precedes_cookie_and_cookie_headers_are_all_examined() {
         .header(COOKIE, "Authorization=cookie-token")
         .body(Body::empty())
         .expect("request builds");
-    assert_eq!(extract_token(&request), Some("bearer-token".to_owned()));
+    assert_eq!(
+        extract_token_from_headers(request.headers()),
+        Some("bearer-token".to_owned())
+    );
     let request = Request::builder()
         .header(COOKIE, "x=1")
         .header(COOKIE, "Authorization = cookie-token ")
         .body(Body::empty())
         .expect("request builds");
-    assert_eq!(extract_token(&request), Some("cookie-token".to_owned()));
+    assert_eq!(
+        extract_token_from_headers(request.headers()),
+        Some("cookie-token".to_owned())
+    );
     let request = Request::builder()
         .header("authorization", "Bearer ")
         .header(COOKIE, "Authorization= cookie-token ")
         .body(Body::empty())
         .expect("request builds");
-    assert_eq!(extract_token(&request), Some("cookie-token".to_owned()));
+    assert_eq!(
+        extract_token_from_headers(request.headers()),
+        Some("cookie-token".to_owned())
+    );
 }
 
 #[tokio::test]

@@ -35,6 +35,8 @@ max_image_bytes = 10485760
 
 # Session lifetime values in seconds.
 [auth.session]
+# Local HTTP uses false. Production HTTPS uses true.
+cookie_secure = false
 token_ttl_secs = 3600
 renew_threshold_secs = 1800
 
