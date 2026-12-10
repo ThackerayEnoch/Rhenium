@@ -1,0 +1,32 @@
+# media-uploads Specification
+
+## Purpose
+
+Define validated local-disk image upload endpoints for user avatars, issue attachments, and site assets, plus safe read-only image serving.
+
+## Requirements
+
+### Requirement: StoragePaths supports categorized avatar uploads alongside existing categories
+`UploadCategory` in `rhenium-infra` MUST include `Avatar` (`"avatar"`, stored under `<data_dir>/upload/avatar`) and `StoragePaths::ensure_base_dirs()` MUST create the `upload/avatar` directory.
+
+#### Scenario: Storage layout creates avatar upload directory
+- **WHEN** `StoragePaths::ensure_base_dirs()` runs on a fresh data root
+- **THEN** `<root>/upload/avatar` is created alongside `site`, `problem`, `contest`, and `issue`
+
+### Requirement: Image upload endpoints validate magic bytes, size limits, permissions, and UUID naming
+`POST /api/users/me/avatar`, `POST /api/uploads/issue`, and `POST /api/admin/uploads/site` (requiring `system_config:update` or `notice:manage`) MUST validate images via `StoragePaths::validate_image_upload`, store UUID filenames under the category directory, and return `/api/uploads/{category}/{filename}`. Avatar upload MUST update `avatar_url`, invalidate `UserProfile`, and best-effort remove prior local avatars; site upload MUST log `operation_log`.
+
+#### Scenario: Uploading a spoofed or oversized image fails validation
+- **WHEN** an authenticated user uploads a non-image payload disguised as `.png` or a file exceeding `storage.max_image_bytes` to `POST /api/users/me/avatar`
+- **THEN** the API rejects the upload with HTTP 400 (`ErrorCode::ValidationFailed`) or HTTP 413 without modifying `user_account.avatar_url` or leaving a stored file
+
+#### Scenario: Valid avatar upload updates user profile and invalidates cache
+- **WHEN** an authenticated user uploads a valid PNG to `POST /api/users/me/avatar`
+- **THEN** the image is written to `<data_dir>/upload/avatar/<uuid>.png`, `user_account.avatar_url` is updated to `/api/uploads/avatar/<uuid>.png`, and `RedisKey::UserProfile(user_id)` is invalidated
+
+### Requirement: Public media serving prevents path traversal and enforces nosniff headers
+`GET /api/uploads/{category}/{filename}` MUST validate `category` via `UploadCategory::parse`, resolve the file strictly through `resolve_existing_file_within` (rejecting traversal/symlinks with HTTP 400 `ErrorCode::FilePathInvalid` and missing files with HTTP 404 `ErrorCode::FileNotFound`), and serve image bytes with the verified `Content-Type` and `X-Content-Type-Options: nosniff`.
+
+#### Scenario: Path traversal attempt is rejected before disk read
+- **WHEN** a client requests `GET /api/uploads/avatar/..%2Fsecret.txt` or an unknown category
+- **THEN** the API rejects the request with HTTP 400 (`ErrorCode::FilePathInvalid`)

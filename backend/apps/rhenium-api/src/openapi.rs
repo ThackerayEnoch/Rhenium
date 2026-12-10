@@ -2,7 +2,9 @@ use rhenium_auth::AuthSession;
 use rhenium_contest::ContestSummaryDto;
 use rhenium_core::{ErrorCode, JudgeTaskMessage};
 use rhenium_problem::ProblemSummaryDto;
-use rhenium_user::{admin, auth, ip_policy, profile, rbac, security, shared};
+use rhenium_user::{
+    admin, auth, config, ip_policy, issue, notice, profile, rbac, security, shared, upload,
+};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
@@ -70,6 +72,26 @@ impl Modify for SecurityAddon {
         rhenium_contest::ping_contest,
         rhenium_submission::ping_submission,
         rhenium_monitor::ping_monitor,
+        notice::list_public,
+        notice::get_public,
+        notice::list_admin,
+        notice::create,
+        notice::update,
+        notice::remove,
+        issue::list,
+        issue::detail,
+        issue::create,
+        issue::update,
+        issue::remove,
+        issue::comment,
+        issue::remove_comment,
+        config::list_public,
+        config::list_admin,
+        config::update,
+        upload::serve,
+        upload::issue_upload,
+        upload::site_upload,
+        upload::avatar,
     ),
     components(schemas(
         ErrorCode,
@@ -118,6 +140,23 @@ impl Modify for SecurityAddon {
         ProblemSummaryDto,
         ContestSummaryDto,
         JudgeTaskMessage,
+        notice::dto::NoticeDto,
+        notice::dto::CreateNoticeRequest,
+        notice::dto::AdminNoticeQuery,
+        notice::dto::UpdateNoticeRequest,
+        issue::dto::IssueTagDto,
+        issue::dto::IssueDto,
+        issue::dto::CreateIssueRequest,
+        issue::dto::UpdateIssueRequest,
+        issue::dto::CreateCommentRequest,
+        issue::dto::IssueListQuery,
+        issue::dto::IssueCommentDto,
+        issue::dto::IssueDetailDto,
+        config::dto::SystemConfigDto,
+        config::dto::UpdateSystemConfigRequest,
+        config::dto::PublicSystemConfigResponse,
+        upload::dto::UploadMediaDto,
+        upload::dto::ImageUploadForm,
     )),
     modifiers(&SecurityAddon)
 )]
@@ -213,7 +252,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(operation_count, 31);
+        assert_eq!(operation_count, 51);
     }
 
     #[test]

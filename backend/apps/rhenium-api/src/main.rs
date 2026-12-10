@@ -82,8 +82,13 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
             .nest("/api/auth", rhenium_user::auth_public_routes::<AppState>())
             .nest("/api/users", rhenium_user::user_public_routes::<AppState>())
             .nest("/api/problem", rhenium_problem::public_routes::<AppState>())
-            .nest("/api/contest", rhenium_contest::public_routes::<AppState>()),
-        optional_auth: None,
+            .nest("/api/contest", rhenium_contest::public_routes::<AppState>())
+            .nest("/api", rhenium_user::notice_public_routes::<AppState>())
+            .nest("/api", rhenium_user::system_public_routes::<AppState>())
+            .nest("/api", rhenium_user::upload_public_routes::<AppState>()),
+        optional_auth: Some(
+            Router::new().nest("/api", rhenium_user::issue_optional_routes::<AppState>()),
+        ),
         authenticated: Router::new()
             .nest(
                 "/api/users",
@@ -93,14 +98,30 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
             .nest(
                 "/api/submission",
                 rhenium_submission::protected_routes::<AppState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_user::issue_authenticated_routes::<AppState>(),
             ),
+        authenticated_uploads: Some(Router::new().nest(
+            "/api",
+            rhenium_user::upload_authenticated_routes::<AppState>(),
+        )),
         admin_monitor: Router::new().nest(
             "/api/admin/monitor",
             rhenium_monitor::admin_routes::<AppState>(),
         ),
     };
+    let upload_max_body_bytes = app_state
+        .storage
+        .max_image_bytes()
+        .saturating_add(256 * 1024);
     Ok(assemble_four_tier_router(
-        app_state, sessions, tiers, governance,
+        app_state,
+        sessions,
+        tiers,
+        governance,
+        upload_max_body_bytes,
     ))
 }
 
@@ -108,6 +129,7 @@ struct RouteTiers<S> {
     public: Router<S>,
     optional_auth: Option<Router<S>>,
     authenticated: Router<S>,
+    authenticated_uploads: Option<Router<S>>,
     admin_monitor: Router<S>,
 }
 
@@ -116,11 +138,15 @@ fn assemble_four_tier_router<S>(
     sessions: SessionStore,
     tiers: RouteTiers<S>,
     governance: http::HttpGovernance,
+    upload_max_body_bytes: usize,
 ) -> Router
 where
     S: Clone + Send + Sync + 'static,
 {
+    let http_limit = governance.max_body_bytes();
+    let public_routes = with_body_limit(tiers.public, http_limit);
     let optional_auth_routes = tiers.optional_auth.map_or_else(Router::new, |router| {
+        let router = with_body_limit(router, http_limit);
         if router.has_routes() {
             router.route_layer(middleware::from_fn_with_state(
                 sessions.clone(),
@@ -130,19 +156,29 @@ where
             router
         }
     });
-    let authenticated_routes = if tiers.authenticated.has_routes() {
-        tiers
-            .authenticated
-            .route_layer(middleware::from_fn_with_state(
-                sessions.clone(),
-                require_auth_middleware,
-            ))
+    let authenticated = with_body_limit(tiers.authenticated, http_limit);
+    let authenticated_routes = if authenticated.has_routes() {
+        authenticated.route_layer(middleware::from_fn_with_state(
+            sessions.clone(),
+            require_auth_middleware,
+        ))
     } else {
-        tiers.authenticated
+        authenticated
     };
-    let admin_routes = if tiers.admin_monitor.has_routes() {
-        tiers
-            .admin_monitor
+    let authenticated_uploads = tiers
+        .authenticated_uploads
+        .map_or_else(Router::new, |router| {
+            if router.has_routes() {
+                with_body_limit(router, upload_max_body_bytes).route_layer(
+                    middleware::from_fn_with_state(sessions.clone(), require_auth_middleware),
+                )
+            } else {
+                router
+            }
+        });
+    let admin_monitor = with_body_limit(tiers.admin_monitor, http_limit);
+    let admin_routes = if admin_monitor.has_routes() {
+        admin_monitor
             .route_layer(middleware::from_fn_with_state(
                 perm::MONITOR_VIEW,
                 require_permission_middleware,
@@ -152,15 +188,27 @@ where
                 require_auth_middleware,
             ))
     } else {
-        tiers.admin_monitor
+        admin_monitor
     };
     let router = Router::new()
-        .merge(tiers.public)
+        .merge(public_routes)
         .merge(optional_auth_routes)
         .merge(authenticated_routes)
+        .merge(authenticated_uploads)
         .merge(admin_routes)
         .with_state(state);
-    http::apply_http_governance(router, governance)
+    http::apply_http_governance_without_body_limit(router, governance)
+}
+
+fn with_body_limit<S>(router: Router<S>, max_body_bytes: usize) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    router
+        .layer(axum::extract::DefaultBodyLimit::max(max_body_bytes))
+        .layer(tower_http::limit::RequestBodyLimitLayer::new(
+            max_body_bytes,
+        ))
 }
 
 #[derive(Clone)]

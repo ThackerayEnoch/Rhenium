@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{self, HeaderName, HeaderValue};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -16,7 +16,6 @@ use rhenium_core::{
 use rhenium_infra::config::HttpConfig;
 use rhenium_infra::error_log::{ErrorLevel, ErrorService, SystemErrorLogger, SystemErrorRecord};
 use tower_http::cors::{AllowOrigin, CorsLayer};
-use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 use tracing::field::Empty;
 use tracing::Instrument;
@@ -55,6 +54,10 @@ impl HttpGovernance {
         })
     }
 
+    pub fn max_body_bytes(&self) -> usize {
+        self.max_body_bytes
+    }
+
     #[cfg(test)]
     fn for_test(
         error_logger: SystemErrorLogger,
@@ -76,12 +79,23 @@ impl HttpGovernance {
     }
 }
 
+#[cfg(test)]
 pub fn apply_http_governance(router: Router, governance: HttpGovernance) -> Router {
     let max_body_bytes = governance.max_body_bytes;
+    let router = router
+        .layer(axum::extract::DefaultBodyLimit::max(max_body_bytes))
+        .layer(tower_http::limit::RequestBodyLimitLayer::new(
+            max_body_bytes,
+        ));
+    apply_http_governance_without_body_limit(router, governance)
+}
+
+pub fn apply_http_governance_without_body_limit(
+    router: Router,
+    governance: HttpGovernance,
+) -> Router {
     let cors_origins = governance.cors_allowed_origins.clone();
     let router = router
-        .layer(DefaultBodyLimit::max(max_body_bytes))
-        .layer(RequestBodyLimitLayer::new(max_body_bytes))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn_with_state(
             governance,

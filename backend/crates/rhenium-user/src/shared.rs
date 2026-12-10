@@ -217,6 +217,43 @@ where
     ))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AuthorSummaryDto {
+    pub id: UserId,
+    pub username: Option<String>,
+    pub nickname: Option<String>,
+}
+
+pub(crate) struct AdminOperationContext<'a> {
+    pub summary: &'a str,
+    pub detail: Option<&'a serde_json::Value>,
+    pub ip_address: Option<&'a str>,
+}
+
+pub(crate) async fn record_admin_operation(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor_id: UserId,
+    op_type: &str,
+    target_type: &str,
+    target_id: Option<i64>,
+    context: AdminOperationContext<'_>,
+) -> AppResult<()> {
+    crate::audit::record_operation_log(
+        transaction,
+        crate::audit::OperationLog {
+            user_id: actor_id,
+            op_type,
+            target_type: Some(target_type),
+            target_id,
+            summary: Some(context.summary),
+            detail: context.detail,
+            ip_address: context.ip_address,
+            is_success: true,
+        },
+    )
+    .await
+}
+
 pub(crate) fn escape_like_pattern(value: &str) -> String {
     value
         .replace('\\', "\\\\")

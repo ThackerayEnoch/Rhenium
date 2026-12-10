@@ -35,6 +35,7 @@ pub enum UploadCategory {
     Problem,
     Contest,
     Issue,
+    Avatar,
 }
 
 impl UploadCategory {
@@ -44,6 +45,7 @@ impl UploadCategory {
             Self::Problem => "problem",
             Self::Contest => "contest",
             Self::Issue => "issue",
+            Self::Avatar => "avatar",
         }
     }
 
@@ -53,6 +55,7 @@ impl UploadCategory {
             "problem" => Ok(Self::Problem),
             "contest" => Ok(Self::Contest),
             "issue" => Ok(Self::Issue),
+            "avatar" => Ok(Self::Avatar),
             _ => Err(invalid_path("invalid upload category")),
         }
     }
@@ -122,6 +125,7 @@ impl StoragePaths {
             self.upload_dir(UploadCategory::Problem),
             self.upload_dir(UploadCategory::Contest),
             self.upload_dir(UploadCategory::Issue),
+            self.upload_dir(UploadCategory::Avatar),
             self.root.join("judge").join("testcase"),
             self.tmp_dir(),
         ];

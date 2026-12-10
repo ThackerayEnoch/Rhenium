@@ -63,3 +63,25 @@ _Avoid_: Built-in group
 **Permission**:
 A flat `module:action[:scope]` API authorization code bound to **Roles**; code-defined **Permissions** are immutable in code and never include UI menu trees.
 _Avoid_: Menu permission, route tree
+
+## Site Content, Issues & Media
+
+**Site Notice**:
+A platform-wide announcement authored by an administrator, ordered by pinned state, pin priority, and creation time, with visibility toggling between public display and hidden draft.
+_Avoid_: Broadcast, news item
+
+**Issue**:
+A feedback ticket submitted by a **User** with a title, description, workflow status (`0..=4`), priority (`0..=2`), public/private visibility, optional existing tags, and threaded **Issue Comments**.
+_Avoid_: Bug report only, support mail
+
+**Issue Comment**:
+A chronological reply posted by a **User** or administrator on an **Issue**.
+_Avoid_: Ticket note
+
+**System Configuration**:
+A keyed dynamic platform setting stored as structured JSON (`site.basic`, `auth.policy`, `home.banners`) with a public-read flag controlling whether anonymous visitors may fetch it.
+_Avoid_: Env variable, static TOML config
+
+**Media Upload**:
+A validated image file (avatar, site asset, or issue attachment) stored on local disk under a categorized upload directory with a random UUID filename and served with path-traversal protection and `nosniff` headers.
+_Avoid_: Blob column, raw file path

@@ -2502,8 +2502,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "tokio",
  "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]

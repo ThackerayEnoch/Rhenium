@@ -73,6 +73,10 @@ fn storage_paths_build_and_create_the_standard_layout() {
     layout
         .ensure_base_dirs()
         .expect("base dirs should be idempotent");
+    let avatar = UploadCategory::parse("avatar").expect("avatar category should parse");
+    assert_eq!(avatar, UploadCategory::Avatar);
+    assert_eq!(layout.upload_dir(avatar), root.join("upload/avatar"));
+    assert!(layout.upload_dir(avatar).is_dir());
     assert!(layout.upload_dir(UploadCategory::Site).is_dir());
     assert!(root.join("judge/testcase").is_dir());
     assert!(layout.tmp_dir().is_dir());

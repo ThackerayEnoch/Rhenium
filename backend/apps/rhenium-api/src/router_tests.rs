@@ -1,10 +1,11 @@
 use super::{assemble_four_tier_router, health, http, openapi_json, RouteTiers};
 use axum::body::{to_bytes, Body};
+use axum::extract::Query;
 use axum::http::{header, Request, StatusCode};
 use axum::routing::get;
 use axum::Router;
 use rhenium_auth::{perm, AuthSession, CurrentUser, OptionalUser, SessionStore};
-use rhenium_core::{ApiResponse, AppError, UserId};
+use rhenium_core::{ApiResponse, AppError, ErrorCode, UserId};
 use rhenium_infra::config::HttpConfig;
 use rhenium_infra::error_log::{
     spawn_with_sink, SystemErrorLogWorker, SystemErrorLogger, SystemErrorRecord,
@@ -14,9 +15,83 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tower::ServiceExt;
+use utoipa::OpenApi;
 
 type HandlerCount = Arc<AtomicUsize>;
 type Records = Arc<Mutex<Vec<SystemErrorRecord>>>;
+
+fn assert_schema_refs_resolve(value: &Value, schemas: &serde_json::Map<String, Value>) {
+    match value {
+        Value::Object(fields) => {
+            if let Some(reference) = fields.get("$ref").and_then(Value::as_str) {
+                let name = reference
+                    .strip_prefix("#/components/schemas/")
+                    .expect("local schema reference");
+                assert!(
+                    schemas.contains_key(name),
+                    "dangling OpenAPI ref: {reference}"
+                );
+            }
+            for value in fields.values() {
+                assert_schema_refs_resolve(value, schemas);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                assert_schema_refs_resolve(item, schemas);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn group_b_openapi_security_and_schema_references_match_route_tiers() {
+    let document = serde_json::to_value(super::openapi::ApiDoc::openapi()).unwrap();
+    let paths = &document["paths"];
+    let protected = json!([{"bearer_auth": []}, {"cookie_auth": []}]);
+    for (method, path) in [
+        ("get", "/api/admin/notices"),
+        ("post", "/api/admin/notices"),
+        ("put", "/api/admin/notices/{id}"),
+        ("delete", "/api/admin/notices/{id}"),
+        ("post", "/api/issues"),
+        ("put", "/api/issues/{id}"),
+        ("post", "/api/issues/{id}/comments"),
+        ("delete", "/api/admin/issues/{id}"),
+        ("delete", "/api/admin/issues/{id}/comments/{comment_id}"),
+        ("get", "/api/admin/system-configs"),
+        ("put", "/api/admin/system-configs/{key}"),
+        ("post", "/api/users/me/avatar"),
+        ("post", "/api/uploads/issue"),
+        ("post", "/api/admin/uploads/site"),
+    ] {
+        assert_eq!(
+            paths[path][method]["security"], protected,
+            "{method} {path}"
+        );
+    }
+    for path in ["/api/issues", "/api/issues/{id}"] {
+        assert_eq!(
+            paths[path]["get"]["security"],
+            json!([{"bearer_auth": []}, {"cookie_auth": []}, {}]),
+            "GET {path}"
+        );
+    }
+    for path in [
+        "/api/notices",
+        "/api/notices/{id}",
+        "/api/system/config",
+        "/api/uploads/{category}/{filename}",
+    ] {
+        let operation = &paths[path]["get"];
+        assert!(operation.is_object(), "GET {path}");
+        assert!(operation.get("security").is_none(), "GET {path}");
+    }
+    let schemas = document["components"]["schemas"].as_object().unwrap();
+    assert!(!schemas.contains_key("Value"));
+    assert_schema_refs_resolve(&document, schemas);
+}
 
 fn test_session(user_id: i64, username: &str, roles: &[&str], perms: &[&str]) -> AuthSession {
     AuthSession {
@@ -30,6 +105,17 @@ fn test_session(user_id: i64, username: &str, roles: &[&str], perms: &[&str]) ->
 }
 
 fn governance() -> (
+    http::HttpGovernance,
+    SystemErrorLogger,
+    SystemErrorLogWorker,
+    Records,
+) {
+    governance_with_body_limit(4096)
+}
+
+fn governance_with_body_limit(
+    max_body_bytes: usize,
+) -> (
     http::HttpGovernance,
     SystemErrorLogger,
     SystemErrorLogWorker,
@@ -51,7 +137,7 @@ fn governance() -> (
         trust_proxy_headers: false,
         cors_allowed_origins: Vec::new(),
         request_timeout_secs: 2,
-        max_body_bytes: 4096,
+        max_body_bytes,
     };
     let governance = http::HttpGovernance::from_config(&config, logger.clone())
         .expect("test HTTP governance configuration");
@@ -120,12 +206,13 @@ fn route_tiers_with_public(
         public,
         optional_auth,
         authenticated,
+        authenticated_uploads: None,
         admin_monitor,
     }
 }
 
 fn app(sessions: SessionStore, tiers: RouteTiers<()>, governance: http::HttpGovernance) -> Router {
-    assemble_four_tier_router((), sessions, tiers, governance)
+    assemble_four_tier_router((), sessions, tiers, governance, 4096)
 }
 
 async fn json_body(response: axum::response::Response) -> Value {
@@ -153,6 +240,22 @@ async fn response_for(
         .oneshot(builder.body(Body::empty()).expect("request builds"))
         .await
         .expect("router response")
+}
+
+async fn response_with_body(
+    app: &Router,
+    uri: &str,
+    bearer: Option<&str>,
+    body: Vec<u8>,
+) -> axum::response::Response {
+    let mut request = Request::post(uri).body(Body::from(body)).unwrap();
+    if let Some(token) = bearer {
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+    }
+    app.clone().oneshot(request).await.unwrap()
 }
 
 fn optional_routes(counter: HandlerCount) -> Router<()> {
@@ -346,6 +449,101 @@ async fn group_2_optional_auth_supports_missing_invalid_expired_bearer_and_cooki
         assert_eq!(body["data"]["username"], "optional-user");
     }
     assert_eq!(counter.load(Ordering::SeqCst), 5);
+
+    drop(app);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn group_b_optional_auth_and_upload_body_limits_are_separate() {
+    let sessions = SessionStore::in_memory();
+    let expired = sessions
+        .issue_session(&test_session(9, "expired", &["user"], &[]))
+        .await
+        .unwrap();
+    sessions
+        .revoke_user_sessions(UserId::new(9).unwrap())
+        .await
+        .unwrap();
+    let valid = sessions
+        .issue_session(&test_session(42, "optional-user", &["user"], &[]))
+        .await
+        .unwrap();
+    let upload_count = Arc::new(AtomicUsize::new(0));
+    let upload_handler_count = Arc::clone(&upload_count);
+    let upload_routes = Router::new().route(
+        "/api/uploads/issue",
+        axum::routing::post(
+            move |CurrentUser(actor): CurrentUser, body: axum::body::Bytes| {
+                let upload_handler_count = Arc::clone(&upload_handler_count);
+                async move {
+                    upload_handler_count.fetch_add(1, Ordering::SeqCst);
+                    ApiResponse::ok(json!({"user_id": actor.user_id.get(), "size": body.len()}))
+                }
+            },
+        ),
+    );
+    let standard = public_tier().route(
+        "/api/standard",
+        axum::routing::post(|body: axum::body::Bytes| async move {
+            ApiResponse::ok(json!({"size": body.len()}))
+        }),
+    );
+    let optional = Router::new().route(
+        "/api/issues",
+        get(
+            |OptionalUser(actor): OptionalUser,
+             Query(query): Query<std::collections::HashMap<String, String>>| async move {
+                if query.get("mine").is_some_and(|value| value == "true") && actor.is_none() {
+                    return Err(AppError::biz(ErrorCode::AuthUnauthorized, "请先登录"));
+                }
+                Ok::<_, AppError>(ApiResponse::ok(
+                    actor.map(|session| json!({"user_id": session.user_id.get()})),
+                ))
+            },
+        ),
+    );
+    let mut tiers = route_tiers_with_public(standard, Some(optional), Router::new(), Router::new());
+    tiers.authenticated_uploads = Some(upload_routes);
+    let (governance, logger, worker, _records) = governance_with_body_limit(512);
+    let app = assemble_four_tier_router((), sessions, tiers, governance, 4096);
+
+    for token in [None, Some("invalid-token"), Some(expired.token.as_str())] {
+        let response = response_for(&app, "GET", "/api/issues", token, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json_body(response).await["data"], Value::Null);
+    }
+    let optional_user = response_for(&app, "GET", "/api/issues", Some(&valid.token), None).await;
+    assert_eq!(optional_user.status(), StatusCode::OK);
+    assert_eq!(json_body(optional_user).await["data"]["user_id"], 42);
+    let mine = response_for(&app, "GET", "/api/issues?mine=true", None, None).await;
+    assert_eq!(mine.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(json_body(mine).await["code"], "AUTH_UNAUTHORIZED");
+
+    let ordinary_large = response_with_body(&app, "/api/standard", None, vec![b'x'; 1024]).await;
+    assert_eq!(ordinary_large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let anonymous_upload =
+        response_with_body(&app, "/api/uploads/issue", None, vec![b'x'; 32]).await;
+    assert_eq!(anonymous_upload.status(), StatusCode::UNAUTHORIZED);
+    let accepted_upload = response_with_body(
+        &app,
+        "/api/uploads/issue",
+        Some(&valid.token),
+        vec![b'x'; 1024],
+    )
+    .await;
+    assert_eq!(accepted_upload.status(), StatusCode::OK);
+    assert_eq!(json_body(accepted_upload).await["data"]["size"], 1024);
+    let oversized_upload = response_with_body(
+        &app,
+        "/api/uploads/issue",
+        Some(&valid.token),
+        vec![b'x'; 5000],
+    )
+    .await;
+    assert_eq!(oversized_upload.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(upload_count.load(Ordering::SeqCst), 1);
 
     drop(app);
     drop(logger);
@@ -738,6 +936,16 @@ impl axum::extract::FromRef<UserRouteState> for rhenium_infra::cache::CacheClien
     }
 }
 
+impl axum::extract::FromRef<UserRouteState> for rhenium_infra::storage::StoragePaths {
+    fn from_ref(_: &UserRouteState) -> Self {
+        rhenium_infra::storage::StoragePaths::with_max_image_bytes(
+            std::env::temp_dir().join("rhenium-api-group-b-uploads"),
+            4096,
+        )
+        .expect("test storage paths should be valid")
+    }
+}
+
 impl axum::extract::FromRef<UserRouteState> for SessionStore {
     fn from_ref(state: &UserRouteState) -> Self {
         state.sessions.clone()
@@ -809,9 +1017,16 @@ async fn user_routes_merge_public_and_authenticated_paths_with_static_precedence
                 rhenium_user::user_authenticated_routes::<UserRouteState>(),
             )
             .route_layer(axum::middleware::from_fn(user_route_probe)),
+        authenticated_uploads: None,
         admin_monitor: Router::new(),
     };
-    let app = assemble_four_tier_router(state.clone(), state.sessions.clone(), tiers, governance);
+    let app = assemble_four_tier_router(
+        state.clone(),
+        state.sessions.clone(),
+        tiers,
+        governance,
+        4096,
+    );
     // The probe replaces business I/O after route matching and tier middleware.
     for (method, uri) in [
         ("POST", "/api/auth/login"),
@@ -894,12 +1109,22 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
         optional_auth: None,
         authenticated: Router::new()
             .nest("/api/admin", rhenium_user::admin_routes::<UserRouteState>()),
+        authenticated_uploads: Some(Router::new().nest(
+            "/api",
+            rhenium_user::upload_authenticated_routes::<UserRouteState>(),
+        )),
         admin_monitor: Router::new().nest(
             "/api/admin/monitor",
             rhenium_monitor::admin_routes::<UserRouteState>(),
         ),
     };
-    let app = assemble_four_tier_router(state.clone(), state.sessions.clone(), tiers, governance);
+    let app = assemble_four_tier_router(
+        state.clone(),
+        state.sessions.clone(),
+        tiers,
+        governance,
+        4096,
+    );
     for (method, uri) in [
         ("GET", "/api/admin/users?page=bad"),
         ("POST", "/api/admin/users"),
@@ -919,6 +1144,10 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
         ("PUT", "/api/admin/users/bad/ip-strategy"),
         ("POST", "/api/admin/ip-strategies/import/parse"),
         ("POST", "/api/admin/ip-strategies/import"),
+        ("GET", "/api/admin/notices?page=bad"),
+        ("DELETE", "/api/admin/issues/bad"),
+        ("PUT", "/api/admin/system-configs/site.basic"),
+        ("POST", "/api/admin/uploads/site"),
     ] {
         for (token, status, code) in [
             (None, StatusCode::UNAUTHORIZED, "AUTH_UNAUTHORIZED"),
@@ -966,6 +1195,24 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
         }
     }
     assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    for (method, uri, expected_status) in [
+        (
+            "GET",
+            "/api/admin/notices?page=bad",
+            StatusCode::BAD_REQUEST,
+        ),
+        ("DELETE", "/api/admin/issues/bad", StatusCode::BAD_REQUEST),
+        (
+            "PUT",
+            "/api/admin/system-configs/%FF",
+            StatusCode::BAD_REQUEST,
+        ),
+        ("POST", "/api/admin/uploads/site", StatusCode::BAD_REQUEST),
+    ] {
+        let response = response_for(&app, method, uri, Some(&sysadmin.token), None).await;
+        assert_eq!(response.status(), expected_status, "{uri}");
+    }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 4);
     drop(app);
     drop(logger);
     worker.shutdown(Duration::from_secs(1)).await;
@@ -980,9 +1227,16 @@ async fn user_admin_method_permissions_and_role_prefix_run_before_handler_extrac
         optional_auth: None,
         authenticated: Router::new()
             .nest("/api/admin", rhenium_user::admin_routes::<UserRouteState>()),
+        authenticated_uploads: None,
         admin_monitor: Router::new(),
     };
-    let app = assemble_four_tier_router(state.clone(), state.sessions.clone(), tiers, governance);
+    let app = assemble_four_tier_router(
+        state.clone(),
+        state.sessions.clone(),
+        tiers,
+        governance,
+        4096,
+    );
     for (permission, method, uri) in [
         (perm::USER_VIEW_ALL, "POST", "/api/admin/users"),
         (perm::USER_CREATE, "GET", "/api/admin/users"),

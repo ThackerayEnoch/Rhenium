@@ -66,6 +66,8 @@ pub enum ErrorCode {
     FileNotFound,
     FilePathInvalid,
     NoticeNotFound,
+    NoticeAlreadyExists,
+    ConfigNotFound,
     IssueNotFound,
 }
 
@@ -105,9 +107,12 @@ impl ErrorCode {
             | Self::SubmissionNotFound
             | Self::FileNotFound
             | Self::NoticeNotFound
-            | Self::IssueNotFound => StatusCode::NOT_FOUND,
+            | Self::IssueNotFound
+            | Self::ConfigNotFound => StatusCode::NOT_FOUND,
 
-            Self::UserAlreadyExists | Self::ContestAlreadyRegistered => StatusCode::CONFLICT,
+            Self::UserAlreadyExists
+            | Self::ContestAlreadyRegistered
+            | Self::NoticeAlreadyExists => StatusCode::CONFLICT,
             Self::RateLimitExceeded => StatusCode::TOO_MANY_REQUESTS,
             Self::InternalError | Self::JudgeSandboxError => StatusCode::INTERNAL_SERVER_ERROR,
             Self::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -239,6 +244,8 @@ mod tests {
             (ErrorCode::PermForbidden, StatusCode::FORBIDDEN),
             (ErrorCode::UserNotFound, StatusCode::NOT_FOUND),
             (ErrorCode::RoleNotFound, StatusCode::NOT_FOUND),
+            (ErrorCode::ConfigNotFound, StatusCode::NOT_FOUND),
+            (ErrorCode::NoticeAlreadyExists, StatusCode::CONFLICT),
             (ErrorCode::UserAlreadyExists, StatusCode::CONFLICT),
             (ErrorCode::RateLimitExceeded, StatusCode::TOO_MANY_REQUESTS),
             (

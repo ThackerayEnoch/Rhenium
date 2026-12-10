@@ -1,17 +1,71 @@
 pub mod admin;
 pub mod audit;
 pub mod auth;
+pub mod config;
 pub mod ip_policy;
+pub mod issue;
+pub mod notice;
 pub mod profile;
 pub mod rbac;
 pub mod security;
 pub mod shared;
+pub mod upload;
 
 use axum::extract::FromRef;
 use axum::routing::get;
 use axum::Router;
 use rhenium_infra::cache::CacheClient;
 use rhenium_infra::db::PgPool;
+
+pub fn notice_public_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+{
+    notice::public_routes::<S>()
+}
+pub fn issue_optional_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+{
+    issue::optional_routes::<S>()
+}
+pub fn issue_authenticated_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+{
+    issue::authenticated_routes::<S>()
+}
+pub fn system_public_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+{
+    config::public_routes::<S>()
+}
+/// Mount under "/api". Serves GET /uploads/{category}/{filename}.
+pub fn upload_public_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    rhenium_infra::storage::StoragePaths: FromRef<S>,
+{
+    upload::public_routes::<S>()
+}
+/// Mount under "/api" in the authenticated upload tier. Includes POST
+/// /users/me/avatar, /uploads/issue, and /admin/uploads/site.
+pub fn upload_authenticated_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+    rhenium_infra::storage::StoragePaths: FromRef<S>,
+{
+    upload::authenticated_routes::<S>()
+}
 
 pub fn auth_public_routes<S>() -> Router<S>
 where
@@ -68,6 +122,9 @@ where
     admin::routes::<S>()
         .merge(rbac::routes::<S>())
         .merge(security::routes::<S>())
+        .merge(notice::admin_routes::<S>())
+        .merge(issue::admin_routes::<S>())
+        .merge(config::admin_routes::<S>())
 }
 
 #[cfg(test)]

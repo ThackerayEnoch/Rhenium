@@ -1,0 +1,127 @@
+pub mod dto;
+mod service;
+use crate::shared::gated_permission;
+use axum::extract::{Extension, FromRef, Path, Query, State};
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+pub use dto::IssueEditRole;
+use rhenium_auth::{perm, CurrentUser, OptionalUser};
+use rhenium_core::{ApiResponse, AppResult, IssueId, PageData, RequestContext};
+use rhenium_infra::db::PgPool;
+pub use service::{
+    can_update_issue, can_view_issue, validate_comment, validate_issue, validate_issue_status,
+};
+
+pub(super) fn optional_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+{
+    Router::new()
+        .route("/issues", get(list))
+        .route("/issues/{id}", get(detail))
+}
+pub(super) fn authenticated_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+{
+    Router::new()
+        .route("/issues", post(create))
+        .route("/issues/{id}", put(update))
+        .route("/issues/{id}/comments", post(comment))
+}
+pub fn admin_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+{
+    gated_permission(
+        Router::new().route("/issues/{id}", delete(remove)),
+        perm::ISSUE_MANAGE,
+    )
+    .merge(gated_permission(
+        Router::new().route("/issues/{id}/comments/{comment_id}", delete(remove_comment)),
+        perm::ISSUE_MANAGE,
+    ))
+}
+#[utoipa::path(get,path="/api/issues",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[]),()),params(("page"=Option<u32>,Query),("page_size"=Option<u32>,Query),("status"=Option<i16>,Query),("priority"=Option<i16>,Query),("tag_id"=Option<i64>,Query),("keyword"=Option<String>,Query),("mine"=Option<bool>,Query)),responses((status=200,body=ApiResponse<PageData<dto::IssueDto>>)))]
+pub async fn list(
+    State(pool): State<PgPool>,
+    OptionalUser(actor): OptionalUser,
+    Query(query): Query<dto::IssueListQuery>,
+) -> AppResult<ApiResponse<PageData<dto::IssueDto>>> {
+    Ok(ApiResponse::ok(service::list(pool, actor, query).await?))
+}
+#[utoipa::path(get,path="/api/issues/{id}",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[]),()),params(("id"=IssueId,Path)),responses((status=200,body=ApiResponse<dto::IssueDetailDto>)))]
+pub async fn detail(
+    State(pool): State<PgPool>,
+    OptionalUser(actor): OptionalUser,
+    Path(id): Path<IssueId>,
+) -> AppResult<ApiResponse<dto::IssueDetailDto>> {
+    Ok(ApiResponse::ok(service::detail(pool, actor, id).await?))
+}
+#[utoipa::path(post,path="/api/issues",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),request_body=dto::CreateIssueRequest,responses((status=201,body=ApiResponse<dto::IssueDto>)))]
+pub async fn create(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    Json(request): Json<dto::CreateIssueRequest>,
+) -> AppResult<(axum::http::StatusCode, Json<ApiResponse<dto::IssueDto>>)> {
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(ApiResponse::ok(
+            service::create(pool, actor, request).await?,
+        )),
+    ))
+}
+#[utoipa::path(put,path="/api/issues/{id}",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path)),request_body=dto::UpdateIssueRequest,responses((status=200,body=ApiResponse<dto::IssueDto>)))]
+pub async fn update(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    Path(id): Path<IssueId>,
+    Extension(context): Extension<RequestContext>,
+    Json(request): Json<dto::UpdateIssueRequest>,
+) -> AppResult<ApiResponse<dto::IssueDto>> {
+    let ip_address = context.client_ip.map(|address| address.to_string());
+    Ok(ApiResponse::ok(
+        service::update(pool, actor, id, request, ip_address).await?,
+    ))
+}
+#[utoipa::path(delete,path="/api/admin/issues/{id}",tag="admin",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path)),responses((status=200,body=crate::shared::EmptyResponse)))]
+pub async fn remove(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    Path(id): Path<IssueId>,
+    Extension(context): Extension<RequestContext>,
+) -> AppResult<ApiResponse<()>> {
+    let ip_address = context.client_ip.map(|address| address.to_string());
+    service::remove(pool, actor, id, ip_address).await?;
+    Ok(ApiResponse::empty())
+}
+#[utoipa::path(post,path="/api/issues/{id}/comments",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path)),request_body=dto::CreateCommentRequest,responses((status=201,body=ApiResponse<dto::IssueCommentDto>)))]
+pub async fn comment(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    Path(id): Path<IssueId>,
+    Json(request): Json<dto::CreateCommentRequest>,
+) -> AppResult<(
+    axum::http::StatusCode,
+    Json<ApiResponse<dto::IssueCommentDto>>,
+)> {
+    let comment = service::comment(pool, actor, id, request).await?;
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(ApiResponse::ok(comment)),
+    ))
+}
+#[utoipa::path(delete,path="/api/admin/issues/{id}/comments/{comment_id}",tag="admin",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path),("comment_id"=i64,Path)),responses((status=200,body=crate::shared::EmptyResponse)))]
+pub async fn remove_comment(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    Path((id, comment_id)): Path<(IssueId, i64)>,
+    Extension(context): Extension<RequestContext>,
+) -> AppResult<ApiResponse<()>> {
+    let ip_address = context.client_ip.map(|address| address.to_string());
+    service::remove_comment(pool, actor, id, comment_id, ip_address).await?;
+    Ok(ApiResponse::empty())
+}
