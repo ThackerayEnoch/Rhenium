@@ -158,10 +158,7 @@ impl<'a> RedisKey<'a> {
                 }
             }
 
-            Self::ContestRank(_) => TtlPolicy::Jittered {
-                base: Duration::from_secs(30),
-                jitter_ratio: 0.15,
-            },
+            Self::ContestRank(_) => TtlPolicy::Fixed(Duration::from_secs(15)),
             Self::ContestEndNotified(_) => TtlPolicy::Fixed(Duration::from_secs(86_400)),
             Self::JudgePendingQueue => TtlPolicy::KeepTtl,
             Self::SubmissionStatus(_) => {
@@ -197,6 +194,15 @@ mod tests {
     use rhenium_core::{JudgeStatus, SubmissionId};
     use std::num::NonZeroI64;
     use std::time::Duration;
+
+    #[test]
+    fn contest_rank_has_fixed_ttl() {
+        let id = rhenium_core::ContestId(NonZeroI64::MIN);
+        assert!(matches!(
+            RedisKey::ContestRank(id).default_ttl(),
+            TtlPolicy::Fixed(ttl) if ttl == Duration::from_secs(15)
+        ));
+    }
 
     #[test]
     fn lock_key_classification_is_explicit() {

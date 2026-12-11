@@ -1,39 +1,55 @@
-use axum::extract::FromRef;
-use axum::routing::get;
-use axum::Router;
-use rhenium_core::{ApiResponse, AppResult, ContestId};
-use rhenium_infra::cache::CacheClient;
-use rhenium_infra::db::PgPool;
-use rhenium_infra::storage::StoragePaths;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use utoipa::ToSchema;
+pub mod announcement;
+pub mod clarification;
+pub mod contest;
+pub mod problem;
+pub mod rank;
+pub mod shared;
+pub mod upload;
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
-#[ts(export)]
-pub struct ContestSummaryDto {
-    pub id: ContestId,
-    pub title: String,
-}
+pub use rank::compute_acm_scoreboard;
+pub use shared::{ContestAccessMode, ContestPhase, ContestStaffRole, EmptyResponse};
 
-pub fn public_routes<S>() -> Router<S>
+use axum::{extract::FromRef, Router};
+use rhenium_infra::{cache::CacheClient, db::PgPool, storage::StoragePaths};
+
+pub fn contest_optional_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
     CacheClient: FromRef<S>,
-    StoragePaths: FromRef<S>,
 {
-    Router::new().route("/ping", get(ping_contest))
+    contest::optional_routes()
+        .merge(problem::optional_routes())
+        .merge(announcement::optional_routes())
+        .merge(rank::optional_routes())
 }
 
-#[utoipa::path(
-    get,
-    path = "/api/contest/ping",
-    tag = "contest",
-    responses(
-        (status = 200, description = "Contest module health check", body = ApiResponse<String>)
-    )
-)]
-pub async fn ping_contest() -> AppResult<ApiResponse<String>> {
-    Ok(ApiResponse::ok("rhenium-contest ready".to_owned()))
+pub fn contest_authenticated_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+{
+    contest::authenticated_routes().merge(clarification::authenticated_routes())
+}
+
+pub fn admin_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+{
+    contest::admin_routes()
+        .merge(announcement::admin_routes())
+        .merge(clarification::admin_routes())
+        .merge(rank::admin_routes())
+}
+
+pub fn upload_authenticated_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    StoragePaths: FromRef<S>,
+{
+    upload::authenticated_routes()
 }

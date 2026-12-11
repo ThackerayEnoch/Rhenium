@@ -2421,12 +2421,18 @@ name = "rhenium-contest"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "rhenium-auth",
  "rhenium-core",
  "rhenium-infra",
  "serde",
+ "serde_json",
  "sqlx",
- "ts-rs",
+ "time",
+ "tokio",
+ "tower",
+ "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]

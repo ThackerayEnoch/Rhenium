@@ -9,6 +9,677 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/contests": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "admin_list",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "phase",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContestPhase"
+            }
+          },
+          {
+            "name": "access_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContestAccessMode"
+            }
+          },
+          {
+            "name": "is_visible",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AdminContestScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PageData_ContestListItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateContestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestCreatedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/users/resolve": {
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "resolve_users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveContestUsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResolveContestUsersDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "admin_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminContestDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveContestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}/announcements": {
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "create_contest_announcement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveContestAnnouncementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestAnnouncementDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}/announcements/{announcement_id}": {
+      "put": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "update_contest_announcement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "announcement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveContestAnnouncementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestAnnouncementDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "delete_contest_announcement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "announcement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}/clarifications/{thread_id}/status": {
+      "put": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "set_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetClarificationStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}/collaborators": {
+      "put": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "replace_collaborators",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestUsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}/participants": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "list_participants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ContestUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "add_participants",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestUsersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}/participants/{user_id}": {
+      "delete": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "remove_participant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/contests/{id}/statistics": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "statistics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestStatisticsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/ip-strategies/import": {
       "post": {
         "tags": [
@@ -1673,6 +2344,44 @@
         ]
       }
     },
+    "/api/admin/uploads/contest": {
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "upload",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestImageUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestImageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/uploads/problem": {
       "post": {
         "tags": [
@@ -2153,24 +2862,551 @@
         }
       }
     },
-    "/api/contest/ping": {
+    "/api/contests": {
       "get": {
         "tags": [
           "contest"
         ],
-        "operationId": "ping_contest",
+        "operationId": "hall",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "phase",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContestPhase"
+            }
+          },
+          {
+            "name": "access_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContestAccessMode"
+            }
+          },
+          {
+            "name": "joined",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Contest module health check",
+            "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_String"
+                  "$ref": "#/components/schemas/ApiResponse_PageData_ContestListItemDto"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "overview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/announcements": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "list_contest_announcements",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ContestAnnouncementDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/clarifications": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "list_clarifications",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "problem_seq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ClarificationThreadDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "create_clarification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateClarificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClarificationDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/clarifications/{thread_id}": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "clarification_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClarificationDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/clarifications/{thread_id}/messages": {
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "reply_to_clarification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyClarificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClarificationMessageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/join": {
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "join",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JoinContestRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/problems": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "lineup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ContestProblemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/problems/{seq}": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "contest_problem_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "seq",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestProblemDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/rank": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "rank",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestRankDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/issues": {
@@ -3068,6 +4304,67 @@
   },
   "components": {
     "schemas": {
+      "AdminContestDetailDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ContestListItemDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "problems",
+              "language_ids",
+              "collaborators",
+              "hide_admin_in_rank",
+              "open_case_result",
+              "code_share"
+            ],
+            "properties": {
+              "code_share": {
+                "type": "boolean"
+              },
+              "collaborators": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContestUserDto"
+                }
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hide_admin_in_rank": {
+                "type": "boolean"
+              },
+              "language_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "open_case_result": {
+                "type": "boolean"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContestLineupEntry"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "AdminContestScope": {
+        "type": "string",
+        "enum": [
+          "mine",
+          "all"
+        ]
+      },
       "AdminCreateUserRequest": {
         "type": "object",
         "required": [
@@ -3398,6 +4695,79 @@
           }
         ]
       },
+      "ApiResponse_AdminContestDetailDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContestListItemDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "problems",
+                  "language_ids",
+                  "collaborators",
+                  "hide_admin_in_rank",
+                  "open_case_result",
+                  "code_share"
+                ],
+                "properties": {
+                  "code_share": {
+                    "type": "boolean"
+                  },
+                  "collaborators": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ContestUserDto"
+                    }
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "hide_admin_in_rank": {
+                    "type": "boolean"
+                  },
+                  "language_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "open_case_result": {
+                    "type": "boolean"
+                  },
+                  "problems": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ContestLineupEntry"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_AdminProblemDetailDto": {
         "type": "object",
         "required": [
@@ -3721,6 +5091,458 @@
                 "minimum": 0
               }
             }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ClarificationDetailDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "thread",
+              "messages"
+            ],
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ClarificationMessageDto"
+                }
+              },
+              "thread": {
+                "$ref": "#/components/schemas/ClarificationThreadDto"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ClarificationMessageDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "thread_id",
+              "sender_id",
+              "is_from_admin",
+              "content",
+              "created_at"
+            ],
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "is_from_admin": {
+                "type": "boolean"
+              },
+              "sender_id": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "thread_id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestAnnouncementDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "contest_id",
+              "author_id",
+              "title",
+              "content",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "author_id": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "content": {
+                "type": "string"
+              },
+              "contest_id": {
+                "$ref": "#/components/schemas/ContestId"
+              },
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestCreatedDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ContestId"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestImageDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "filename",
+              "url",
+              "content_type",
+              "size_bytes"
+            ],
+            "properties": {
+              "content_type": {
+                "type": "string"
+              },
+              "filename": {
+                "type": "string"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestOverviewDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContestListItemDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "languages",
+                  "can_join",
+                  "open_case_result",
+                  "code_share"
+                ],
+                "properties": {
+                  "can_join": {
+                    "type": "boolean"
+                  },
+                  "code_share": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "languages": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ContestLanguageDto"
+                    }
+                  },
+                  "open_case_result": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestProblemDetailDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "problem_id",
+              "display_seq",
+              "title",
+              "examples",
+              "time_limit_ms",
+              "memory_limit_mb",
+              "stack_limit_mb",
+              "languages"
+            ],
+            "properties": {
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "display_seq": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "examples": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContestProblemExample"
+                }
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "input_desc": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "languages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContestLanguageDto"
+                }
+              },
+              "memory_limit_mb": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "output_desc": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "problem_id": {
+                "$ref": "#/components/schemas/ProblemId"
+              },
+              "stack_limit_mb": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "time_limit_ms": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestRankDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "server_time",
+              "problems",
+              "rows"
+            ],
+            "properties": {
+              "problems": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RankProblemDto"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RankRowDto"
+                }
+              },
+              "server_time": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestStatisticsDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContestStatisticsTotalsDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "problems"
+                ],
+                "properties": {
+                  "problems": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ContestProblemStatisticsDto"
+                    }
+                  }
+                }
+              }
+            ]
           },
           "message": {
             "type": "string"
@@ -4444,6 +6266,117 @@
                       "$ref": "#/components/schemas/UtcDateTime"
                     },
                     "username": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_PageData_ContestListItemDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "creator_id",
+                    "title",
+                    "access_mode",
+                    "is_visible",
+                    "start_time",
+                    "end_time",
+                    "phase",
+                    "has_password",
+                    "is_registered",
+                    "participant_count",
+                    "can_manage",
+                    "can_edit_core",
+                    "server_time"
+                  ],
+                  "properties": {
+                    "access_mode": {
+                      "$ref": "#/components/schemas/ContestAccessMode"
+                    },
+                    "can_edit_core": {
+                      "type": "boolean"
+                    },
+                    "can_manage": {
+                      "type": "boolean"
+                    },
+                    "creator_id": {
+                      "$ref": "#/components/schemas/UserId"
+                    },
+                    "end_time": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "has_password": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/ContestId"
+                    },
+                    "is_registered": {
+                      "type": "boolean"
+                    },
+                    "is_visible": {
+                      "type": "boolean"
+                    },
+                    "participant_count": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "phase": {
+                      "$ref": "#/components/schemas/ContestPhase"
+                    },
+                    "server_time": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "start_time": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "title": {
                       "type": "string"
                     }
                   }
@@ -5384,6 +7317,53 @@
           }
         }
       },
+      "ApiResponse_ResolveContestUsersDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "matched",
+              "unmatched_usernames",
+              "unmatched_student_nos"
+            ],
+            "properties": {
+              "matched": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContestUserDto"
+                }
+              },
+              "unmatched_student_nos": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unmatched_usernames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_String": {
         "type": "object",
         "required": [
@@ -5680,6 +7660,281 @@
                   "type": "boolean"
                 },
                 "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_ClarificationThreadDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "contest_id",
+                "user_id",
+                "title",
+                "status",
+                "admin_unread_count",
+                "user_unread_count",
+                "last_message_at",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "admin_unread_count": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "contest_id": {
+                  "$ref": "#/components/schemas/ContestId"
+                },
+                "created_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "last_message_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
+                },
+                "last_replied_by": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UserId"
+                    }
+                  ]
+                },
+                "problem_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemId"
+                    }
+                  ]
+                },
+                "status": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
+                },
+                "user_id": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "user_unread_count": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_ContestAnnouncementDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "contest_id",
+                "author_id",
+                "title",
+                "content",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "author_id": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "contest_id": {
+                  "$ref": "#/components/schemas/ContestId"
+                },
+                "created_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_ContestProblemDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "problem_id",
+                "display_seq",
+                "title",
+                "time_limit_ms",
+                "memory_limit_mb",
+                "stack_limit_mb",
+                "submission_count",
+                "ac_count"
+              ],
+              "properties": {
+                "ac_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "display_seq": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "memory_limit_mb": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "problem_id": {
+                  "$ref": "#/components/schemas/ProblemId"
+                },
+                "progress": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContestProblemProgress"
+                    }
+                  ]
+                },
+                "stack_limit_mb": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "submission_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "time_limit_ms": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_ContestUserDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "user_id",
+                "username",
+                "nickname"
+              ],
+              "properties": {
+                "nickname": {
+                  "type": "string"
+                },
+                "student_no": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "user_id": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "username": {
                   "type": "string"
                 }
               }
@@ -6458,20 +8713,744 @@
         },
         "additionalProperties": false
       },
+      "ClarificationDetailDto": {
+        "type": "object",
+        "required": [
+          "thread",
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClarificationMessageDto"
+            }
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ClarificationThreadDto"
+          }
+        }
+      },
+      "ClarificationMessageDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "thread_id",
+          "sender_id",
+          "is_from_admin",
+          "content",
+          "created_at"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_from_admin": {
+            "type": "boolean"
+          },
+          "sender_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "thread_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ClarificationThreadDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "contest_id",
+          "user_id",
+          "title",
+          "status",
+          "admin_unread_count",
+          "user_unread_count",
+          "last_message_at",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "admin_unread_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contest_id": {
+            "$ref": "#/components/schemas/ContestId"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_message_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "last_replied_by": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserId"
+              }
+            ]
+          },
+          "problem_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProblemId"
+              }
+            ]
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "user_unread_count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ContestAccessMode": {
+        "type": "string",
+        "enum": [
+          "public",
+          "protected",
+          "private"
+        ]
+      },
+      "ContestAnnouncementDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "contest_id",
+          "author_id",
+          "title",
+          "content",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "author_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "content": {
+            "type": "string"
+          },
+          "contest_id": {
+            "$ref": "#/components/schemas/ContestId"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          }
+        }
+      },
+      "ContestCreatedDto": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ContestId"
+          }
+        }
+      },
       "ContestId": {
         "type": "integer",
         "format": "int64",
         "description": "Non-zero positive contest identifier (`contest.id`)."
       },
-      "ContestSummaryDto": {
+      "ContestImageDto": {
+        "type": "object",
+        "required": [
+          "filename",
+          "url",
+          "content_type",
+          "size_bytes"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ContestImageUploadForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      },
+      "ContestLanguageDto": {
         "type": "object",
         "required": [
           "id",
-          "title"
+          "name"
         ],
         "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "starter_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ContestLineupEntry": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "display_seq"
+        ],
+        "properties": {
+          "display_seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "memory_limit_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "stack_limit_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "time_limit_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ContestListItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "creator_id",
+          "title",
+          "access_mode",
+          "is_visible",
+          "start_time",
+          "end_time",
+          "phase",
+          "has_password",
+          "is_registered",
+          "participant_count",
+          "can_manage",
+          "can_edit_core",
+          "server_time"
+        ],
+        "properties": {
+          "access_mode": {
+            "$ref": "#/components/schemas/ContestAccessMode"
+          },
+          "can_edit_core": {
+            "type": "boolean"
+          },
+          "can_manage": {
+            "type": "boolean"
+          },
+          "creator_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "end_time": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "has_password": {
+            "type": "boolean"
+          },
           "id": {
             "$ref": "#/components/schemas/ContestId"
+          },
+          "is_registered": {
+            "type": "boolean"
+          },
+          "is_visible": {
+            "type": "boolean"
+          },
+          "participant_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/ContestPhase"
+          },
+          "server_time": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "start_time": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ContestOverviewDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ContestListItemDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "languages",
+              "can_join",
+              "open_case_result",
+              "code_share"
+            ],
+            "properties": {
+              "can_join": {
+                "type": "boolean"
+              },
+              "code_share": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "languages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContestLanguageDto"
+                }
+              },
+              "open_case_result": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "ContestPhase": {
+        "type": "string",
+        "enum": [
+          "upcoming",
+          "running",
+          "ended"
+        ]
+      },
+      "ContestProblemDetailDto": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "display_seq",
+          "title",
+          "examples",
+          "time_limit_ms",
+          "memory_limit_mb",
+          "stack_limit_mb",
+          "languages"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContestProblemExample"
+            }
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input_desc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContestLanguageDto"
+            }
+          },
+          "memory_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "output_desc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "stack_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "time_limit_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ContestProblemDto": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "display_seq",
+          "title",
+          "time_limit_ms",
+          "memory_limit_mb",
+          "stack_limit_mb",
+          "submission_count",
+          "ac_count"
+        ],
+        "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "display_seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "memory_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContestProblemProgress"
+              }
+            ]
+          },
+          "stack_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "time_limit_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ContestProblemExample": {
+        "type": "object",
+        "required": [
+          "input",
+          "output"
+        ],
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          }
+        }
+      },
+      "ContestProblemProgress": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "attempted"
+        ]
+      },
+      "ContestProblemStatisticsDto": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "display_seq",
+          "title",
+          "submission_count",
+          "ac_count",
+          "wa_count",
+          "tle_count",
+          "mle_count",
+          "re_count",
+          "ce_count",
+          "other_count",
+          "distinct_submitters"
+        ],
+        "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ce_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "display_seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "distinct_submitters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mle_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "other_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "re_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tle_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "wa_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ContestRankDto": {
+        "type": "object",
+        "required": [
+          "server_time",
+          "problems",
+          "rows"
+        ],
+        "properties": {
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankProblemDto"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankRowDto"
+            }
+          },
+          "server_time": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          }
+        }
+      },
+      "ContestStatisticsDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ContestStatisticsTotalsDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "problems"
+            ],
+            "properties": {
+              "problems": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContestProblemStatisticsDto"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ContestStatisticsTotalsDto": {
+        "type": "object",
+        "required": [
+          "registered_count",
+          "active_submitter_count",
+          "total_submissions",
+          "total_ac"
+        ],
+        "properties": {
+          "active_submitter_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "registered_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_ac": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_submissions": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ContestUserDto": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "nickname"
+        ],
+        "properties": {
+          "nickname": {
+            "type": "string"
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "ContestUsersRequest": {
+        "type": "object",
+        "required": [
+          "user_ids"
+        ],
+        "properties": {
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        }
+      },
+      "CreateClarificationRequest": {
+        "type": "object",
+        "required": [
+          "title",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "problem_seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           },
           "title": {
             "type": "string"
@@ -6489,6 +9468,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "CreateContestRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SaveContestRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "collaborator_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/UserId"
+                }
+              },
+              "participant_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/UserId"
+                }
+              }
+            }
+          }
+        ]
       },
       "CreateIssueRequest": {
         "type": "object",
@@ -6717,6 +9720,9 @@
           "CONTEST_REGISTER_CLOSED",
           "CONTEST_ALREADY_REGISTERED",
           "CONTEST_PASSWORD_INVALID",
+          "CONTEST_ACCESS_DENIED",
+          "CONTEST_NOTIFICATION_NOT_FOUND",
+          "CLARIFICATION_NOT_FOUND",
           "SUBMISSION_NOT_FOUND",
           "SUBMISSION_LANGUAGE_UNSUPPORTED",
           "SUBMISSION_CODE_TOO_LONG",
@@ -7020,6 +10026,17 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "JoinContestRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -7873,6 +10890,101 @@
           }
         }
       },
+      "RankCellDto": {
+        "type": "object",
+        "required": [
+          "is_solved",
+          "wrong_tries",
+          "is_first_blood"
+        ],
+        "properties": {
+          "is_first_blood": {
+            "type": "boolean"
+          },
+          "is_solved": {
+            "type": "boolean"
+          },
+          "solved_submission_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SubmissionId"
+              }
+            ]
+          },
+          "solved_time_mins": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "wrong_tries": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RankProblemDto": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "display_seq",
+          "title"
+        ],
+        "properties": {
+          "display_seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "RankRowDto": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "solved_count",
+          "total_penalty_mins",
+          "problems"
+        ],
+        "properties": {
+          "last_ac_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankCellDto"
+            }
+          },
+          "solved_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_penalty_mins": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
       "RegisterRequest": {
         "type": "object",
         "required": [
@@ -7927,6 +11039,62 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "ReplyClarificationRequest": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "ResolveContestUsersDto": {
+        "type": "object",
+        "required": [
+          "matched",
+          "unmatched_usernames",
+          "unmatched_student_nos"
+        ],
+        "properties": {
+          "matched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContestUserDto"
+            }
+          },
+          "unmatched_student_nos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unmatched_usernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ResolveContestUsersRequest": {
+        "type": "object",
+        "properties": {
+          "student_nos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "usernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -8005,6 +11173,95 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "SaveContestAnnouncementRequest": {
+        "type": "object",
+        "required": [
+          "title",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SaveContestRequest": {
+        "type": "object",
+        "required": [
+          "title",
+          "access_mode",
+          "start_time",
+          "end_time",
+          "language_ids",
+          "problems"
+        ],
+        "properties": {
+          "access_mode": {
+            "$ref": "#/components/schemas/ContestAccessMode"
+          },
+          "code_share": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "end_time": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "hide_admin_in_rank": {
+            "type": "boolean"
+          },
+          "is_visible": {
+            "type": "boolean"
+          },
+          "language_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "open_case_result": {
+            "type": "boolean"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContestLineupEntry"
+            }
+          },
+          "start_time": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SetClarificationStatusRequest": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

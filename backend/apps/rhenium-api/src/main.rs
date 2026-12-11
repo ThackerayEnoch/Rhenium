@@ -78,7 +78,6 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
             .route("/api-docs/openapi.json", get(openapi_json))
             .nest("/api/auth", rhenium_user::auth_public_routes::<AppState>())
             .nest("/api/users", rhenium_user::user_public_routes::<AppState>())
-            .nest("/api/contest", rhenium_contest::public_routes::<AppState>())
             .nest("/api", rhenium_problem::public_routes::<AppState>())
             .nest("/api", rhenium_user::notice_public_routes::<AppState>())
             .nest("/api", rhenium_user::system_public_routes::<AppState>())
@@ -89,6 +88,10 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
                 .nest(
                     "/api",
                     rhenium_problem::problem_optional_routes::<AppState>(),
+                )
+                .nest(
+                    "/api",
+                    rhenium_contest::contest_optional_routes::<AppState>(),
                 ),
         ),
         authenticated: Router::new()
@@ -105,12 +108,18 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
             .nest(
                 "/api",
                 rhenium_user::issue_authenticated_routes::<AppState>(),
-            ),
+            )
+            .nest(
+                "/api",
+                rhenium_contest::contest_authenticated_routes::<AppState>(),
+            )
+            .nest("/api/admin", rhenium_contest::admin_routes::<AppState>()),
         authenticated_uploads: Some(
             Router::new().nest(
                 "/api",
                 rhenium_user::upload_authenticated_routes::<AppState>()
-                    .merge(rhenium_problem::upload_authenticated_routes::<AppState>()),
+                    .merge(rhenium_problem::upload_authenticated_routes::<AppState>())
+                    .merge(rhenium_contest::upload_authenticated_routes::<AppState>()),
             ),
         ),
         authenticated_testcase_uploads: Some(Router::new().nest(

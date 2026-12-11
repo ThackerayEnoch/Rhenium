@@ -59,6 +59,9 @@ pub enum ErrorCode {
     ContestRegisterClosed,
     ContestAlreadyRegistered,
     ContestPasswordInvalid,
+    ContestAccessDenied,
+    ContestNotificationNotFound,
+    ClarificationNotFound,
 
     SubmissionNotFound,
     SubmissionLanguageUnsupported,
@@ -100,7 +103,8 @@ impl ErrorCode {
             | Self::ContestNotStarted
             | Self::ContestEnded
             | Self::ContestRegisterClosed
-            | Self::ContestPasswordInvalid => StatusCode::FORBIDDEN,
+            | Self::ContestPasswordInvalid
+            | Self::ContestAccessDenied => StatusCode::FORBIDDEN,
 
             Self::UserNotFound
             | Self::RoleNotFound
@@ -108,6 +112,8 @@ impl ErrorCode {
             | Self::ProblemTestcaseMissing
             | Self::TagNotFound
             | Self::ContestNotFound
+            | Self::ContestNotificationNotFound
+            | Self::ClarificationNotFound
             | Self::SubmissionNotFound
             | Self::FileNotFound
             | Self::NoticeNotFound
@@ -224,6 +230,20 @@ impl IntoResponse for AppError {
 mod tests {
     use super::{AppError, ErrorCode};
     use axum::http::StatusCode;
+
+    #[test]
+    fn contest_errors_have_semantic_http_statuses() {
+        for (code, expected) in [
+            (ErrorCode::ContestAccessDenied, StatusCode::FORBIDDEN),
+            (
+                ErrorCode::ContestNotificationNotFound,
+                StatusCode::NOT_FOUND,
+            ),
+            (ErrorCode::ClarificationNotFound, StatusCode::NOT_FOUND),
+        ] {
+            assert_eq!(code.default_http_status(), expected);
+        }
+    }
 
     #[test]
     fn internal_errors_hide_sensitive_text_and_return_generic_envelope() {

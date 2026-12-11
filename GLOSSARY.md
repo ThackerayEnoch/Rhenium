@@ -83,7 +83,7 @@ A keyed dynamic platform setting stored as structured JSON (`site.basic`, `auth.
 _Avoid_: Env variable, static TOML config
 
 **Media Upload**:
-A validated image file (avatar, site asset, issue attachment, or problem statement asset) stored on local disk under a categorized upload directory with a random UUID filename and served with path-traversal protection and `nosniff` headers.
+A validated image file (avatar, site asset, issue attachment, problem statement asset, or contest description asset) stored on local disk under a categorized upload directory with a random UUID filename and served with path-traversal protection and `nosniff` headers.
 _Avoid_: Blob column, raw file path
 
 ## Problem & Judge Catalog
@@ -117,5 +117,39 @@ A reusable classification label (unique name, `#RRGGBB` color, enabled state) bo
 _Avoid_: Category, topic string
 
 **Active Contest Lock**:
-The anti-leak guard that rejects changing a **Problem**'s **Problem Visibility** from hidden (`2`) to public (`1`) while the **Problem** is linked to any visible contest whose end time has not yet passed.
+The anti-leak guard that rejects changing a **Problem**'s **Problem Visibility** from hidden (`2`) to public (`1`) while the **Problem** is linked to any visible **Contest** whose end time has not yet passed.
 _Avoid_: Contest freeze, problem archive lock
+
+## Contest & Scoreboard
+
+**Contest**:
+A time-bounded ACM/ICPC competition with a dynamic **Contest Phase** derived from its start and end timestamps, an **Access Mode**, a curated ordered set of **Contest Problems**, an allowed **Language** whitelist, and a global visibility switch. A **Contest** is never deleted; it is withdrawn from non-administrative view by setting visibility to hidden.
+_Avoid_: Homework, exam, `contest_info`
+
+**Contest Phase**:
+The live schedule state of a **Contest** relative to current server time: `upcoming` (before start time), `running` (at or after start time and before end time), or `ended` (at or after end time).
+_Avoid_: Static status column, `contest_status`
+
+**Access Mode**:
+The enrollment policy of a **Contest**: `public` (one-click self-registration while unended, and open read-only review after ending), `protected` (self-registration gated by a contest entry password, remaining participant-only after ending), or `private` (closed to self-registration and visible only to administrator-enrolled participants and contest staff).
+_Avoid_: Contest auth integer, group contest
+
+**Contest Collaborator**:
+A **User** invited by the **Contest** creator or a global administrator to assist with operational duties on that specific **Contest** (pre-start preview, participant roster management, **Contest Announcements**, **Clarifications**, and statistics) without authority to alter core schedule, access settings, problem lineup, or other collaborators.
+_Avoid_: Teaching assistant role, co-owner
+
+**Contest Problem**:
+A **Problem** bound to a **Contest** at a zero-based display sequence (`0, 1, 2...` presented as `A, B, C...`) with optional contest-scoped time, memory, and stack limit overrides that supersede the underlying **Problem** defaults within that **Contest**.
+_Avoid_: Cloned problem, homework question
+
+**Contest Announcement**:
+An official notice published inside a specific **Contest** by its creator, a **Contest Collaborator**, or a global administrator, readable by authorized participants once the **Contest** starts.
+_Avoid_: Site notice, system mail
+
+**Clarification**:
+A private question-and-answer thread initiated during a `running` **Contest** by a participant (optionally referencing a **Contest Problem**), visible only to that participant and the **Contest**'s administrative staff, with separate unread counters and open/answered/closed workflow states.
+_Avoid_: Public forum post, issue ticket
+
+**ACM Scoreboard**:
+The real-time contest ranking computed from in-window submissions by ordering participants on solved **Contest Problems** descending, total penalty minutes ascending (elapsed whole minutes to first `Accepted` plus 20 minutes per prior non-`CompileError`/non-`SystemError` rejected attempt on solved problems only), and earliest final `Accepted` timestamp ascending, optionally excluding administrative staff from both rankings and First Blood awards.
+_Avoid_: OI score table, frozen board, `contest_record`

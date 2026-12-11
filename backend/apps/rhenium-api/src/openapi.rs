@@ -1,5 +1,8 @@
 use rhenium_auth::AuthSession;
-use rhenium_contest::ContestSummaryDto;
+use rhenium_contest::{
+    announcement, clarification, contest, problem as contest_problem, rank,
+    upload as contest_upload, ContestAccessMode, ContestPhase,
+};
 use rhenium_core::{ErrorCode, JudgeTaskMessage};
 use rhenium_user::{
     admin, auth, config, ip_policy, issue, notice, profile, rbac, security, shared, upload,
@@ -89,7 +92,32 @@ impl Modify for SecurityAddon {
         rhenium_problem::testcase::upload_zip,
         rhenium_problem::testcase::replace_files,
         rhenium_problem::upload::upload,
-        rhenium_contest::ping_contest,
+        contest::hall,
+        contest::overview,
+        contest::join,
+        contest::admin_list,
+        contest::admin_detail,
+        contest::create,
+        contest::update,
+        contest::resolve_users,
+        contest::list_participants,
+        contest::add_participants,
+        contest::remove_participant,
+        contest::replace_collaborators,
+        contest_problem::lineup,
+        contest_problem::contest_problem_detail,
+        announcement::list_contest_announcements,
+        announcement::create_contest_announcement,
+        announcement::update_contest_announcement,
+        announcement::delete_contest_announcement,
+        clarification::reply_to_clarification,
+        clarification::list_clarifications,
+        clarification::create_clarification,
+        clarification::clarification_detail,
+        clarification::set_status,
+        rank::rank,
+        rank::statistics,
+        contest_upload::upload,
         rhenium_submission::ping_submission,
         rhenium_monitor::ping_monitor,
         notice::list_public,
@@ -157,8 +185,44 @@ impl Modify for SecurityAddon {
         shared::EmptyResponse,
         ip_policy::IpMode,
         ip_policy::IpScope,
-        ContestSummaryDto,
         JudgeTaskMessage,
+        ContestAccessMode,
+        ContestPhase,
+        contest::AdminContestScope,
+        contest::ContestListItemDto,
+        contest::ContestLanguageDto,
+        contest::ContestOverviewDto,
+        contest::AdminContestDetailDto,
+        contest::ContestLineupEntry,
+        contest::SaveContestRequest,
+        contest::CreateContestRequest,
+        contest::ContestCreatedDto,
+        contest::JoinContestRequest,
+        contest::ContestUsersRequest,
+        contest::ContestUserDto,
+        contest::ResolveContestUsersRequest,
+        contest::ResolveContestUsersDto,
+        contest_problem::ContestProblemProgress,
+        contest_problem::ContestProblemDto,
+        contest_problem::ContestProblemExample,
+        contest_problem::ContestProblemDetailDto,
+        announcement::SaveContestAnnouncementRequest,
+        announcement::ContestAnnouncementDto,
+        clarification::CreateClarificationRequest,
+        clarification::ReplyClarificationRequest,
+        clarification::SetClarificationStatusRequest,
+        clarification::ClarificationThreadDto,
+        clarification::ClarificationMessageDto,
+        clarification::ClarificationDetailDto,
+        rank::RankProblemDto,
+        rank::RankCellDto,
+        rank::RankRowDto,
+        rank::ContestRankDto,
+        rank::ContestProblemStatisticsDto,
+        rank::ContestStatisticsTotalsDto,
+        rank::ContestStatisticsDto,
+        contest_upload::ContestImageDto,
+        contest_upload::ContestImageUploadForm,
         notice::dto::NoticeDto,
         notice::dto::CreateNoticeRequest,
         notice::dto::AdminNoticeQuery,
@@ -290,7 +354,6 @@ mod tests {
             ("/api/tags", "get"),
             ("/api/problems", "get"),
             ("/api/problems/{id}", "get"),
-            ("/api/contest/ping", "get"),
             ("/api/auth/login", "post"),
             ("/api/auth/register", "post"),
             ("/api/auth/logout", "post"),
@@ -312,6 +375,10 @@ mod tests {
             }
         }
         assert!(document["paths"].get("/api/user/ping").is_none());
+        assert!(document["paths"].get("/api/contest/ping").is_none());
+        assert!(document["components"]["schemas"]
+            .get("ContestSummaryDto")
+            .is_none());
         assert!(document["components"]["schemas"]
             .get("UserProfileDto")
             .is_none());
@@ -321,7 +388,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(operation_count, 72);
+        assert_eq!(operation_count, 97);
     }
 
     #[test]

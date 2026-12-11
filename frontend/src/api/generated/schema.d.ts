@@ -4,6 +4,166 @@
  */
 
 export interface paths {
+  '/api/admin/contests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['admin_list'];
+    put?: never;
+    post: operations['create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/users/resolve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['resolve_users'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['admin_detail'];
+    put: operations['update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}/announcements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['create_contest_announcement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}/announcements/{announcement_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['update_contest_announcement'];
+    post?: never;
+    delete: operations['delete_contest_announcement'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}/clarifications/{thread_id}/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['set_status'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}/collaborators': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['replace_collaborators'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}/participants': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_participants'];
+    put?: never;
+    post: operations['add_participants'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}/participants/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: operations['remove_participant'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/contests/{id}/statistics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['statistics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/ip-strategies/import': {
     parameters: {
       query?: never;
@@ -436,6 +596,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/uploads/contest': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['upload'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/uploads/problem': {
     parameters: {
       query?: never;
@@ -596,14 +772,158 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/contest/ping': {
+  '/api/contests': {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get: operations['ping_contest'];
+    get: operations['hall'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['overview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/announcements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_contest_announcements'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/clarifications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_clarifications'];
+    put?: never;
+    post: operations['create_clarification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/clarifications/{thread_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['clarification_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/clarifications/{thread_id}/messages': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['reply_to_clarification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/join': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['join'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/problems': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['lineup'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/problems/{seq}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['contest_problem_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/contests/{id}/rank': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['rank'];
     put?: never;
     post?: never;
     delete?: never;
@@ -920,6 +1240,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AdminContestDetailDto: components['schemas']['ContestListItemDto'] & {
+      code_share: boolean;
+      collaborators: components['schemas']['ContestUserDto'][];
+      description?: string | null;
+      hide_admin_in_rank: boolean;
+      language_ids: number[];
+      open_case_result: boolean;
+      problems: components['schemas']['ContestLineupEntry'][];
+    };
+    /** @enum {string} */
+    AdminContestScope: 'mine' | 'all';
     AdminCreateUserRequest: {
       email?: string | null;
       expire_at?: null | components['schemas']['UtcDateTime'];
@@ -982,6 +1313,20 @@ export interface components {
     };
     AdminUserListQuery: components['schemas']['PageQuery'] & {
       keyword?: string | null;
+    };
+    ApiResponse_AdminContestDetailDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: components['schemas']['ContestListItemDto'] & {
+        code_share: boolean;
+        collaborators: components['schemas']['ContestUserDto'][];
+        description?: string | null;
+        hide_admin_in_rank: boolean;
+        language_ids: number[];
+        open_case_result: boolean;
+        problems: components['schemas']['ContestLineupEntry'][];
+      };
+      message: string;
+      trace_id: string;
     };
     ApiResponse_AdminProblemDetailDto: {
       code: components['schemas']['ErrorCode'];
@@ -1054,6 +1399,118 @@ export interface components {
         error_count: number;
         items: components['schemas']['BatchIpStrategyParsedItemDto'][];
         valid_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ClarificationDetailDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        messages: components['schemas']['ClarificationMessageDto'][];
+        thread: components['schemas']['ClarificationThreadDto'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ClarificationMessageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        content: string;
+        created_at: components['schemas']['UtcDateTime'];
+        /** Format: int64 */
+        id: number;
+        is_from_admin: boolean;
+        sender_id: components['schemas']['UserId'];
+        /** Format: int64 */
+        thread_id: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestAnnouncementDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        author_id: components['schemas']['UserId'];
+        content: string;
+        contest_id: components['schemas']['ContestId'];
+        created_at: components['schemas']['UtcDateTime'];
+        /** Format: int64 */
+        id: number;
+        title: string;
+        updated_at: components['schemas']['UtcDateTime'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestCreatedDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        id: components['schemas']['ContestId'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestImageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        content_type: string;
+        filename: string;
+        /** Format: int64 */
+        size_bytes: number;
+        url: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestOverviewDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: components['schemas']['ContestListItemDto'] & {
+        can_join: boolean;
+        code_share: boolean;
+        description?: string | null;
+        languages: components['schemas']['ContestLanguageDto'][];
+        open_case_result: boolean;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestProblemDetailDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        description?: string | null;
+        /** Format: int32 */
+        display_seq: number;
+        examples: components['schemas']['ContestProblemExample'][];
+        hint?: string | null;
+        input_desc?: string | null;
+        languages: components['schemas']['ContestLanguageDto'][];
+        /** Format: int32 */
+        memory_limit_mb: number;
+        output_desc?: string | null;
+        problem_id: components['schemas']['ProblemId'];
+        /** Format: int32 */
+        stack_limit_mb: number;
+        /** Format: int32 */
+        time_limit_ms: number;
+        title: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestRankDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        problems: components['schemas']['RankProblemDto'][];
+        rows: components['schemas']['RankRowDto'][];
+        server_time: components['schemas']['UtcDateTime'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestStatisticsDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: components['schemas']['ContestStatisticsTotalsDto'] & {
+        problems: components['schemas']['ContestProblemStatisticsDto'][];
       };
       message: string;
       trace_id: string;
@@ -1221,6 +1678,36 @@ export interface components {
           student_no?: string | null;
           updated_at: components['schemas']['UtcDateTime'];
           username: string;
+        }[];
+        /** Format: int32 */
+        page: number;
+        /** Format: int32 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_PageData_ContestListItemDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: {
+          access_mode: components['schemas']['ContestAccessMode'];
+          can_edit_core: boolean;
+          can_manage: boolean;
+          creator_id: components['schemas']['UserId'];
+          end_time: components['schemas']['UtcDateTime'];
+          has_password: boolean;
+          id: components['schemas']['ContestId'];
+          is_registered: boolean;
+          is_visible: boolean;
+          /** Format: int64 */
+          participant_count: number;
+          phase: components['schemas']['ContestPhase'];
+          server_time: components['schemas']['UtcDateTime'];
+          start_time: components['schemas']['UtcDateTime'];
+          title: string;
         }[];
         /** Format: int32 */
         page: number;
@@ -1474,6 +1961,16 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_ResolveContestUsersDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        matched: components['schemas']['ContestUserDto'][];
+        unmatched_student_nos: string[];
+        unmatched_usernames: string[];
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_String: {
       code: components['schemas']['ErrorCode'];
       data?: string;
@@ -1552,6 +2049,77 @@ export interface components {
         id: number;
         is_enabled: boolean;
         name: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_ClarificationThreadDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int32 */
+        admin_unread_count: number;
+        contest_id: components['schemas']['ContestId'];
+        created_at: components['schemas']['UtcDateTime'];
+        /** Format: int64 */
+        id: number;
+        last_message_at: components['schemas']['UtcDateTime'];
+        last_replied_by?: null | components['schemas']['UserId'];
+        problem_id?: null | components['schemas']['ProblemId'];
+        /** Format: int32 */
+        status: number;
+        title: string;
+        updated_at: components['schemas']['UtcDateTime'];
+        user_id: components['schemas']['UserId'];
+        /** Format: int32 */
+        user_unread_count: number;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_ContestAnnouncementDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        author_id: components['schemas']['UserId'];
+        content: string;
+        contest_id: components['schemas']['ContestId'];
+        created_at: components['schemas']['UtcDateTime'];
+        /** Format: int64 */
+        id: number;
+        title: string;
+        updated_at: components['schemas']['UtcDateTime'];
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_ContestProblemDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int64 */
+        ac_count: number;
+        /** Format: int32 */
+        display_seq: number;
+        /** Format: int32 */
+        memory_limit_mb: number;
+        problem_id: components['schemas']['ProblemId'];
+        progress?: null | components['schemas']['ContestProblemProgress'];
+        /** Format: int32 */
+        stack_limit_mb: number;
+        /** Format: int64 */
+        submission_count: number;
+        /** Format: int32 */
+        time_limit_ms: number;
+        title: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_ContestUserDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        nickname: string;
+        student_no?: string | null;
+        user_id: components['schemas']['UserId'];
+        username: string;
       }[];
       message: string;
       trace_id: string;
@@ -1727,17 +2295,217 @@ export interface components {
       new_password: string;
       old_password: string;
     };
+    ClarificationDetailDto: {
+      messages: components['schemas']['ClarificationMessageDto'][];
+      thread: components['schemas']['ClarificationThreadDto'];
+    };
+    ClarificationMessageDto: {
+      content: string;
+      created_at: components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      id: number;
+      is_from_admin: boolean;
+      sender_id: components['schemas']['UserId'];
+      /** Format: int64 */
+      thread_id: number;
+    };
+    ClarificationThreadDto: {
+      /** Format: int32 */
+      admin_unread_count: number;
+      contest_id: components['schemas']['ContestId'];
+      created_at: components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      id: number;
+      last_message_at: components['schemas']['UtcDateTime'];
+      last_replied_by?: null | components['schemas']['UserId'];
+      problem_id?: null | components['schemas']['ProblemId'];
+      /** Format: int32 */
+      status: number;
+      title: string;
+      updated_at: components['schemas']['UtcDateTime'];
+      user_id: components['schemas']['UserId'];
+      /** Format: int32 */
+      user_unread_count: number;
+    };
+    /** @enum {string} */
+    ContestAccessMode: 'public' | 'protected' | 'private';
+    ContestAnnouncementDto: {
+      author_id: components['schemas']['UserId'];
+      content: string;
+      contest_id: components['schemas']['ContestId'];
+      created_at: components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      id: number;
+      title: string;
+      updated_at: components['schemas']['UtcDateTime'];
+    };
+    ContestCreatedDto: {
+      id: components['schemas']['ContestId'];
+    };
     /**
      * Format: int64
      * @description Non-zero positive contest identifier (`contest.id`).
      */
     ContestId: number;
-    ContestSummaryDto: {
+    ContestImageDto: {
+      content_type: string;
+      filename: string;
+      /** Format: int64 */
+      size_bytes: number;
+      url: string;
+    };
+    ContestImageUploadForm: {
+      /** Format: binary */
+      file: string;
+    };
+    ContestLanguageDto: {
+      description?: string | null;
+      /** Format: int64 */
+      id: number;
+      name: string;
+      starter_code?: string | null;
+    };
+    ContestLineupEntry: {
+      /** Format: int32 */
+      display_seq: number;
+      /** Format: int32 */
+      memory_limit_mb?: number | null;
+      problem_id: components['schemas']['ProblemId'];
+      /** Format: int32 */
+      stack_limit_mb?: number | null;
+      /** Format: int32 */
+      time_limit_ms?: number | null;
+    };
+    ContestListItemDto: {
+      access_mode: components['schemas']['ContestAccessMode'];
+      can_edit_core: boolean;
+      can_manage: boolean;
+      creator_id: components['schemas']['UserId'];
+      end_time: components['schemas']['UtcDateTime'];
+      has_password: boolean;
       id: components['schemas']['ContestId'];
+      is_registered: boolean;
+      is_visible: boolean;
+      /** Format: int64 */
+      participant_count: number;
+      phase: components['schemas']['ContestPhase'];
+      server_time: components['schemas']['UtcDateTime'];
+      start_time: components['schemas']['UtcDateTime'];
+      title: string;
+    };
+    ContestOverviewDto: components['schemas']['ContestListItemDto'] & {
+      can_join: boolean;
+      code_share: boolean;
+      description?: string | null;
+      languages: components['schemas']['ContestLanguageDto'][];
+      open_case_result: boolean;
+    };
+    /** @enum {string} */
+    ContestPhase: 'upcoming' | 'running' | 'ended';
+    ContestProblemDetailDto: {
+      description?: string | null;
+      /** Format: int32 */
+      display_seq: number;
+      examples: components['schemas']['ContestProblemExample'][];
+      hint?: string | null;
+      input_desc?: string | null;
+      languages: components['schemas']['ContestLanguageDto'][];
+      /** Format: int32 */
+      memory_limit_mb: number;
+      output_desc?: string | null;
+      problem_id: components['schemas']['ProblemId'];
+      /** Format: int32 */
+      stack_limit_mb: number;
+      /** Format: int32 */
+      time_limit_ms: number;
+      title: string;
+    };
+    ContestProblemDto: {
+      /** Format: int64 */
+      ac_count: number;
+      /** Format: int32 */
+      display_seq: number;
+      /** Format: int32 */
+      memory_limit_mb: number;
+      problem_id: components['schemas']['ProblemId'];
+      progress?: null | components['schemas']['ContestProblemProgress'];
+      /** Format: int32 */
+      stack_limit_mb: number;
+      /** Format: int64 */
+      submission_count: number;
+      /** Format: int32 */
+      time_limit_ms: number;
+      title: string;
+    };
+    ContestProblemExample: {
+      input: string;
+      output: string;
+    };
+    /** @enum {string} */
+    ContestProblemProgress: 'accepted' | 'attempted';
+    ContestProblemStatisticsDto: {
+      /** Format: int64 */
+      ac_count: number;
+      /** Format: int64 */
+      ce_count: number;
+      /** Format: int32 */
+      display_seq: number;
+      /** Format: int64 */
+      distinct_submitters: number;
+      /** Format: int64 */
+      mle_count: number;
+      /** Format: int64 */
+      other_count: number;
+      problem_id: components['schemas']['ProblemId'];
+      /** Format: int64 */
+      re_count: number;
+      /** Format: int64 */
+      submission_count: number;
+      title: string;
+      /** Format: int64 */
+      tle_count: number;
+      /** Format: int64 */
+      wa_count: number;
+    };
+    ContestRankDto: {
+      problems: components['schemas']['RankProblemDto'][];
+      rows: components['schemas']['RankRowDto'][];
+      server_time: components['schemas']['UtcDateTime'];
+    };
+    ContestStatisticsDto: components['schemas']['ContestStatisticsTotalsDto'] & {
+      problems: components['schemas']['ContestProblemStatisticsDto'][];
+    };
+    ContestStatisticsTotalsDto: {
+      /** Format: int64 */
+      active_submitter_count: number;
+      /** Format: int64 */
+      registered_count: number;
+      /** Format: int64 */
+      total_ac: number;
+      /** Format: int64 */
+      total_submissions: number;
+    };
+    ContestUserDto: {
+      nickname: string;
+      student_no?: string | null;
+      user_id: components['schemas']['UserId'];
+      username: string;
+    };
+    ContestUsersRequest: {
+      user_ids: components['schemas']['UserId'][];
+    };
+    CreateClarificationRequest: {
+      content: string;
+      /** Format: int32 */
+      problem_seq?: number | null;
       title: string;
     };
     CreateCommentRequest: {
       content: string;
+    };
+    CreateContestRequest: components['schemas']['SaveContestRequest'] & {
+      collaborator_ids?: components['schemas']['UserId'][];
+      participant_ids?: components['schemas']['UserId'][];
     };
     CreateIssueRequest: {
       description?: string | null;
@@ -1825,6 +2593,9 @@ export interface components {
       | 'CONTEST_REGISTER_CLOSED'
       | 'CONTEST_ALREADY_REGISTERED'
       | 'CONTEST_PASSWORD_INVALID'
+      | 'CONTEST_ACCESS_DENIED'
+      | 'CONTEST_NOTIFICATION_NOT_FOUND'
+      | 'CLARIFICATION_NOT_FOUND'
       | 'SUBMISSION_NOT_FOUND'
       | 'SUBMISSION_LANGUAGE_UNSUPPORTED'
       | 'SUBMISSION_CODE_TOO_LONG'
@@ -1910,6 +2681,9 @@ export interface components {
       /** Format: int64 */
       id: number;
       name: string;
+    };
+    JoinContestRequest: {
+      password?: string | null;
     };
     JudgeTaskMessage: {
       contest_id?: null | components['schemas']['ContestId'];
@@ -2143,6 +2917,29 @@ export interface components {
       stats: components['schemas']['UserStatsDto'];
       username: string;
     };
+    RankCellDto: {
+      is_first_blood: boolean;
+      is_solved: boolean;
+      solved_submission_id?: null | components['schemas']['SubmissionId'];
+      /** Format: int64 */
+      solved_time_mins?: number | null;
+      /** Format: int64 */
+      wrong_tries: number;
+    };
+    RankProblemDto: {
+      /** Format: int32 */
+      display_seq: number;
+      problem_id: components['schemas']['ProblemId'];
+      title: string;
+    };
+    RankRowDto: {
+      last_ac_at?: null | components['schemas']['UtcDateTime'];
+      problems: components['schemas']['RankCellDto'][];
+      solved_count: number;
+      /** Format: int64 */
+      total_penalty_mins: number;
+      user_id: components['schemas']['UserId'];
+    };
     RegisterRequest: {
       email?: string | null;
       nickname?: string | null;
@@ -2155,6 +2952,18 @@ export interface components {
       id: components['schemas']['UserId'];
       nickname: string;
       username: string;
+    };
+    ReplyClarificationRequest: {
+      content: string;
+    };
+    ResolveContestUsersDto: {
+      matched: components['schemas']['ContestUserDto'][];
+      unmatched_student_nos: string[];
+      unmatched_usernames: string[];
+    };
+    ResolveContestUsersRequest: {
+      student_nos?: string[];
+      usernames?: string[];
     };
     RoleBadgeDto: {
       code: string;
@@ -2175,6 +2984,28 @@ export interface components {
       is_disabled: boolean;
       nickname: string;
       username: string;
+    };
+    SaveContestAnnouncementRequest: {
+      content: string;
+      title: string;
+    };
+    SaveContestRequest: {
+      access_mode: components['schemas']['ContestAccessMode'];
+      code_share?: boolean;
+      description?: string | null;
+      end_time: components['schemas']['UtcDateTime'];
+      hide_admin_in_rank?: boolean;
+      is_visible?: boolean;
+      language_ids: number[];
+      open_case_result?: boolean;
+      password?: string | null;
+      problems: components['schemas']['ContestLineupEntry'][];
+      start_time: components['schemas']['UtcDateTime'];
+      title: string;
+    };
+    SetClarificationStatusRequest: {
+      /** Format: int32 */
+      status: number;
     };
     /**
      * Format: int64
@@ -2355,6 +3186,338 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  admin_list: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        phase?: components['schemas']['ContestPhase'];
+        access_mode?: components['schemas']['ContestAccessMode'];
+        is_visible?: boolean;
+        scope?: components['schemas']['AdminContestScope'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_PageData_ContestListItemDto'];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateContestRequest'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestCreatedDto'];
+        };
+      };
+    };
+  };
+  resolve_users: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResolveContestUsersRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ResolveContestUsersDto'];
+        };
+      };
+    };
+  };
+  admin_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_AdminContestDetailDto'];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SaveContestRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  create_contest_announcement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SaveContestAnnouncementRequest'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestAnnouncementDto'];
+        };
+      };
+    };
+  };
+  update_contest_announcement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+        announcement_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SaveContestAnnouncementRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestAnnouncementDto'];
+        };
+      };
+    };
+  };
+  delete_contest_announcement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+        announcement_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  set_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+        thread_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SetClarificationStatusRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  replace_collaborators: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ContestUsersRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  list_participants: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_ContestUserDto'];
+        };
+      };
+    };
+  };
+  add_participants: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ContestUsersRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  remove_participant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+        user_id: components['schemas']['UserId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  statistics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestStatisticsDto'];
+        };
+      };
+    };
+  };
   import_ip_strategies: {
     parameters: {
       query?: never;
@@ -3204,6 +4367,29 @@ export interface operations {
     };
     requestBody: {
       content: {
+        'multipart/form-data': components['schemas']['ContestImageUploadForm'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestImageDto'];
+        };
+      };
+    };
+  };
+  upload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
         'multipart/form-data': components['schemas']['ProblemImageUploadForm'];
       };
     };
@@ -3499,22 +4685,256 @@ export interface operations {
       };
     };
   };
-  ping_contest: {
+  hall: {
     parameters: {
-      query?: never;
+      query?: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        phase?: components['schemas']['ContestPhase'];
+        access_mode?: components['schemas']['ContestAccessMode'];
+        joined?: boolean;
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Contest module health check */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_String'];
+          'application/json': components['schemas']['ApiResponse_PageData_ContestListItemDto'];
+        };
+      };
+    };
+  };
+  overview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestOverviewDto'];
+        };
+      };
+    };
+  };
+  list_contest_announcements: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_ContestAnnouncementDto'];
+        };
+      };
+    };
+  };
+  list_clarifications: {
+    parameters: {
+      query?: {
+        status?: number;
+        problem_seq?: number;
+      };
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_ClarificationThreadDto'];
+        };
+      };
+    };
+  };
+  create_clarification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateClarificationRequest'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ClarificationDetailDto'];
+        };
+      };
+    };
+  };
+  clarification_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+        thread_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ClarificationDetailDto'];
+        };
+      };
+    };
+  };
+  reply_to_clarification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+        thread_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReplyClarificationRequest'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ClarificationMessageDto'];
+        };
+      };
+    };
+  };
+  join: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': null | components['schemas']['JoinContestRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  lineup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_ContestProblemDto'];
+        };
+      };
+    };
+  };
+  contest_problem_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+        seq: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestProblemDetailDto'];
+        };
+      };
+    };
+  };
+  rank: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestRankDto'];
         };
       };
     };
