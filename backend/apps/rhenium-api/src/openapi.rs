@@ -3,7 +3,11 @@ use rhenium_contest::{
     announcement, clarification, contest, problem as contest_problem, rank,
     upload as contest_upload, ContestAccessMode, ContestPhase,
 };
-use rhenium_core::{ErrorCode, JudgeTaskMessage};
+use rhenium_core::{CursorPageData, ErrorCode, JudgeStatus};
+use rhenium_submission::{
+    query as submission_query, rejudge, submit, RejudgeResponse, RejudgeScope, SubmissionCaseDto,
+    SubmissionDetailDto, SubmissionListItemDto, SubmissionStatusDto, SubmitRequest, SubmitResponse,
+};
 use rhenium_user::{
     admin, auth, config, ip_policy, issue, notice, profile, rbac, security, shared, upload,
 };
@@ -118,7 +122,11 @@ impl Modify for SecurityAddon {
         rank::rank,
         rank::statistics,
         contest_upload::upload,
-        rhenium_submission::ping_submission,
+        submission_query::list_submissions,
+        submission_query::submission_detail,
+        submission_query::submission_status,
+        submit::create_submission,
+        rejudge::rejudge_submissions,
         rhenium_monitor::ping_monitor,
         notice::list_public,
         notice::get_public,
@@ -185,7 +193,16 @@ impl Modify for SecurityAddon {
         shared::EmptyResponse,
         ip_policy::IpMode,
         ip_policy::IpScope,
-        JudgeTaskMessage,
+        JudgeStatus,
+        CursorPageData<SubmissionListItemDto>,
+        SubmitRequest,
+        SubmitResponse,
+        SubmissionListItemDto,
+        SubmissionCaseDto,
+        SubmissionDetailDto,
+        SubmissionStatusDto,
+        RejudgeScope,
+        RejudgeResponse,
         ContestAccessMode,
         ContestPhase,
         contest::AdminContestScope,
@@ -314,7 +331,6 @@ mod tests {
             ("/api/admin/problems/{id}/testcases/upload", "post"),
             ("/api/admin/problems/{id}/testcases/{case_id}/files", "put"),
             ("/api/admin/uploads/problem", "post"),
-            ("/api/submission/ping", "get"),
             ("/api/admin/monitor/ping", "get"),
             ("/api/users/me", "get"),
             ("/api/users/me", "put"),
@@ -388,7 +404,29 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(operation_count, 97);
+        assert_eq!(operation_count, 101);
+    }
+
+    #[test]
+    fn submission_operations_declare_exact_security_alternatives() {
+        let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let paths = &document["paths"];
+        let optional = serde_json::json!([{}, {"bearer_auth": []}, {"cookie_auth": []}]);
+        for path in [
+            "/api/submissions",
+            "/api/submissions/{id}",
+            "/api/submissions/{id}/status",
+        ] {
+            assert_eq!(paths[path]["get"]["security"], optional, "GET {path}");
+        }
+        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
+        for path in ["/api/submissions", "/api/admin/rejudge"] {
+            assert_eq!(paths[path]["post"]["security"], protected, "POST {path}");
+        }
+        assert!(paths.get("/api/submission/ping").is_none());
+        let schemas = document["components"]["schemas"].as_object().unwrap();
+        assert!(!schemas.contains_key("JudgeTaskMessage"));
+        assert!(!schemas.contains_key("Value"));
     }
 
     #[test]

@@ -153,3 +153,29 @@ _Avoid_: Public forum post, issue ticket
 **ACM Scoreboard**:
 The real-time contest ranking computed from in-window submissions by ordering participants on solved **Contest Problems** descending, total penalty minutes ascending (elapsed whole minutes to first `Accepted` plus 20 minutes per prior non-`CompileError`/non-`SystemError` rejected attempt on solved problems only), and earliest final `Accepted` timestamp ascending, optionally excluding administrative staff from both rankings and First Blood awards.
 _Avoid_: OI score table, frozen board, `contest_record`
+
+## Submission & Judging
+
+**Submission**:
+A source-code evaluation record created by an authenticated **User** for a **Problem** (optionally bound to a **Contest**) in an enabled **Language**, storing source text, effective lifecycle **Judge Status**, peak time/memory metrics, per-**Testcase** outcomes, and its **Judge Attempt Version**.
+_Avoid_: Judge row, run record, `judge`
+
+**Judge Status**:
+The integer-coded evaluation state of a **Submission**, advancing monotonically across intermediate states (`Pending = 5`, `Compiling = 6`, `Judging = 7`) to a terminal verdict (`Accepted = 0`, `WrongAnswer = -1`, `CompileError = -2`, `PresentationError = -3`, `Cancelled = -4`, `TimeLimitExceeded = 1`, `MemoryLimitExceeded = 2`, `RuntimeError = 3`, `SystemError = 4`, `SubmittedFailed = 10`).
+_Avoid_: String status, OI score status
+
+**Judge Attempt Version**:
+The monotonically increasing `submission.judge_version` counter (initialized to `1` and incremented on every **Rejudge**), carried alongside the **Problem**'s **Judge Version** in internal RabbitMQ messages so compare-and-set updates ignore stale or replayed callbacks.
+_Avoid_: Problem version reuse, retry count
+
+**Code Share**:
+The effective source-code visibility flag (using the **Contest**'s `code_share` for contest submissions and the **Problem**'s `code_share` for practice submissions) controlling whether non-author callers with access to the **Problem** or **Contest** may view a **Submission**'s source code.
+_Avoid_: Per-submission `share` column
+
+**Case Result Visibility**:
+The effective `open_case_result` flag (contest setting overriding problem default) controlling whether per-**Testcase** results (`submission_case`) are returned on a **Submission** detail view; when disabled, only callers holding `submission:view:all` may inspect individual case details.
+_Avoid_: Public testcase dump
+
+**Rejudge**:
+An audited administrative operation (`judge:rejudge`) that resets matching **Submissions** (`submission`, `problem`, `contest`, or `contest_problem` scope) to `Pending`, increments **Judge Attempt Version**, deletes stale `submission_case` rows, idempotently recomputes `problem_statistics`, `user_solved_problem`, and `user_statistics` from the `submission` fact table without subtractive decrements, and re-dispatches tasks to `judge.task`.
+_Avoid_: Decrementing counters (`-1`), deleting submissions

@@ -10,9 +10,14 @@ workspace = true
 [dependencies]
 rhenium-core = { workspace = true, features = ["sqlx"] }
 rhenium-infra.workspace = true
+rhenium-auth.workspace = true
 axum.workspace = true
 serde.workspace = true
 sqlx.workspace = true
-lapin.workspace = true
 utoipa.workspace = true
-ts-rs.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tower.workspace = true

@@ -1,0 +1,45 @@
+# submission-lifecycle Specification
+
+## Purpose
+
+Defines source-code submission ingestion, per-user rate limiting, practice and contest eligibility checks, cursor-paginated submission queries, and field-level visibility rules (`code_share`, `open_case_result`, and lightweight status polling).
+
+## Requirements
+
+### Requirement: Authenticated users submit code to accessible practice and contest problems with rate limiting
+`POST /api/submissions` MUST validate non-whitespace NUL-free source code within `1..=65536` UTF-8 bytes (`400 SubmissionCodeTooLong` above 65536), enforce per-user cooldown and per-minute rate limits (`429 RateLimitExceeded`, exempting `sysadmin`), verify problem/contest access, language eligibility, and at least one enabled `problem_case` (`404 ProblemTestcaseMissing`), persist `Pending`, update `JudgePendingQueue` and `JudgeStatusCache`, and confirm-publish `InternalJudgeTask`.
+
+#### Scenario: Reject oversized code or rate-limited submissions before inserting rows
+- **WHEN** an authenticated non-`sysadmin` user submits code exceeding 65536 UTF-8 bytes or violates the configured cooldown/per-minute limit
+- **THEN** the API returns HTTP 400 `SubmissionCodeTooLong` or HTTP 429 `RateLimitExceeded` respectively without inserting a `submission` row or publishing a judge task
+
+#### Scenario: Contest submission enforces enrollment, phase, and language intersection with effective limit overrides
+- **WHEN** a user submits to a contest problem
+- **THEN** non-staff callers must be enrolled in `contest_user` during `running` phase while contest staff may test-submit during `upcoming` or `running`
+- **AND** the language must belong to the enabled `problem_language ∩ contest_language` intersection and the published task carries `COALESCE(contest_problem.*, problem.*)` limits
+
+#### Scenario: Queue or broker publish failure marks the submission as SubmittedFailed
+- **WHEN** Redis pending-queue tracking or RabbitMQ confirmed publish fails after the `submission` row is committed
+- **THEN** the API CAS-updates that submission to `SubmittedFailed (10)`, removes it from `JudgePendingQueue`, records an API `SystemErrorRecord`, and returns HTTP 503 `ServiceUnavailable`
+
+### Requirement: Submission listing uses cursor pagination with practice and contest isolation
+`GET /api/submissions` MUST paginate submissions in `id DESC` order using `CursorPageQuery`/`CursorPageData` (`size` 10..=50, default 20) without returning source code or error diagnostics, restrict global non-`submission:view:all` queries without `contest_id` to visible practice submissions (`contest_id IS NULL AND problem.visibility = 1`), require authentication for `mine=true`, and enforce End-User Contest Content Guard when `contest_id` is supplied.
+
+#### Scenario: Anonymous or standard user lists global submissions without leaking contest or hidden-problem rows
+- **WHEN** a caller lacking `submission:view:all` requests `GET /api/submissions` without `contest_id`
+- **THEN** the response contains only `contest_id IS NULL` submissions for public (`visibility = 1`) problems in cursor-paginated `id DESC` order with no source code field
+
+#### Scenario: Filtering by mine=true without an authenticated session fails with 401
+- **WHEN** an anonymous client calls `GET /api/submissions?mine=true`
+- **THEN** the API rejects the request with HTTP 401 `AuthUnauthorized`
+
+### Requirement: Submission detail and lightweight status endpoints enforce code_share and open_case_result gates
+`GET /api/submissions/{id}` MUST enforce problem or contest access, disclose `code` only to the author, `submission:view:all`, or when effective `code_share` is true, disclose `submission_case` rows only to `submission:view:all` or when effective `open_case_result` is true, and disclose `error_message` only to the author or `submission:view:all`. `GET /api/submissions/{id}/status` MUST return only lightweight progress and `queue_ahead`.
+
+#### Scenario: Author cannot view per-case breakdown when open_case_result is disabled
+- **WHEN** a submission's author lacking `submission:view:all` fetches `GET /api/submissions/{id}` and effective `open_case_result` is false
+- **THEN** the response includes the author's `code` and `error_message` while omitting `cases` (`None`) and setting `can_view_cases = false`
+
+#### Scenario: Lightweight status poll returns bounded progress and queue_ahead without source code
+- **WHEN** an authorized caller polls `GET /api/submissions/{id}/status` for a `Pending` submission
+- **THEN** the response returns status, progress counts, peak metrics, and `queue_ahead` from `JudgePendingQueue` without source code or diagnostic text

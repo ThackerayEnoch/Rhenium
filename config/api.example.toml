@@ -53,3 +53,9 @@ ip_window_secs = 60
 [auth.password]
 min_len = 8
 max_len = 64
+
+[submission]
+# Override with SUBMISSION_COOLDOWN_SECS (0 disables cooldown).
+cooldown_secs = 3
+# Override with SUBMISSION_MAX_PER_MINUTE (1–10000).
+max_per_minute = 20

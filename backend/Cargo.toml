@@ -18,6 +18,7 @@ edition = "2021"
 version = "0.1.0"
 
 [workspace.dependencies]
+futures-lite = "2.6.1"
 # Internal workspace crates
 rhenium-core = { path = "crates/rhenium-core" }
 rhenium-infra = { path = "crates/rhenium-infra" }

@@ -104,7 +104,57 @@ fn queue_ahead_from_zrank(rank: Option<usize>) -> AppResult<Option<u64>> {
         .transpose()
 }
 
+const LUA_SUBMISSION_RATE_LIMIT: &str = r"
+local cooldown = tonumber(ARGV[1])
+local cap = tonumber(ARGV[2])
+if not cap or cap <= 0 or (cooldown > 0 and redis.call('EXISTS', KEYS[1]) == 1) then
+    return 0
+end
+local raw = redis.call('GET', KEYS[2])
+-- Redis INCR accepts canonical signed 64-bit integers. Counts must be nonnegative.
+local valid = raw and (raw == '0' or raw:match('^[1-9][0-9]*$'))
+    and (#raw < 19 or (#raw == 19 and raw <= '9223372036854775807'))
+if valid then
+    if redis.call('TTL', KEYS[2]) < 0 then
+        redis.call('EXPIRE', KEYS[2], ARGV[3])
+    end
+    if tonumber(raw) >= cap then
+        return 0
+    end
+    redis.call('INCR', KEYS[2])
+else
+    redis.call('SET', KEYS[2], '1', 'EX', ARGV[3])
+end
+if cooldown > 0 then
+    redis.call('SET', KEYS[1], '1', 'EX', cooldown)
+end
+return 1
+";
+
 impl CacheClient {
+    pub async fn check_submission_rate_limit(
+        &self,
+        uid: UserId,
+        cooldown_secs: u64,
+        max_per_minute: u64,
+    ) -> AppResult<bool> {
+        let minute_key = RedisKey::SubmissionMinuteWindow(uid);
+        let minute_ttl = minute_key
+            .default_ttl()
+            .resolve_secs()
+            .ok_or_else(|| AppError::internal("submission minute TTL must be finite"))?;
+        let mut conn = self.redis.clone();
+        Script::new(LUA_SUBMISSION_RATE_LIMIT)
+            .key(RedisKey::SubmissionCooldown(uid).as_key())
+            .key(minute_key.as_key())
+            .arg(cooldown_secs)
+            .arg(max_per_minute)
+            .arg(minute_ttl)
+            .invoke_async(&mut conn)
+            .await
+            .map_err(AppError::internal)
+    }
+
     pub fn new(redis: ConnectionManager) -> Self {
         let l1_json = Cache::builder()
             .max_capacity(10_000)
@@ -210,23 +260,46 @@ impl CacheClient {
     }
 
     pub async fn upsert_submission_status_cas(&self, status: &JudgeStatusCache) -> AppResult<bool> {
+        self.update_submission_status(status, "").await
+    }
+
+    pub async fn index_pending_submission(&self, status: &JudgeStatusCache) -> AppResult<bool> {
+        self.update_submission_status(status, "enqueue").await
+    }
+
+    pub async fn finish_pending_submission(&self, status: &JudgeStatusCache) -> AppResult<bool> {
+        self.update_submission_status(status, "remove").await
+    }
+
+    async fn update_submission_status(
+        &self,
+        status: &JudgeStatusCache,
+        queue_action: &str,
+    ) -> AppResult<bool> {
         status.validate()?;
         const LUA_STATUS_CAS: &str = r#"
             local key = KEYS[1]
             local incoming = cjson.decode(ARGV[1])
             local ttl = tonumber(ARGV[2])
+            local function store()
+                if ARGV[3] == 'enqueue' then
+                    redis.call('ZADD', KEYS[2], ARGV[4], ARGV[4])
+                elseif ARGV[3] == 'remove' then
+                    redis.call('ZREM', KEYS[2], ARGV[4])
+                end
+                redis.call('SET', key, ARGV[1], 'EX', ttl)
+                return 1
+            end
             local current_json = redis.call('GET', key)
             if current_json then
                 local decode_ok, current = pcall(cjson.decode, current_json)
                 if not decode_ok or type(current) ~= 'table' then
-                    redis.call('SET', key, ARGV[1], 'EX', ttl)
-                    return 1
+                    return store()
                 end
                 local incoming_version = tonumber(incoming.submission_judge_version)
                 local current_version = tonumber(current.submission_judge_version)
                 if current_version == nil then
-                    redis.call('SET', key, ARGV[1], 'EX', ttl)
-                    return 1
+                    return store()
                 end
                 local function rank(status)
                     if status == 5 then return 1 end
@@ -246,8 +319,7 @@ impl CacheClient {
                 end
                 if not accepted then return 0 end
             end
-            redis.call('SET', key, ARGV[1], 'EX', ttl)
-            return 1
+            return store()
         "#;
 
         let serialized = serde_json::to_string(status).map_err(AppError::internal)?;
@@ -257,8 +329,11 @@ impl CacheClient {
         let mut conn = self.redis.clone();
         let accepted: i32 = Script::new(LUA_STATUS_CAS)
             .key(RedisKey::SubmissionStatus(status.submit_id).as_key())
+            .key(RedisKey::JudgePendingQueue.as_key())
             .arg(serialized)
             .arg(ttl)
+            .arg(queue_action)
+            .arg(status.submit_id.get())
             .invoke_async(&mut conn)
             .await
             .map_err(AppError::internal)?;

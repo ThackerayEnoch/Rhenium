@@ -211,6 +211,22 @@ impl GoJudgeConfig {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SubmissionConfig {
+    pub cooldown_secs: u64,
+    pub max_per_minute: u64,
+}
+
+impl Default for SubmissionConfig {
+    fn default() -> Self {
+        Self {
+            cooldown_secs: 3,
+            max_per_minute: 20,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiConfig {
     pub bind_addr: String,
@@ -221,6 +237,7 @@ pub struct ApiConfig {
     pub storage: StorageConfig,
     pub auth: AuthConfig,
     pub http: HttpConfig,
+    pub submission: SubmissionConfig,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -241,6 +258,7 @@ struct ApiFileConfig {
     mq: MqFileConfig,
     storage: StorageFileConfig,
     auth: AuthFileConfig,
+    submission: SubmissionConfig,
 }
 #[derive(Debug, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -625,6 +643,18 @@ impl ApiConfig {
                     .unwrap_or(mq_defaults.consumer_prefetch),
             )?,
         };
+        let submission = SubmissionConfig {
+            cooldown_secs: env_or(
+                &lookup,
+                "SUBMISSION_COOLDOWN_SECS",
+                file.submission.cooldown_secs,
+            )?,
+            max_per_minute: env_or(
+                &lookup,
+                "SUBMISSION_MAX_PER_MINUTE",
+                file.submission.max_per_minute,
+            )?,
+        };
         let config = Self {
             bind_addr: value(
                 &lookup,
@@ -645,6 +675,7 @@ impl ApiConfig {
             storage,
             auth,
             http,
+            submission,
         };
         config.validate()?;
         Ok(config)
@@ -656,6 +687,13 @@ impl ApiConfig {
         self.storage.validate()?;
         self.auth.validate()?;
         self.http.validate()?;
+        if self.submission.cooldown_secs > 3600
+            || !(1..=10_000).contains(&self.submission.max_per_minute)
+        {
+            return Err(rhenium_core::AppError::internal(
+                "invalid submission rate limits",
+            ));
+        }
         if self.bind_addr.trim().is_empty()
             || !is_http_url(&self.judger_internal_url)
             || (!self.redis_url.starts_with("redis://") && !self.redis_url.starts_with("rediss://"))

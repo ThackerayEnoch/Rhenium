@@ -122,8 +122,8 @@ async fn compile_interactive() -> AppResult<ApiResponse<String>> {
 }
 
 #[allow(dead_code)]
-fn validate_task_contract(task: &rhenium_core::JudgeTaskMessage) -> i64 {
-    task.judge_version
+fn validate_task_contract(task: &rhenium_core::InternalJudgeTask) -> i64 {
+    task.submission_judge_version
 }
 
 #[cfg(test)]

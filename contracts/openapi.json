@@ -1932,6 +1932,59 @@
         ]
       }
     },
+    "/api/admin/rejudge": {
+      "post": {
+        "tags": [
+          "submission"
+        ],
+        "operationId": "rejudge_submissions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejudgeScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rejudge batch dispatch outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RejudgeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scope or batch too large"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Rejudge permission or scope access denied"
+          },
+          "404": {
+            "description": "Submission, scope resource or enabled testcase missing"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/roles": {
       "get": {
         "tags": [
@@ -3879,25 +3932,279 @@
         ]
       }
     },
-    "/api/submission/ping": {
+    "/api/submissions": {
       "get": {
         "tags": [
           "submission"
         ],
-        "operationId": "ping_submission",
+        "operationId": "list_submissions",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 50,
+              "minimum": 10
+            }
+          },
+          {
+            "name": "problem_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProblemId"
+            }
+          },
+          {
+            "name": "contest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "language_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/JudgeStatus"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Submission module health check",
+            "description": "Submission page",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_String"
+                  "$ref": "#/components/schemas/ApiResponse_CursorPageData_SubmissionListItemDto"
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid filters or cursor"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Contest access forbidden"
+          },
+          "404": {
+            "description": "Contest missing"
+          },
+          "500": {
+            "description": "Internal error"
           }
         },
         "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "submission"
+        ],
+        "operationId": "create_submission",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Submission queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SubmitResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid code or unsupported language"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Problem or contest submission forbidden"
+          },
+          "404": {
+            "description": "Problem, contest or enabled testcase missing"
+          },
+          "429": {
+            "description": "Submission rate limit exceeded"
+          },
+          "500": {
+            "description": "Internal error"
+          },
+          "503": {
+            "description": "Judge task dispatch failed"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/submissions/{id}": {
+      "get": {
+        "tags": [
+          "submission"
+        ],
+        "operationId": "submission_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SubmissionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Submission detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SubmissionDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid submission ID"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Submission access forbidden"
+          },
+          "404": {
+            "description": "Submission or contest missing"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/submissions/{id}/status": {
+      "get": {
+        "tags": [
+          "submission"
+        ],
+        "operationId": "submission_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SubmissionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Submission progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SubmissionStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid submission ID"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Submission access forbidden"
+          },
+          "404": {
+            "description": "Submission or contest missing"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "security": [
+          {},
           {
             "bearer_auth": []
           },
@@ -5743,6 +6050,104 @@
           }
         }
       },
+      "ApiResponse_CursorPageData_SubmissionListItemDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "has_more"
+            ],
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "submit_id",
+                    "problem_id",
+                    "user_id",
+                    "language_id",
+                    "status",
+                    "code_bytes",
+                    "time_ms",
+                    "memory_kb",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "code_bytes": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "contest_id": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/components/schemas/ContestId"
+                        }
+                      ]
+                    },
+                    "created_at": {
+                      "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "language_id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "memory_kb": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "problem_id": {
+                      "$ref": "#/components/schemas/ProblemId"
+                    },
+                    "status": {
+                      "$ref": "#/components/schemas/JudgeStatus"
+                    },
+                    "submit_id": {
+                      "$ref": "#/components/schemas/SubmissionId"
+                    },
+                    "time_ms": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "user_id": {
+                      "$ref": "#/components/schemas/UserId"
+                    }
+                  }
+                }
+              },
+              "next_cursor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_IpStrategyDto": {
         "type": "object",
         "required": [
@@ -7317,6 +7722,42 @@
           }
         }
       },
+      "ApiResponse_RejudgeResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "total_count",
+              "failed_count"
+            ],
+            "properties": {
+              "failed_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_ResolveContestUsersDto": {
         "type": "object",
         "required": [
@@ -7377,6 +7818,187 @@
           },
           "data": {
             "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_SubmissionDetailDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionListItemDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "can_view_code",
+                  "can_view_cases",
+                  "can_view_error"
+                ],
+                "properties": {
+                  "can_view_cases": {
+                    "type": "boolean"
+                  },
+                  "can_view_code": {
+                    "type": "boolean"
+                  },
+                  "can_view_error": {
+                    "type": "boolean"
+                  },
+                  "cases": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "$ref": "#/components/schemas/SubmissionCaseDto"
+                    }
+                  },
+                  "code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "error_message": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_SubmissionStatusDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "submit_id",
+              "status",
+              "updated_at"
+            ],
+            "properties": {
+              "judger_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "memory_kb": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "passed_cases": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "queue_ahead": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "minimum": 0
+              },
+              "status": {
+                "$ref": "#/components/schemas/JudgeStatus"
+              },
+              "submit_id": {
+                "$ref": "#/components/schemas/SubmissionId"
+              },
+              "time_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "total_cases": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "updated_at": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_SubmitResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "submit_id",
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "$ref": "#/components/schemas/JudgeStatus"
+              },
+              "submit_id": {
+                "$ref": "#/components/schemas/SubmissionId"
+              }
+            }
           },
           "message": {
             "type": "string"
@@ -9641,6 +10263,85 @@
           }
         }
       },
+      "CursorPageData_SubmissionListItemDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "submit_id",
+                "problem_id",
+                "user_id",
+                "language_id",
+                "status",
+                "code_bytes",
+                "time_ms",
+                "memory_kb",
+                "created_at"
+              ],
+              "properties": {
+                "code_bytes": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "contest_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContestId"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
+                },
+                "language_id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "memory_kb": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "problem_id": {
+                  "$ref": "#/components/schemas/ProblemId"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/JudgeStatus"
+                },
+                "submit_id": {
+                  "$ref": "#/components/schemas/SubmissionId"
+                },
+                "time_ms": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "user_id": {
+                  "$ref": "#/components/schemas/UserId"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "CursorPageQuery": {
         "type": "object",
         "properties": {
@@ -10040,51 +10741,23 @@
           }
         }
       },
-      "JudgeTaskMessage": {
-        "type": "object",
-        "required": [
-          "submit_id",
-          "problem_id",
-          "judge_version",
-          "time_limit_ms",
-          "memory_limit_mb",
-          "stack_limit_mb"
-        ],
-        "properties": {
-          "contest_id": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/ContestId"
-              }
-            ]
-          },
-          "judge_version": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "memory_limit_mb": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "problem_id": {
-            "$ref": "#/components/schemas/ProblemId"
-          },
-          "stack_limit_mb": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "submit_id": {
-            "$ref": "#/components/schemas/SubmissionId"
-          },
-          "time_limit_ms": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`."
-          }
-        }
+      "JudgeStatus": {
+        "type": "integer",
+        "enum": [
+          -4,
+          -3,
+          -2,
+          -1,
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          10
+        ]
       },
       "LanguageDto": {
         "type": "object",
@@ -11042,6 +11715,106 @@
           }
         }
       },
+      "RejudgeResponse": {
+        "type": "object",
+        "required": [
+          "total_count",
+          "failed_count"
+        ],
+        "properties": {
+          "failed_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RejudgeScope": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "submit_id",
+              "scope"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "submission"
+                ]
+              },
+              "submit_id": {
+                "$ref": "#/components/schemas/SubmissionId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "problem_id",
+              "scope"
+            ],
+            "properties": {
+              "include_contest": {
+                "type": "boolean"
+              },
+              "problem_id": {
+                "$ref": "#/components/schemas/ProblemId"
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "problem"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "contest_id",
+              "scope"
+            ],
+            "properties": {
+              "contest_id": {
+                "$ref": "#/components/schemas/ContestId"
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "contest"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "contest_id",
+              "problem_id",
+              "scope"
+            ],
+            "properties": {
+              "contest_id": {
+                "$ref": "#/components/schemas/ContestId"
+              },
+              "problem_id": {
+                "$ref": "#/components/schemas/ProblemId"
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "contest_problem"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "ReplyClarificationRequest": {
         "type": "object",
         "required": [
@@ -11265,10 +12038,260 @@
           }
         }
       },
+      "SubmissionCaseDto": {
+        "type": "object",
+        "required": [
+          "case_id",
+          "seq",
+          "status",
+          "time_ms",
+          "memory_kb"
+        ],
+        "properties": {
+          "case_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "checker_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "memory_kb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JudgeStatus"
+          },
+          "time_ms": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SubmissionDetailDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SubmissionListItemDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "can_view_code",
+              "can_view_cases",
+              "can_view_error"
+            ],
+            "properties": {
+              "can_view_cases": {
+                "type": "boolean"
+              },
+              "can_view_code": {
+                "type": "boolean"
+              },
+              "can_view_error": {
+                "type": "boolean"
+              },
+              "cases": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/SubmissionCaseDto"
+                }
+              },
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error_message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "SubmissionId": {
         "type": "integer",
         "format": "int64",
         "description": "Non-zero positive submission identifier (`submission.id`)."
+      },
+      "SubmissionListItemDto": {
+        "type": "object",
+        "required": [
+          "submit_id",
+          "problem_id",
+          "user_id",
+          "language_id",
+          "status",
+          "code_bytes",
+          "time_ms",
+          "memory_kb",
+          "created_at"
+        ],
+        "properties": {
+          "code_bytes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contest_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContestId"
+              }
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "language_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "memory_kb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JudgeStatus"
+          },
+          "submit_id": {
+            "$ref": "#/components/schemas/SubmissionId"
+          },
+          "time_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "SubmissionStatusDto": {
+        "type": "object",
+        "required": [
+          "submit_id",
+          "status",
+          "updated_at"
+        ],
+        "properties": {
+          "judger_node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "memory_kb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "passed_cases": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "queue_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/JudgeStatus"
+          },
+          "submit_id": {
+            "$ref": "#/components/schemas/SubmissionId"
+          },
+          "time_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "total_cases": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SubmitRequest": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "language_id",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Source code must contain between 1 and 65,536 UTF-8 bytes."
+          },
+          "contest_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContestId"
+              }
+            ]
+          },
+          "language_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          }
+        }
+      },
+      "SubmitResponse": {
+        "type": "object",
+        "required": [
+          "submit_id",
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/JudgeStatus"
+          },
+          "submit_id": {
+            "$ref": "#/components/schemas/SubmissionId"
+          }
+        }
       },
       "SystemConfigDto": {
         "type": "object",

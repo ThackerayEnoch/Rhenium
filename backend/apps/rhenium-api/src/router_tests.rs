@@ -8,7 +8,7 @@ use axum::routing::get;
 use axum::Router;
 use rhenium_auth::{perm, AuthSession, CurrentUser, OptionalUser, SessionStore};
 use rhenium_core::{ApiResponse, AppError, ErrorCode, UserId};
-use rhenium_infra::config::HttpConfig;
+use rhenium_infra::config::{HttpConfig, SubmissionConfig};
 use rhenium_infra::error_log::{
     spawn_with_sink, SystemErrorLogWorker, SystemErrorLogger, SystemErrorRecord,
 };
@@ -67,6 +67,8 @@ fn group_b_openapi_security_and_schema_references_match_route_tiers() {
         ("post", "/api/users/me/avatar"),
         ("post", "/api/uploads/issue"),
         ("post", "/api/admin/uploads/site"),
+        ("post", "/api/submissions"),
+        ("post", "/api/admin/rejudge"),
     ] {
         assert_eq!(
             paths[path][method]["security"], protected,
@@ -77,6 +79,17 @@ fn group_b_openapi_security_and_schema_references_match_route_tiers() {
         assert_eq!(
             paths[path]["get"]["security"],
             json!([{"bearer_auth": []}, {"cookie_auth": []}, {}]),
+            "GET {path}"
+        );
+    }
+    let optional_submission = json!([{}, {"bearer_auth": []}, {"cookie_auth": []}]);
+    for path in [
+        "/api/submissions",
+        "/api/submissions/{id}",
+        "/api/submissions/{id}/status",
+    ] {
+        assert_eq!(
+            paths[path]["get"]["security"], optional_submission,
             "GET {path}"
         );
     }
@@ -91,6 +104,8 @@ fn group_b_openapi_security_and_schema_references_match_route_tiers() {
         assert!(operation.get("security").is_none(), "GET {path}");
     }
     let schemas = document["components"]["schemas"].as_object().unwrap();
+    assert!(paths.get("/api/submission/ping").is_none());
+    assert!(!schemas.contains_key("JudgeTaskMessage"));
     assert!(!schemas.contains_key("Value"));
     assert_schema_refs_resolve(&document, schemas);
 }
@@ -298,12 +313,12 @@ fn authenticated_routes(counter: HandlerCount) -> Router<()> {
     let boom_counter = Arc::clone(&counter);
     Router::new()
         .route(
-            "/api/submission/ping",
+            "/api/authenticated/probe",
             get(move || {
                 let ping_counter = Arc::clone(&ping_counter);
                 async move {
                     ping_counter.fetch_add(1, Ordering::SeqCst);
-                    rhenium_submission::ping_submission().await
+                    ApiResponse::ok("authenticated")
                 }
             }),
         )
@@ -387,8 +402,11 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
     assert_eq!(document["openapi"], "3.1.0");
     assert!(document["components"]["securitySchemes"]["bearer_auth"].is_object());
     assert!(document["components"]["securitySchemes"]["cookie_auth"].is_object());
-    for path in ["/api/submission/ping", "/api/admin/monitor/ping"] {
-        let security = document["paths"][path]["get"]["security"]
+    for (method, path) in [
+        ("post", "/api/submissions"),
+        ("get", "/api/admin/monitor/ping"),
+    ] {
+        let security = document["paths"][path][method]["security"]
             .as_array()
             .expect("protected operation security");
         assert!(security
@@ -1021,11 +1039,81 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
                 .count()
         })
         .sum::<usize>();
-    assert_eq!(operation_count, 97);
+    assert_eq!(operation_count, 101);
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(!schemas.contains_key("Value"));
     assert_schema_refs_resolve(&document, schemas);
     assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    drop(app);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn submission_route_factories_enforce_authentication_and_rejudge_permission() {
+    let state = user_route_state().await;
+    let (governance, logger, worker, _records) = governance();
+    let tiers = RouteTiers {
+        public: Router::new(),
+        optional_auth: Some(Router::new().nest(
+            "/api",
+            rhenium_submission::submission_optional_routes::<UserRouteState>(),
+        )),
+        authenticated: Router::new()
+            .nest(
+                "/api",
+                rhenium_submission::submission_authenticated_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api/admin",
+                rhenium_submission::admin_routes::<UserRouteState>(),
+            ),
+        authenticated_uploads: None,
+        authenticated_testcase_uploads: None,
+        admin_monitor: Router::new(),
+    };
+    let app = assemble_four_tier_router(
+        state.clone(),
+        state.sessions.clone(),
+        tiers,
+        governance,
+        4096,
+    );
+    for path in ["/api/submissions", "/api/admin/rejudge"] {
+        let response = response_for(&app, "POST", path, None, None).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "POST {path}");
+        assert_eq!(json_body(response).await["code"], "AUTH_UNAUTHORIZED");
+        assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    }
+
+    for actor in [
+        test_session(61, "ordinary", &["user"], &[]),
+        test_session(
+            62,
+            "contest-collaborator",
+            &["teacher"],
+            &[perm::CONTEST_VIEW_ALL, perm::CONTEST_UPDATE],
+        ),
+    ] {
+        let token = state.sessions.issue_session(&actor).await.unwrap();
+        let response =
+            response_for(&app, "POST", "/api/admin/rejudge", Some(&token.token), None).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "{}",
+            actor.username
+        );
+        assert_eq!(json_body(response).await["code"], "PERM_FORBIDDEN");
+        assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    }
+
+    let response = response_for(&app, "GET", "/api/submissions?mine=true", None, None).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(json_body(response).await["code"], "AUTH_UNAUTHORIZED");
+    let response = response_for(&app, "GET", "/api/submission/ping", None, None).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
     drop(app);
     drop(logger);
     worker.shutdown(Duration::from_secs(1)).await;
@@ -1058,7 +1146,7 @@ async fn group_3_authenticated_submission_routes_enforce_sessions_and_revoke_imm
         governance,
     );
 
-    let missing = response_for(&app, "GET", "/api/submission/ping", None, None).await;
+    let missing = response_for(&app, "GET", "/api/authenticated/probe", None, None).await;
     assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(json_body(missing).await["code"], "AUTH_UNAUTHORIZED");
     assert_eq!(counter.load(Ordering::SeqCst), 0);
@@ -1066,7 +1154,7 @@ async fn group_3_authenticated_submission_routes_enforce_sessions_and_revoke_imm
     let invalid = response_for(
         &app,
         "GET",
-        "/api/submission/ping",
+        "/api/authenticated/probe",
         Some("invalid-token"),
         None,
     )
@@ -1077,7 +1165,7 @@ async fn group_3_authenticated_submission_routes_enforce_sessions_and_revoke_imm
     let expired_response = response_for(
         &app,
         "GET",
-        "/api/submission/ping",
+        "/api/authenticated/probe",
         Some(&expired.token),
         None,
     )
@@ -1093,7 +1181,7 @@ async fn group_3_authenticated_submission_routes_enforce_sessions_and_revoke_imm
         response_for(
             &app,
             "GET",
-            "/api/submission/ping",
+            "/api/authenticated/probe",
             Some(&valid.token),
             None,
         )
@@ -1101,17 +1189,14 @@ async fn group_3_authenticated_submission_routes_enforce_sessions_and_revoke_imm
         response_for(
             &app,
             "GET",
-            "/api/submission/ping",
+            "/api/authenticated/probe",
             None,
             Some(&valid.token),
         )
         .await,
     ] {
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            json_body(response).await["data"],
-            "rhenium-submission ready"
-        );
+        assert_eq!(json_body(response).await["data"], "authenticated");
     }
     let me = response_for(&app, "GET", "/api/submission/me", Some(&valid.token), None).await;
     assert_eq!(me.status(), StatusCode::OK);
@@ -1125,19 +1210,38 @@ async fn group_3_authenticated_submission_routes_enforce_sessions_and_revoke_imm
         .issue_session(&test_session(42, "new", &["user"], &[]))
         .await
         .unwrap();
-    let old_response =
-        response_for(&app, "GET", "/api/submission/ping", Some(&old.token), None).await;
+    let old_response = response_for(
+        &app,
+        "GET",
+        "/api/authenticated/probe",
+        Some(&old.token),
+        None,
+    )
+    .await;
     assert_eq!(old_response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(json_body(old_response).await["code"], "AUTH_TOKEN_EXPIRED");
-    let new_response =
-        response_for(&app, "GET", "/api/submission/ping", Some(&new.token), None).await;
+    let new_response = response_for(
+        &app,
+        "GET",
+        "/api/authenticated/probe",
+        Some(&new.token),
+        None,
+    )
+    .await;
     assert_eq!(new_response.status(), StatusCode::OK);
     assert_eq!(json_body(new_response).await["code"], "OK");
     sessions
         .revoke_user_sessions(UserId::new(42).unwrap())
         .await
         .unwrap();
-    let revoked = response_for(&app, "GET", "/api/submission/ping", Some(&new.token), None).await;
+    let revoked = response_for(
+        &app,
+        "GET",
+        "/api/authenticated/probe",
+        Some(&new.token),
+        None,
+    )
+    .await;
     assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(json_body(revoked).await["code"], "AUTH_TOKEN_EXPIRED");
     assert_eq!(counter.load(Ordering::SeqCst), 4);
@@ -1330,7 +1434,7 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
         assert_eq!(public_body["code"], "OK");
         assert_eq!(public_body["data"], "healthy");
         let missing_submission =
-            response_for(&app, "GET", "/api/submission/ping", None, None).await;
+            response_for(&app, "GET", "/api/authenticated/probe", None, None).await;
         assert_eq!(missing_submission.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
             json_body(missing_submission).await["code"],
@@ -1339,7 +1443,7 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
         let authenticated_submission = response_for(
             &app,
             "GET",
-            "/api/submission/ping",
+            "/api/authenticated/probe",
             Some(&ordinary.token),
             None,
         )
@@ -1347,10 +1451,7 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
         assert_eq!(authenticated_submission.status(), StatusCode::OK);
         let authenticated_submission_body = json_body(authenticated_submission).await;
         assert_eq!(authenticated_submission_body["code"], "OK");
-        assert_eq!(
-            authenticated_submission_body["data"],
-            "rhenium-submission ready"
-        );
+        assert_eq!(authenticated_submission_body["data"], "authenticated");
         let forbidden_monitor = response_for(
             &app,
             "GET",
@@ -1388,7 +1489,8 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
     );
     let public = response_for(&empty, "GET", "/health", None, None).await;
     assert_eq!(public.status(), StatusCode::OK);
-    let missing_submission = response_for(&empty, "GET", "/api/submission/ping", None, None).await;
+    let missing_submission =
+        response_for(&empty, "GET", "/api/authenticated/probe", None, None).await;
     assert_eq!(missing_submission.status(), StatusCode::NOT_FOUND);
     let missing_monitor = response_for(&empty, "GET", "/api/admin/monitor/ping", None, None).await;
     assert_eq!(missing_monitor.status(), StatusCode::NOT_FOUND);
@@ -1414,6 +1516,24 @@ impl axum::extract::FromRef<UserRouteState> for rhenium_infra::db::PgPool {
 impl axum::extract::FromRef<UserRouteState> for rhenium_infra::cache::CacheClient {
     fn from_ref(_: &UserRouteState) -> Self {
         panic!("offline routing test crossed the Redis boundary")
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_infra::mq::MqClient {
+    fn from_ref(_: &UserRouteState) -> Self {
+        panic!("offline routing test crossed the RabbitMQ boundary")
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for SystemErrorLogger {
+    fn from_ref(_: &UserRouteState) -> Self {
+        panic!("offline routing test reached the handler's error logger extractor")
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for SubmissionConfig {
+    fn from_ref(_: &UserRouteState) -> Self {
+        Self::default()
     }
 }
 

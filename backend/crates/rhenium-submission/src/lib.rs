@@ -1,30 +1,62 @@
 use axum::extract::FromRef;
-use axum::routing::get;
-use axum::Router;
-use rhenium_core::{ApiResponse, AppResult};
-use rhenium_infra::cache::CacheClient;
-use rhenium_infra::db::PgPool;
-use rhenium_infra::mq::MqClient;
+use axum::routing::{get, post};
+use axum::{middleware, Router};
+use rhenium_auth::{perm, require_permission_middleware};
+use rhenium_infra::{
+    cache::CacheClient, config::SubmissionConfig, error_log::SystemErrorLogger, mq::MqClient,
+};
+use sqlx::PgPool;
 
-pub fn protected_routes<S>() -> Router<S>
+pub mod consumer;
+pub mod query;
+pub mod rejudge;
+pub mod shared;
+pub mod submit;
+
+pub use consumer::spawn_judge_result_consumer;
+pub use query::{
+    list_submissions, submission_detail, submission_status, SubmissionCaseDto, SubmissionDetailDto,
+    SubmissionListItemDto, SubmissionListQuery, SubmissionStatusDto,
+};
+pub use rejudge::{rejudge_submissions, RejudgeRequest, RejudgeResponse, RejudgeScope};
+pub use submit::{create_submission, SubmitRequest, SubmitResponse};
+
+pub fn submission_optional_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+{
+    Router::new()
+        .route("/submissions", get(list_submissions))
+        .route("/submissions/{id}", get(submission_detail))
+        .route("/submissions/{id}/status", get(submission_status))
+}
+
+pub fn submission_authenticated_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
     CacheClient: FromRef<S>,
     MqClient: FromRef<S>,
+    SubmissionConfig: FromRef<S>,
+    SystemErrorLogger: FromRef<S>,
 {
-    Router::new().route("/ping", get(ping_submission))
+    Router::new().route("/submissions", post(create_submission))
 }
 
-#[utoipa::path(
-    get,
-    path = "/api/submission/ping",
-    tag = "submission",
-    security(("bearer_auth" = []), ("cookie_auth" = [])),
-    responses(
-        (status = 200, description = "Submission module health check", body = ApiResponse<String>)
-    )
-)]
-pub async fn ping_submission() -> AppResult<ApiResponse<String>> {
-    Ok(ApiResponse::ok("rhenium-submission ready".to_owned()))
+pub fn admin_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+    MqClient: FromRef<S>,
+    SystemErrorLogger: FromRef<S>,
+{
+    Router::new()
+        .route("/rejudge", post(rejudge_submissions))
+        .route_layer(middleware::from_fn_with_state(
+            perm::JUDGE_REJUDGE,
+            require_permission_middleware,
+        ))
 }

@@ -162,6 +162,16 @@ pub struct MqConsumer {
 }
 
 impl MqConsumer {
+    pub async fn next_delivery(
+        &mut self,
+    ) -> Option<rhenium_core::AppResult<lapin::message::Delivery>> {
+        use futures_lite::StreamExt;
+        self.consumer
+            .next()
+            .await
+            .map(|delivery| delivery.map_err(rhenium_core::AppError::internal))
+    }
+
     pub async fn ack(&self, delivery_tag: u64) -> rhenium_core::AppResult<()> {
         self.channel
             .basic_ack(delivery_tag, BasicAckOptions::default())

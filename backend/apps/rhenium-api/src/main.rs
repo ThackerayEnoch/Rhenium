@@ -4,6 +4,8 @@ mod openapi;
 #[cfg(test)]
 mod router_tests;
 
+use std::time::Duration;
+
 use axum::extract::FromRef;
 use axum::middleware;
 use axum::routing::get;
@@ -15,7 +17,7 @@ use rhenium_auth::{
 use rhenium_core::{ApiResponse, AppResult};
 use rhenium_infra::{
     cache::CacheClient,
-    config::{ApiConfig, HttpConfig},
+    config::{ApiConfig, HttpConfig, SubmissionConfig},
     db::{self, PgPool},
     error_log::SystemErrorLogger,
     mq::MqClient,
@@ -45,26 +47,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sessions: SessionStore::with_config(cache.clone(), config.auth.session)?,
         login_guard: LoginGuard::with_config(cache.clone(), config.auth.login_guard)?,
         password_policy: config.auth.password,
-        mq,
+        mq: mq.clone(),
+        submission: config.submission,
         judger_internal_url: config.judger_internal_url,
         storage,
-        error_logger,
+        error_logger: error_logger.clone(),
     };
 
     let app = build_router(app_state, &config.http)?;
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
+    let (judge_shutdown_tx, judge_shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut judge_consumer = rhenium_submission::spawn_judge_result_consumer(
+        pool.clone(),
+        cache.clone(),
+        mq.clone(),
+        error_logger.clone(),
+        judge_shutdown_rx,
+    );
     tracing::info!(addr = %config.bind_addr, "rhenium-api listening");
-    axum::serve(
+    let serve_result = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
-    .await?;
-    error_log_worker
-        .shutdown(std::time::Duration::from_secs(5))
-        .await;
+    .await;
+
+    let _ = judge_shutdown_tx.send(true);
+    let shutdown_timeout = Duration::from_secs(5);
+    match tokio::time::timeout(shutdown_timeout, &mut judge_consumer).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "Judge result consumer exited unexpectedly"),
+        Err(_) => {
+            tracing::warn!(
+                ?shutdown_timeout,
+                "Timed out draining judge result consumer"
+            );
+            judge_consumer.abort();
+            let _ = judge_consumer.await;
+        }
+    }
+    drop(error_logger);
+    error_log_worker.shutdown(shutdown_timeout).await;
     pool.close().await;
+    serve_result?;
     Ok(())
 }
 
@@ -92,6 +118,10 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
                 .nest(
                     "/api",
                     rhenium_contest::contest_optional_routes::<AppState>(),
+                )
+                .nest(
+                    "/api",
+                    rhenium_submission::submission_optional_routes::<AppState>(),
                 ),
         ),
         authenticated: Router::new()
@@ -102,9 +132,10 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
             .nest("/api/admin", rhenium_user::admin_routes::<AppState>())
             .nest("/api/admin", rhenium_problem::admin_routes::<AppState>())
             .nest(
-                "/api/submission",
-                rhenium_submission::protected_routes::<AppState>(),
+                "/api",
+                rhenium_submission::submission_authenticated_routes::<AppState>(),
             )
+            .nest("/api/admin", rhenium_submission::admin_routes::<AppState>())
             .nest(
                 "/api",
                 rhenium_user::issue_authenticated_routes::<AppState>(),
@@ -280,6 +311,7 @@ struct AppState {
     login_guard: LoginGuard,
     password_policy: PasswordPolicyConfig,
     mq: MqClient,
+    submission: SubmissionConfig,
     judger_internal_url: String,
     storage: StoragePaths,
     error_logger: SystemErrorLogger,
@@ -324,6 +356,12 @@ impl FromRef<AppState> for PgPool {
 impl FromRef<AppState> for MqClient {
     fn from_ref(state: &AppState) -> Self {
         state.mq.clone()
+    }
+}
+
+impl FromRef<AppState> for SubmissionConfig {
+    fn from_ref(state: &AppState) -> Self {
+        state.submission.clone()
     }
 }
 
@@ -459,6 +497,7 @@ mod tests {
         assert_from_ref::<SessionConfig>();
         assert_from_ref::<PgPool>();
         assert_from_ref::<MqClient>();
+        assert_from_ref::<SubmissionConfig>();
         assert_from_ref::<LoginGuard>();
         assert_from_ref::<PasswordPolicyConfig>();
         assert_from_ref::<String>();

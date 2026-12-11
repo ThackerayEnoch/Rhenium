@@ -1,7 +1,6 @@
 use serde::de::Error as DeError;
 use serde::{Deserialize, Serialize};
 use serde::{Deserializer, Serializer};
-use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::{ContestId, ProblemId, SubmissionId};
@@ -81,19 +80,17 @@ impl<'de> Deserialize<'de> for JudgeStatus {
     }
 }
 
-// Self-contained judge task payload published to `judge.task`.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
-#[ts(export)]
-pub struct JudgeTaskMessage {
-    pub submit_id: SubmissionId,
-    pub problem_id: ProblemId,
-    pub judge_version: i64,
-    pub contest_id: Option<ContestId>,
-    /// Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`.
-    pub time_limit_ms: i32,
-    pub memory_limit_mb: i32,
-    pub stack_limit_mb: i32,
+impl utoipa::PartialSchema for JudgeStatus {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, Type};
+        ObjectBuilder::new()
+            .schema_type(Type::Integer)
+            .enum_values(Some([-4_i16, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 10]))
+            .into()
+    }
 }
+
+impl ToSchema for JudgeStatus {}
 
 /// Internal RabbitMQ task payload. This type is intentionally not schema-exported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +103,33 @@ pub struct InternalJudgeTask {
     pub time_limit_ms: i32,
     pub memory_limit_mb: i32,
     pub stack_limit_mb: i32,
+    pub language_id: i64,
+    pub language_name: String,
+    pub compile_command: Option<String>,
+    pub judge_mode: String,
+    pub remove_end_blank: bool,
+    pub spj_code: Option<String>,
+    pub spj_language: Option<String>,
+    pub code: String,
+    pub cases: Vec<InternalJudgeCaseSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InternalJudgeCaseSpec {
+    pub case_id: i64,
+    pub seq: i32,
+    pub input_file: String,
+    pub output_file: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InternalJudgeCaseResult {
+    pub case_id: i64,
+    pub seq: i32,
+    pub status: JudgeStatus,
+    pub time_ms: i32,
+    pub memory_kb: i32,
+    pub checker_message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +156,8 @@ pub struct InternalJudgeResult {
     pub error_message: Option<String>,
     pub compile_output: Option<String>,
     pub updated_at: i64,
+    #[serde(default)]
+    pub cases: Vec<InternalJudgeCaseResult>,
 }
 
 impl InternalJudgeResult {
@@ -160,12 +186,52 @@ mod internal_contract_tests {
             error_message: None,
             compile_output: None,
             updated_at: 100,
+            cases: vec![InternalJudgeCaseResult {
+                case_id: 3,
+                seq: 1,
+                status: JudgeStatus::Accepted,
+                time_ms: 12,
+                memory_kb: 1024,
+                checker_message: None,
+            }],
         };
         let encoded = serde_json::to_string(&result).unwrap();
         let decoded: InternalJudgeResult = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, result);
         assert_eq!(decoded.problem_judge_version, 3);
         assert_eq!(decoded.submission_judge_version, 9);
+    }
+
+    #[test]
+    fn task_round_trip_and_legacy_result_defaults() {
+        let json = serde_json::json!({
+            "submit_id": 42, "problem_id": 10, "contest_id": null, "problem_judge_version": 2,
+            "submission_judge_version": 3, "time_limit_ms": 1000, "memory_limit_mb": 128,
+            "stack_limit_mb": 32, "language_id": 1, "language_name": "Rust",
+            "compile_command": "rustc", "judge_mode": "normal", "remove_end_blank": true,
+            "spj_code": null, "spj_language": null, "code": "fn main() {}",
+            "cases": [{"case_id": 5, "seq": 1, "input_file": "1.in", "output_file": "1.out"}]
+        });
+        let task: InternalJudgeTask = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(task).unwrap(), json);
+
+        let result: InternalJudgeResult = serde_json::from_value(serde_json::json!({
+            "submit_id": 42, "problem_judge_version": 2, "submission_judge_version": 3,
+            "state": {"state": "finished"}, "status": 0, "updated_at": 123
+        }))
+        .unwrap();
+        assert!(result.cases.is_empty());
+    }
+
+    #[test]
+    fn openapi_matches_integer_statuses() {
+        use utoipa::PartialSchema;
+        let schema = serde_json::to_value(JudgeStatus::schema()).unwrap();
+        assert_eq!(schema["type"], "integer");
+        assert_eq!(
+            schema["enum"],
+            serde_json::json!([-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 10])
+        );
     }
 
     #[test]
@@ -184,6 +250,7 @@ mod internal_contract_tests {
             error_message: None,
             compile_output: None,
             updated_at: 1,
+            cases: Vec::new(),
         };
         assert!(result.is_stale_for(5));
         assert!(!result.is_stale_for(4));

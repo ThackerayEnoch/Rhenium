@@ -484,6 +484,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/rejudge': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['rejudge_submissions'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/roles': {
     parameters: {
       query?: never;
@@ -1060,14 +1076,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/submission/ping': {
+  '/api/submissions': {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get: operations['ping_submission'];
+    get: operations['list_submissions'];
+    put?: never;
+    post: operations['create_submission'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/submissions/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['submission_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/submissions/{id}/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['submission_status'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1557,6 +1605,32 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_CursorPageData_SubmissionListItemDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        has_more: boolean;
+        items: {
+          /** Format: int32 */
+          code_bytes: number;
+          contest_id?: null | components['schemas']['ContestId'];
+          created_at: components['schemas']['UtcDateTime'];
+          /** Format: int64 */
+          language_id: number;
+          /** Format: int32 */
+          memory_kb: number;
+          problem_id: components['schemas']['ProblemId'];
+          status: components['schemas']['JudgeStatus'];
+          submit_id: components['schemas']['SubmissionId'];
+          /** Format: int32 */
+          time_ms: number;
+          user_id: components['schemas']['UserId'];
+        }[];
+        /** Format: int64 */
+        next_cursor?: number | null;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_IpStrategyDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -1961,6 +2035,15 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_RejudgeResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        failed_count: number;
+        total_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_ResolveContestUsersDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -1974,6 +2057,50 @@ export interface components {
     ApiResponse_String: {
       code: components['schemas']['ErrorCode'];
       data?: string;
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_SubmissionDetailDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: components['schemas']['SubmissionListItemDto'] & {
+        can_view_cases: boolean;
+        can_view_code: boolean;
+        can_view_error: boolean;
+        cases?: components['schemas']['SubmissionCaseDto'][] | null;
+        code?: string | null;
+        error_message?: string | null;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_SubmissionStatusDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        judger_node?: string | null;
+        /** Format: int32 */
+        memory_kb?: number | null;
+        /** Format: int32 */
+        passed_cases?: number | null;
+        /** Format: int64 */
+        queue_ahead?: number | null;
+        status: components['schemas']['JudgeStatus'];
+        submit_id: components['schemas']['SubmissionId'];
+        /** Format: int32 */
+        time_ms?: number | null;
+        /** Format: int32 */
+        total_cases?: number | null;
+        /** Format: int64 */
+        updated_at: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_SubmitResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        status: components['schemas']['JudgeStatus'];
+        submit_id: components['schemas']['SubmissionId'];
+      };
       message: string;
       trace_id: string;
     };
@@ -2539,6 +2666,27 @@ export interface components {
       updated_at: components['schemas']['UtcDateTime'];
       username: string;
     };
+    CursorPageData_SubmissionListItemDto: {
+      has_more: boolean;
+      items: {
+        /** Format: int32 */
+        code_bytes: number;
+        contest_id?: null | components['schemas']['ContestId'];
+        created_at: components['schemas']['UtcDateTime'];
+        /** Format: int64 */
+        language_id: number;
+        /** Format: int32 */
+        memory_kb: number;
+        problem_id: components['schemas']['ProblemId'];
+        status: components['schemas']['JudgeStatus'];
+        submit_id: components['schemas']['SubmissionId'];
+        /** Format: int32 */
+        time_ms: number;
+        user_id: components['schemas']['UserId'];
+      }[];
+      /** Format: int64 */
+      next_cursor?: number | null;
+    };
     CursorPageQuery: {
       /**
        * Format: int64
@@ -2685,22 +2833,8 @@ export interface components {
     JoinContestRequest: {
       password?: string | null;
     };
-    JudgeTaskMessage: {
-      contest_id?: null | components['schemas']['ContestId'];
-      /** Format: int64 */
-      judge_version: number;
-      /** Format: int32 */
-      memory_limit_mb: number;
-      problem_id: components['schemas']['ProblemId'];
-      /** Format: int32 */
-      stack_limit_mb: number;
-      submit_id: components['schemas']['SubmissionId'];
-      /**
-       * Format: int32
-       * @description Effective limits resolved from `COALESCE(contest_problem.*, problem.*)`.
-       */
-      time_limit_ms: number;
-    };
+    /** @enum {integer} */
+    JudgeStatus: -4 | -3 | -2 | -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 10;
     LanguageDto: {
       description?: string | null;
       /** Format: int64 */
@@ -2953,6 +3087,33 @@ export interface components {
       nickname: string;
       username: string;
     };
+    RejudgeResponse: {
+      failed_count: number;
+      total_count: number;
+    };
+    RejudgeScope:
+      | {
+          /** @enum {string} */
+          scope: 'submission';
+          submit_id: components['schemas']['SubmissionId'];
+        }
+      | {
+          include_contest?: boolean;
+          problem_id: components['schemas']['ProblemId'];
+          /** @enum {string} */
+          scope: 'problem';
+        }
+      | {
+          contest_id: components['schemas']['ContestId'];
+          /** @enum {string} */
+          scope: 'contest';
+        }
+      | {
+          contest_id: components['schemas']['ContestId'];
+          problem_id: components['schemas']['ProblemId'];
+          /** @enum {string} */
+          scope: 'contest_problem';
+        };
     ReplyClarificationRequest: {
       content: string;
     };
@@ -3007,11 +3168,76 @@ export interface components {
       /** Format: int32 */
       status: number;
     };
+    SubmissionCaseDto: {
+      /** Format: int64 */
+      case_id: number;
+      checker_message?: string | null;
+      /** Format: int32 */
+      memory_kb: number;
+      /** Format: int32 */
+      seq: number;
+      status: components['schemas']['JudgeStatus'];
+      /** Format: int32 */
+      time_ms: number;
+    };
+    SubmissionDetailDto: components['schemas']['SubmissionListItemDto'] & {
+      can_view_cases: boolean;
+      can_view_code: boolean;
+      can_view_error: boolean;
+      cases?: components['schemas']['SubmissionCaseDto'][] | null;
+      code?: string | null;
+      error_message?: string | null;
+    };
     /**
      * Format: int64
      * @description Non-zero positive submission identifier (`submission.id`).
      */
     SubmissionId: number;
+    SubmissionListItemDto: {
+      /** Format: int32 */
+      code_bytes: number;
+      contest_id?: null | components['schemas']['ContestId'];
+      created_at: components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      language_id: number;
+      /** Format: int32 */
+      memory_kb: number;
+      problem_id: components['schemas']['ProblemId'];
+      status: components['schemas']['JudgeStatus'];
+      submit_id: components['schemas']['SubmissionId'];
+      /** Format: int32 */
+      time_ms: number;
+      user_id: components['schemas']['UserId'];
+    };
+    SubmissionStatusDto: {
+      judger_node?: string | null;
+      /** Format: int32 */
+      memory_kb?: number | null;
+      /** Format: int32 */
+      passed_cases?: number | null;
+      /** Format: int64 */
+      queue_ahead?: number | null;
+      status: components['schemas']['JudgeStatus'];
+      submit_id: components['schemas']['SubmissionId'];
+      /** Format: int32 */
+      time_ms?: number | null;
+      /** Format: int32 */
+      total_cases?: number | null;
+      /** Format: int64 */
+      updated_at: number;
+    };
+    SubmitRequest: {
+      /** @description Source code must contain between 1 and 65,536 UTF-8 bytes. */
+      code: string;
+      contest_id?: null | components['schemas']['ContestId'];
+      /** Format: int64 */
+      language_id: number;
+      problem_id: components['schemas']['ProblemId'];
+    };
+    SubmitResponse: {
+      status: components['schemas']['JudgeStatus'];
+      submit_id: components['schemas']['SubmissionId'];
+    };
     SystemConfigDto: {
       description?: string | null;
       is_public: boolean;
@@ -4135,6 +4361,65 @@ export interface operations {
       };
     };
   };
+  rejudge_submissions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RejudgeScope'];
+      };
+    };
+    responses: {
+      /** @description Rejudge batch dispatch outcome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_RejudgeResponse'];
+        };
+      };
+      /** @description Invalid scope or batch too large */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Rejudge permission or scope access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Submission, scope resource or enabled testcase missing */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   list_roles: {
     parameters: {
       query?: never;
@@ -5168,23 +5453,254 @@ export interface operations {
       };
     };
   };
-  ping_submission: {
+  list_submissions: {
     parameters: {
-      query?: never;
+      query?: {
+        cursor?: number;
+        size?: number;
+        problem_id?: components['schemas']['ProblemId'];
+        contest_id?: components['schemas']['ContestId'];
+        user_id?: components['schemas']['UserId'];
+        mine?: boolean;
+        language_id?: number;
+        status?: components['schemas']['JudgeStatus'];
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Submission module health check */
+      /** @description Submission page */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_String'];
+          'application/json': components['schemas']['ApiResponse_CursorPageData_SubmissionListItemDto'];
         };
+      };
+      /** @description Invalid filters or cursor */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest access forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest missing */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_submission: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SubmitRequest'];
+      };
+    };
+    responses: {
+      /** @description Submission queued */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_SubmitResponse'];
+        };
+      };
+      /** @description Invalid code or unsupported language */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Problem or contest submission forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Problem, contest or enabled testcase missing */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Submission rate limit exceeded */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Judge task dispatch failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  submission_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['SubmissionId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Submission detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_SubmissionDetailDto'];
+        };
+      };
+      /** @description Invalid submission ID */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Submission access forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Submission or contest missing */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  submission_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['SubmissionId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Submission progress */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_SubmissionStatusDto'];
+        };
+      };
+      /** @description Invalid submission ID */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Submission access forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Submission or contest missing */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

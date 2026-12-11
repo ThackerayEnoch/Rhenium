@@ -60,6 +60,8 @@ pub enum RedisKey<'a> {
 
     JudgePendingQueue,
     SubmissionStatus(SubmissionId),
+    SubmissionCooldown(UserId),
+    SubmissionMinuteWindow(UserId),
 
     SystemConfigPublic,
     ImageBytes {
@@ -111,6 +113,8 @@ impl<'a> RedisKey<'a> {
             Self::ContestRank(cid) => format!("rhenium:contest:{cid}:rank"),
             Self::ContestEndNotified(cid) => format!("rhenium:contest:{cid}:end_notified"),
 
+            Self::SubmissionCooldown(uid) => format!("rhenium:submission:cooldown:{uid}"),
+            Self::SubmissionMinuteWindow(uid) => format!("rhenium:submission:rate_min:{uid}"),
             Self::JudgePendingQueue => "rhenium:judge:queue:pending".to_owned(),
             Self::SubmissionStatus(submission_id) => {
                 format!("rhenium:judge:status:{submission_id}")
@@ -161,6 +165,8 @@ impl<'a> RedisKey<'a> {
             Self::ContestRank(_) => TtlPolicy::Fixed(Duration::from_secs(15)),
             Self::ContestEndNotified(_) => TtlPolicy::Fixed(Duration::from_secs(86_400)),
             Self::JudgePendingQueue => TtlPolicy::KeepTtl,
+            Self::SubmissionCooldown(_) => TtlPolicy::Fixed(Duration::from_secs(3)),
+            Self::SubmissionMinuteWindow(_) => TtlPolicy::Fixed(Duration::from_secs(60)),
             Self::SubmissionStatus(_) => {
                 TtlPolicy::Fixed(Duration::from_secs(Self::JUDGE_INTERMEDIATE_TTL_SECS))
             }

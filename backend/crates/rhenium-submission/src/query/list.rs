@@ -1,0 +1,99 @@
+use rhenium_auth::AuthSession;
+use rhenium_core::{
+    AppError, AppResult, ContestId, CursorPageData, JudgeStatus, ProblemId, SubmissionId, UserId,
+    UtcDateTime,
+};
+use sqlx::PgPool;
+
+use super::{SubmissionListItemDto, SubmissionListQuery};
+use crate::shared::{auth_required, can_view_all, decode_status, load_contest_access};
+
+#[derive(sqlx::FromRow)]
+pub(super) struct SubmissionRow {
+    id: SubmissionId,
+    pub problem_id: ProblemId,
+    pub user_id: UserId,
+    pub contest_id: Option<ContestId>,
+    language_id: i64,
+    pub status: i16,
+    code_bytes: i32,
+    pub time_ms: i32,
+    pub memory_kb: i32,
+    created_at: UtcDateTime,
+}
+
+impl SubmissionRow {
+    pub(super) fn into_dto(self) -> AppResult<SubmissionListItemDto> {
+        Ok(SubmissionListItemDto {
+            submit_id: self.id,
+            problem_id: self.problem_id,
+            user_id: self.user_id,
+            contest_id: self.contest_id,
+            language_id: self.language_id,
+            status: decode_status(self.status)?,
+            code_bytes: self.code_bytes,
+            time_ms: self.time_ms,
+            memory_kb: self.memory_kb,
+            created_at: self.created_at,
+        })
+    }
+}
+
+pub(super) async fn list(
+    pool: &PgPool,
+    actor: Option<&AuthSession>,
+    query: SubmissionListQuery,
+) -> AppResult<CursorPageData<SubmissionListItemDto>> {
+    let user = if query.mine == Some(true) {
+        Some(actor.ok_or_else(auth_required)?.user_id)
+    } else {
+        query.user_id
+    };
+    let pagination = query.pagination();
+    let limit = pagination.fetch_limit()?;
+    let view_all = can_view_all(actor);
+    let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    if let Some(contest) = query.contest_id.filter(|_| !view_all) {
+        load_contest_access(&mut tx, contest, actor)
+            .await?
+            .check_content(actor)?;
+    }
+    let rows: Vec<SubmissionRow> = sqlx::query_as(
+        "SELECT s.id, s.problem_id, s.user_id, s.contest_id, s.language_id, s.status,
+                s.code_bytes, s.time_ms, s.memory_kb, s.created_at
+           FROM submission s LEFT JOIN problem p ON p.id = s.problem_id
+          WHERE ($1::bigint IS NULL OR s.id < $1)
+            AND ($2::bigint IS NULL OR s.problem_id = $2)
+            AND ($3::bigint IS NULL OR s.contest_id = $3)
+            AND ($4::bigint IS NULL OR s.user_id = $4)
+            AND ($5::bigint IS NULL OR s.language_id = $5)
+            AND ($6::smallint IS NULL OR s.status = $6)
+            AND ($7 OR (s.contest_id IS NULL AND p.visibility = 1))
+          ORDER BY s.id DESC LIMIT $8",
+    )
+    .bind(pagination.cursor)
+    .bind(query.problem_id)
+    .bind(query.contest_id)
+    .bind(user)
+    .bind(query.language_id)
+    .bind(query.status.map(JudgeStatus::as_i16))
+    .bind(view_all || query.contest_id.is_some())
+    .bind(limit)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    tx.commit().await.map_err(AppError::internal)?;
+    let items = rows
+        .into_iter()
+        .map(SubmissionRow::into_dto)
+        .collect::<AppResult<Vec<_>>>()?;
+    Ok(CursorPageData::from_fetched(
+        items,
+        pagination.size,
+        |row| row.submit_id.get(),
+    ))
+}

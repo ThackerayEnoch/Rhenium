@@ -245,3 +245,49 @@ fn session_cookie_secure_defaults_and_strict_environment_boolean() {
         .is_err());
     }
 }
+
+#[test]
+fn submission_limits_default_load_and_allow_env_overrides() {
+    let defaults = ApiConfig::from_lookup(|_| None).unwrap().submission;
+    assert_eq!((defaults.cooldown_secs, defaults.max_per_minute), (3, 20));
+    let toml = "[submission]
+cooldown_secs = 5
+max_per_minute = 25";
+    let from_file = ApiConfig::from_toml_and_lookup(Some(toml), |_| None)
+        .unwrap()
+        .submission;
+    assert_eq!((from_file.cooldown_secs, from_file.max_per_minute), (5, 25));
+    let from_env = ApiConfig::from_toml_and_lookup(Some(toml), |key| match key {
+        "SUBMISSION_COOLDOWN_SECS" => Some("0".to_owned()),
+        "SUBMISSION_MAX_PER_MINUTE" => Some("10000".to_owned()),
+        _ => None,
+    })
+    .unwrap()
+    .submission;
+    assert_eq!(
+        (from_env.cooldown_secs, from_env.max_per_minute),
+        (0, 10_000)
+    );
+    assert!(JudgerConfig::from_toml_and_lookup(Some(toml), |_| None).is_err());
+}
+
+#[test]
+fn submission_limits_reject_invalid_values() {
+    for (key, value) in [
+        ("SUBMISSION_COOLDOWN_SECS", "3601"),
+        ("SUBMISSION_COOLDOWN_SECS", "-1"),
+        ("SUBMISSION_MAX_PER_MINUTE", "0"),
+        ("SUBMISSION_MAX_PER_MINUTE", "10001"),
+        ("SUBMISSION_MAX_PER_MINUTE", "invalid"),
+    ] {
+        assert!(ApiConfig::from_lookup(|name| (name == key).then(|| value.to_owned())).is_err());
+    }
+    assert!(ApiConfig::from_toml_and_lookup(
+        Some(
+            "[submission]
+max_per_minute = 0"
+        ),
+        |_| None
+    )
+    .is_err());
+}

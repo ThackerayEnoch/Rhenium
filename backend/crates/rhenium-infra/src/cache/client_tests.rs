@@ -185,3 +185,27 @@ fn malformed_or_versionless_cached_json_is_replaceable() {
         Some(2.0)
     );
 }
+
+#[test]
+fn submission_rate_limit_keys_are_distinct_and_expire() {
+    use crate::cache::RedisKey;
+    use rhenium_core::UserId;
+
+    let user = UserId::new(42).unwrap();
+    for (key, name, seconds) in [
+        (
+            RedisKey::SubmissionCooldown(user),
+            "rhenium:submission:cooldown:42",
+            3,
+        ),
+        (
+            RedisKey::SubmissionMinuteWindow(user),
+            "rhenium:submission:rate_min:42",
+            60,
+        ),
+    ] {
+        assert_eq!(key.as_key(), name);
+        assert_eq!(key.default_ttl().resolve_secs(), Some(seconds));
+        assert!(!key.is_lock_key());
+    }
+}
