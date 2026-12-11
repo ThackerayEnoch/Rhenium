@@ -1,0 +1,54 @@
+# problem-catalog Specification
+
+## Purpose
+
+Define public and administrative problem lifecycle APIs, visibility enforcement, active-contest anti-leak locking, static SPJ/interactive validation, atomic `judge_version` management, and problem statement image upload.
+
+## Requirements
+
+### Requirement: Public problem catalog and detail enforce visibility with explicit 403 on hidden problems
+`GET /api/problems` and `GET /api/problems/{id}` MUST run in the `optional_auth` tier. Callers lacking `problem:view:all` MUST only see public (`visibility = 1`) problems in lists and MUST receive HTTP 403 `ErrorCode::ProblemHidden` when requesting a hidden (`visibility = 2`) problem detail. Public detail MUST never expose `spj_code` or `compile_command`.
+
+#### Scenario: Unauthorized caller requests a hidden problem detail
+- **WHEN** an anonymous or standard `user` requests `GET /api/problems/{id}` for a problem with `visibility = 2`
+- **THEN** the API returns HTTP 403 with `ErrorCode::ProblemHidden`
+
+#### Scenario: Privileged viewer accesses hidden problem detail
+- **WHEN** a caller holding `problem:view:all` (or `sysadmin`) requests `GET /api/problems/{id}` for a hidden problem
+- **THEN** the API returns HTTP 200 with the public detail view excluding `compile_command`
+
+### Requirement: Admin problem management prohibits deletion and enforces ownership or `:all` scope
+Admin problem routes MUST support listing, inspecting, creating (`problem:create`), and updating (`problem:update` prefix with `PolicyGuard::require_owner_or_permission` against `problem:update:all`) problems, and MUST NOT expose any problem deletion endpoint. Duplicate `display_id` MUST return HTTP 409 `ErrorCode::ProblemAlreadyExists`, and every write MUST persist `operation_log` in the same transaction.
+
+#### Scenario: Teacher attempts to update another author's problem
+- **WHEN** a `teacher` holding `problem:update` (without `problem:update:all`) submits `PUT /api/admin/problems/{id}` for a problem created by another user
+- **THEN** the API rejects the update with HTTP 403 `ErrorCode::PermResourceOwnershipRequired`
+
+#### Scenario: Problem editor updates another author's problem
+- **WHEN** a `problem_editor` holding `problem:update:all` submits a valid `PUT /api/admin/problems/{id}`
+- **THEN** the API persists the changes and writes an `operation_log` record in the same transaction
+
+### Requirement: Active contest lock blocks unhiding problems bound to ongoing visible contests
+When `PUT /api/admin/problems/{id}` transitions `visibility` from `2` (hidden) to `1` (public), the service MUST check whether the problem is linked to any visible contest (`contest.is_visible = TRUE`) with `contest.end_time > NOW()` and reject the transition with HTTP 403 `ErrorCode::ProblemLockedByActiveContest` while still allowing statement, limit, or testcase edits.
+
+#### Scenario: Unhiding a problem linked to an active visible contest is rejected
+- **WHEN** an admin attempts to change `visibility` from `2` to `1` on a problem bound to a visible contest whose `end_time` is in the future
+- **THEN** the transaction aborts and returns HTTP 403 `ErrorCode::ProblemLockedByActiveContest`
+
+### Requirement: Judge mode validation and atomic judge_version increment keep judging consistent
+Creating or updating a problem MUST validate limits, examples, tag bindings, and enabled language IDs (`400 SubmissionLanguageUnsupported` on invalid languages). For `spj` or `interactive` modes, `spj_code` MUST be non-empty and `spj_language` MUST match an enabled `is_spj = TRUE` language; switching to `default` MUST clear both fields. Any judge-affecting change MUST atomically increment `problem.judge_version`.
+
+#### Scenario: Judge-affecting update increments judge_version
+- **WHEN** `PUT /api/admin/problems/{id}` modifies `time_limit_ms`, `memory_limit_mb`, `stack_limit_mb`, `remove_end_blank`, `judge_mode`, SPJ settings, or `language_ids`
+- **THEN** `problem.judge_version` increments by 1 in the same database transaction
+
+#### Scenario: Non-SPJ language rejected for SPJ mode
+- **WHEN** a request sets `judge_mode = "spj"` with a language whose `is_spj` is `FALSE` or empty `spj_code`
+- **THEN** the API rejects the request with HTTP 400 `ErrorCode::ValidationFailed`
+
+### Requirement: Problem statement image upload writes UUID files under problem upload storage
+`POST /api/admin/uploads/problem` MUST run in `authenticated_uploads`, require `problem:create` or `problem:update` prefix permission, validate image format and size via `StoragePaths`, persist a UUID-named file under `upload/problem/`, record `operation_log` (removing orphan files on audit failure), and return `/api/uploads/problem/<filename>`.
+
+#### Scenario: Authorized problem author uploads a statement image
+- **WHEN** a user with `problem:create` uploads a valid PNG to `POST /api/admin/uploads/problem`
+- **THEN** the image is stored under `upload/problem/<uuid>.png`, an `operation_log` row is recorded, and the URL `/api/uploads/problem/<uuid>.png` is returned

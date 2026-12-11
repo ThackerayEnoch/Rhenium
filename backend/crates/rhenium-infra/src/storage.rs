@@ -4,6 +4,8 @@ use std::path::{Component, Path, PathBuf};
 
 use rhenium_core::{AppError, AppResult, ErrorCode, ProblemId};
 
+use crate::config::StorageConfig;
+
 pub const MAX_FILENAME_LEN: usize = 128;
 pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 
@@ -65,30 +67,44 @@ impl UploadCategory {
 pub struct StoragePaths {
     root: PathBuf,
     max_image_bytes: usize,
+    max_testcase_archive_bytes: usize,
+    max_testcase_uncompressed_bytes: usize,
 }
 
 impl StoragePaths {
     pub fn new(root: PathBuf) -> AppResult<Self> {
-        validate_root_path(&root)?;
-        Ok(Self {
-            root,
-            max_image_bytes: MAX_IMAGE_BYTES,
-        })
+        Self::with_max_image_bytes(root, MAX_IMAGE_BYTES)
     }
 
     pub fn with_max_image_bytes(root: PathBuf, max_image_bytes: usize) -> AppResult<Self> {
         validate_root_path(&root)?;
-        if max_image_bytes == 0 {
-            return Err(AppError::internal("max_image_bytes must be positive"));
-        }
-        Ok(Self {
-            root,
+        Self::with_config(&StorageConfig {
+            data_dir: root,
             max_image_bytes,
+            ..StorageConfig::default()
+        })
+    }
+
+    pub fn with_config(config: &StorageConfig) -> AppResult<Self> {
+        config.validate()?;
+        Ok(Self {
+            root: config.data_dir.clone(),
+            max_image_bytes: config.max_image_bytes,
+            max_testcase_archive_bytes: config.max_testcase_archive_bytes,
+            max_testcase_uncompressed_bytes: config.max_testcase_uncompressed_bytes,
         })
     }
 
     pub fn max_image_bytes(&self) -> usize {
         self.max_image_bytes
+    }
+
+    pub fn max_testcase_archive_bytes(&self) -> usize {
+        self.max_testcase_archive_bytes
+    }
+
+    pub fn max_testcase_uncompressed_bytes(&self) -> usize {
+        self.max_testcase_uncompressed_bytes
     }
 
     pub fn validate_image_upload(

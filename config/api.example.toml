@@ -32,6 +32,8 @@ consumer_prefetch = 8
 [storage]
 data_dir = "/data/rhenium"
 max_image_bytes = 10485760
+max_testcase_archive_bytes = 104857600
+max_testcase_uncompressed_bytes = 268435456
 
 # Session lifetime values in seconds.
 [auth.session]

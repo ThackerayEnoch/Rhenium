@@ -1,40 +1,58 @@
+pub mod language;
+pub mod problem;
+pub mod shared;
+pub mod tag;
+pub mod testcase;
+pub mod upload;
+
 use axum::extract::FromRef;
-use axum::routing::get;
 use axum::Router;
-use rhenium_core::{ApiResponse, AppResult, ProblemId};
 use rhenium_infra::cache::CacheClient;
 use rhenium_infra::db::PgPool;
 use rhenium_infra::storage::StoragePaths;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use utoipa::ToSchema;
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
-#[ts(export)]
-pub struct ProblemSummaryDto {
-    pub id: ProblemId,
-    pub title: String,
-    pub judge_version: i64,
-}
 
 pub fn public_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
     CacheClient: FromRef<S>,
-    StoragePaths: FromRef<S>,
 {
-    Router::new().route("/ping", get(ping_problem))
+    language::routes().merge(tag::public_routes())
 }
 
-#[utoipa::path(
-    get,
-    path = "/api/problem/ping",
-    tag = "problem",
-    responses(
-        (status = 200, description = "Problem module health check", body = ApiResponse<String>)
-    )
-)]
-pub async fn ping_problem() -> AppResult<ApiResponse<String>> {
-    Ok(ApiResponse::ok("rhenium-problem ready".to_owned()))
+pub fn problem_optional_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+{
+    problem::optional_routes()
+}
+
+pub fn admin_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    StoragePaths: FromRef<S>,
+{
+    tag::admin_routes()
+        .merge(problem::admin_routes())
+        .merge(testcase::admin_routes())
+}
+
+pub fn upload_authenticated_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    StoragePaths: FromRef<S>,
+{
+    upload::authenticated_routes()
+}
+
+pub fn testcase_upload_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    StoragePaths: FromRef<S>,
+{
+    testcase::upload_routes()
 }

@@ -196,6 +196,134 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/problems': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_admin'];
+    put?: never;
+    post: operations['create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['get_admin'];
+    put: operations['update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/{id}/testcases': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list'];
+    put?: never;
+    post: operations['create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/{id}/testcases/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['export'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/{id}/testcases/upload': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['upload_zip'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/{id}/testcases/{case_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['preview'];
+    put: operations['update'];
+    post?: never;
+    delete: operations['remove'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/{id}/testcases/{case_id}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['download'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/{id}/testcases/{case_id}/files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['replace_files'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/roles': {
     parameters: {
       query?: never;
@@ -270,6 +398,54 @@ export interface paths {
     get?: never;
     put: operations['update'];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/tags': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_admin'];
+    put?: never;
+    post: operations['create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/tags/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['update'];
+    post?: never;
+    delete: operations['remove'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/uploads/problem': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['upload'];
     delete?: never;
     options?: never;
     head?: never;
@@ -484,6 +660,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/languages': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/notices': {
     parameters: {
       query?: never;
@@ -516,14 +708,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/problem/ping': {
+  '/api/problems': {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get: operations['ping_problem'];
+    get: operations['list_public'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/problems/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['get_public'];
     put?: never;
     post?: never;
     delete?: never;
@@ -549,6 +757,22 @@ export interface paths {
     trace?: never;
   };
   '/api/system/config': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['list_public'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/tags': {
     parameters: {
       query?: never;
       header?: never;
@@ -713,6 +937,23 @@ export interface components {
       /** Format: int32 */
       page_size?: number | null;
     };
+    AdminProblemDetailDto: components['schemas']['ProblemDetailDto'] & {
+      created_by: components['schemas']['UserId'];
+      language_ids: number[];
+      spj_code?: string | null;
+      spj_language?: string | null;
+      /** Format: int64 */
+      testcase_count: number;
+      updated_by: components['schemas']['UserId'];
+    };
+    AdminTagDto: {
+      color?: string | null;
+      description?: string | null;
+      /** Format: int64 */
+      id: number;
+      is_enabled: boolean;
+      name: string;
+    };
     AdminUpdateUserRequest: {
       clear_expire_at?: boolean | null;
       email?: string | null;
@@ -741,6 +982,33 @@ export interface components {
     };
     AdminUserListQuery: components['schemas']['PageQuery'] & {
       keyword?: string | null;
+    };
+    ApiResponse_AdminProblemDetailDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: components['schemas']['ProblemDetailDto'] & {
+        created_by: components['schemas']['UserId'];
+        language_ids: number[];
+        spj_code?: string | null;
+        spj_language?: string | null;
+        /** Format: int64 */
+        testcase_count: number;
+        updated_by: components['schemas']['UserId'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_AdminTagDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        color?: string | null;
+        description?: string | null;
+        /** Format: int64 */
+        id: number;
+        is_enabled: boolean;
+        name: string;
+      };
+      message: string;
+      trace_id: string;
     };
     ApiResponse_AdminUserDto: {
       code: components['schemas']['ErrorCode'];
@@ -1093,6 +1361,93 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_ProblemDetailDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int32 */
+        ac_count: number;
+        code_share: boolean;
+        description?: string | null;
+        display_id?: string | null;
+        examples: components['schemas']['ProblemExampleDto'][];
+        hint?: string | null;
+        /** Format: int64 */
+        id: number;
+        input_desc?: string | null;
+        judge_mode: string;
+        /** Format: int64 */
+        judge_version: number;
+        languages: components['schemas']['LanguageDto'][];
+        /** Format: int32 */
+        memory_limit_mb: number;
+        open_case_result: boolean;
+        output_desc?: string | null;
+        remove_end_blank: boolean;
+        /** Format: int32 */
+        stack_limit_mb: number;
+        /** Format: int32 */
+        submission_count: number;
+        tags: components['schemas']['TagDto'][];
+        /** Format: int32 */
+        time_limit_ms: number;
+        title: string;
+        /** Format: int32 */
+        visibility: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ProblemImageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        content_type: string;
+        filename: string;
+        /** Format: int64 */
+        size_bytes: number;
+        url: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ProblemListItemDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int32 */
+        ac_count: number;
+        display_id?: string | null;
+        /** Format: int64 */
+        id: number;
+        judge_mode: string;
+        /** Format: int64 */
+        judge_version: number;
+        /** Format: int32 */
+        memory_limit_mb: number;
+        /** Format: int32 */
+        submission_count: number;
+        tags: components['schemas']['TagDto'][];
+        /** Format: int32 */
+        time_limit_ms: number;
+        title: string;
+        /** Format: int32 */
+        visibility: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ProblemPageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: components['schemas']['ProblemListItemDto'][];
+        /** Format: int64 */
+        page: number;
+        /** Format: int64 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_PublicUserProfileDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -1138,6 +1493,45 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_TestcaseDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        created_at: components['schemas']['UtcDateTime'];
+        /** Format: int64 */
+        id: number;
+        input_file: string;
+        /** Format: int64 */
+        input_size_bytes: number;
+        is_enabled: boolean;
+        output_file: string;
+        /** Format: int64 */
+        output_size_bytes: number;
+        /** Format: int64 */
+        problem_id: number;
+        /** Format: int32 */
+        sort_order: number;
+        updated_at: components['schemas']['UtcDateTime'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_TestcasePreviewDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int64 */
+        id: number;
+        input_content: string;
+        /** Format: int64 */
+        input_size_bytes: number;
+        input_truncated: boolean;
+        output_content: string;
+        /** Format: int64 */
+        output_size_bytes: number;
+        output_truncated: boolean;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_UploadMediaDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -1146,6 +1540,34 @@ export interface components {
         size_bytes: number;
         url: string;
       };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_AdminTagDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        color?: string | null;
+        description?: string | null;
+        /** Format: int64 */
+        id: number;
+        is_enabled: boolean;
+        name: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_LanguageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        description?: string | null;
+        /** Format: int64 */
+        id: number;
+        is_spj: boolean;
+        name: string;
+        /** Format: int32 */
+        sort_order: number;
+        starter_code?: string | null;
+      }[];
       message: string;
       trace_id: string;
     };
@@ -1193,6 +1615,40 @@ export interface components {
         updated_at: components['schemas']['UtcDateTime'];
         updated_by?: null | components['schemas']['UserId'];
         value: Record<string, never>;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_TagDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        color?: string | null;
+        description?: string | null;
+        /** Format: int64 */
+        id: number;
+        name: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_TestcaseDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        created_at: components['schemas']['UtcDateTime'];
+        /** Format: int64 */
+        id: number;
+        input_file: string;
+        /** Format: int64 */
+        input_size_bytes: number;
+        is_enabled: boolean;
+        output_file: string;
+        /** Format: int64 */
+        output_size_bytes: number;
+        /** Format: int64 */
+        problem_id: number;
+        /** Format: int32 */
+        sort_order: number;
+        updated_at: components['schemas']['UtcDateTime'];
       }[];
       message: string;
       trace_id: string;
@@ -1356,10 +1812,13 @@ export interface components {
       | 'USER_ALREADY_EXISTS'
       | 'USER_PASSWORD_MISMATCH'
       | 'PROBLEM_NOT_FOUND'
+      | 'PROBLEM_ALREADY_EXISTS'
       | 'PROBLEM_HIDDEN'
       | 'PROBLEM_LOCKED_BY_ACTIVE_CONTEST'
       | 'PROBLEM_TESTCASE_MISSING'
       | 'PROBLEM_TESTCASE_INVALID'
+      | 'TAG_NOT_FOUND'
+      | 'TAG_ALREADY_EXISTS'
       | 'CONTEST_NOT_FOUND'
       | 'CONTEST_NOT_STARTED'
       | 'CONTEST_ENDED'
@@ -1468,6 +1927,16 @@ export interface components {
        */
       time_limit_ms: number;
     };
+    LanguageDto: {
+      description?: string | null;
+      /** Format: int64 */
+      id: number;
+      is_spj: boolean;
+      name: string;
+      /** Format: int32 */
+      sort_order: number;
+      starter_code?: string | null;
+    };
     LoginLogDto: {
       created_at: components['schemas']['UtcDateTime'];
       failure_reason?: string | null;
@@ -1553,16 +2022,110 @@ export interface components {
       is_enabled: boolean;
       name: string;
     };
+    ProblemDetailDto: {
+      /** Format: int32 */
+      ac_count: number;
+      code_share: boolean;
+      description?: string | null;
+      display_id?: string | null;
+      examples: components['schemas']['ProblemExampleDto'][];
+      hint?: string | null;
+      /** Format: int64 */
+      id: number;
+      input_desc?: string | null;
+      judge_mode: string;
+      /** Format: int64 */
+      judge_version: number;
+      languages: components['schemas']['LanguageDto'][];
+      /** Format: int32 */
+      memory_limit_mb: number;
+      open_case_result: boolean;
+      output_desc?: string | null;
+      remove_end_blank: boolean;
+      /** Format: int32 */
+      stack_limit_mb: number;
+      /** Format: int32 */
+      submission_count: number;
+      tags: components['schemas']['TagDto'][];
+      /** Format: int32 */
+      time_limit_ms: number;
+      title: string;
+      /** Format: int32 */
+      visibility: number;
+    };
+    ProblemExampleDto: {
+      input: string;
+      output: string;
+    };
     /**
      * Format: int64
      * @description Non-zero positive problem identifier (`problem.id`).
      */
     ProblemId: number;
-    ProblemSummaryDto: {
-      id: components['schemas']['ProblemId'];
+    ProblemImageDto: {
+      content_type: string;
+      filename: string;
+      /** Format: int64 */
+      size_bytes: number;
+      url: string;
+    };
+    ProblemImageUploadForm: {
+      /** Format: binary */
+      file: string;
+    };
+    ProblemListItemDto: {
+      /** Format: int32 */
+      ac_count: number;
+      display_id?: string | null;
+      /** Format: int64 */
+      id: number;
+      judge_mode: string;
       /** Format: int64 */
       judge_version: number;
+      /** Format: int32 */
+      memory_limit_mb: number;
+      /** Format: int32 */
+      submission_count: number;
+      tags: components['schemas']['TagDto'][];
+      /** Format: int32 */
+      time_limit_ms: number;
       title: string;
+      /** Format: int32 */
+      visibility: number;
+    };
+    ProblemPageDto: {
+      items: components['schemas']['ProblemListItemDto'][];
+      /** Format: int64 */
+      page: number;
+      /** Format: int64 */
+      page_size: number;
+      /** Format: int64 */
+      total: number;
+    };
+    ProblemWrite: {
+      code_share: boolean;
+      description?: string | null;
+      display_id?: string | null;
+      examples: components['schemas']['ProblemExampleDto'][];
+      hint?: string | null;
+      input_desc?: string | null;
+      judge_mode: string;
+      language_ids: number[];
+      /** Format: int32 */
+      memory_limit_mb: number;
+      open_case_result: boolean;
+      output_desc?: string | null;
+      remove_end_blank: boolean;
+      spj_code?: string | null;
+      spj_language?: string | null;
+      /** Format: int32 */
+      stack_limit_mb: number;
+      tag_ids: number[];
+      /** Format: int32 */
+      time_limit_ms: number;
+      title: string;
+      /** Format: int32 */
+      visibility: number;
     };
     PublicSystemConfigResponse: {
       code: components['schemas']['ErrorCode'];
@@ -1625,6 +2188,74 @@ export interface components {
       updated_at: components['schemas']['UtcDateTime'];
       updated_by?: null | components['schemas']['UserId'];
       value: Record<string, never>;
+    };
+    TagDto: {
+      color?: string | null;
+      description?: string | null;
+      /** Format: int64 */
+      id: number;
+      name: string;
+    };
+    TagWrite: {
+      color?: string | null;
+      description?: string | null;
+      is_enabled: boolean;
+      name: string;
+    };
+    TestcaseDto: {
+      created_at: components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      id: number;
+      input_file: string;
+      /** Format: int64 */
+      input_size_bytes: number;
+      is_enabled: boolean;
+      output_file: string;
+      /** Format: int64 */
+      output_size_bytes: number;
+      /** Format: int64 */
+      problem_id: number;
+      /** Format: int32 */
+      sort_order: number;
+      updated_at: components['schemas']['UtcDateTime'];
+    };
+    TestcasePreviewDto: {
+      /** Format: int64 */
+      id: number;
+      input_content: string;
+      /** Format: int64 */
+      input_size_bytes: number;
+      input_truncated: boolean;
+      output_content: string;
+      /** Format: int64 */
+      output_size_bytes: number;
+      output_truncated: boolean;
+    };
+    TestcaseReplaceFilesForm: {
+      /** Format: binary */
+      input_file?: string | null;
+      /** Format: binary */
+      output_file?: string | null;
+    };
+    TestcaseUpdate: {
+      input_content?: string | null;
+      is_enabled?: boolean | null;
+      output_content?: string | null;
+      /** Format: int32 */
+      sort_order?: number | null;
+    };
+    TestcaseWrite: {
+      input_content: string;
+      input_file?: string | null;
+      is_enabled: boolean;
+      output_content: string;
+      output_file?: string | null;
+      /** Format: int32 */
+      sort_order: number;
+    };
+    TestcaseZipUploadForm: {
+      /** Format: binary */
+      file: string;
     };
     UpdateIssueRequest: {
       description?: string | null;
@@ -2031,6 +2662,316 @@ export interface operations {
       };
     };
   };
+  list_admin: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        visibility?: number;
+        tag_id?: number;
+        judge_mode?: string;
+        created_by?: components['schemas']['UserId'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ProblemPageDto'];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProblemWrite'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ProblemListItemDto'];
+        };
+      };
+    };
+  };
+  get_admin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_AdminProblemDetailDto'];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProblemWrite'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ProblemListItemDto'];
+        };
+      };
+    };
+  };
+  list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_TestcaseDto'];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TestcaseWrite'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_TestcaseDto'];
+        };
+      };
+    };
+  };
+  export: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': number[];
+        };
+      };
+    };
+  };
+  upload_zip: {
+    parameters: {
+      query: {
+        mode: string;
+      };
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['TestcaseZipUploadForm'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_TestcaseDto'];
+        };
+      };
+    };
+  };
+  preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+        case_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_TestcasePreviewDto'];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+        case_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TestcaseUpdate'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_TestcaseDto'];
+        };
+      };
+    };
+  };
+  remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+        case_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  download: {
+    parameters: {
+      query: {
+        side: string;
+      };
+      header?: never;
+      path: {
+        id: number;
+        case_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': number[];
+        };
+      };
+    };
+  };
+  replace_files: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+        case_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['TestcaseReplaceFilesForm'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_TestcaseDto'];
+        };
+      };
+    };
+  };
   list_roles: {
     parameters: {
       query?: never;
@@ -2160,6 +3101,119 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_SystemConfigDto'];
+        };
+      };
+    };
+  };
+  list_admin: {
+    parameters: {
+      query?: {
+        keyword?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_AdminTagDto'];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TagWrite'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_AdminTagDto'];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TagWrite'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_AdminTagDto'];
+        };
+      };
+    };
+  };
+  remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  upload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['ProblemImageUploadForm'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ProblemImageDto'];
         };
       };
     };
@@ -2586,6 +3640,25 @@ export interface operations {
       };
     };
   };
+  list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_LanguageDto'];
+        };
+      };
+    };
+  };
   list_public: {
     parameters: {
       query?: {
@@ -2629,22 +3702,48 @@ export interface operations {
       };
     };
   };
-  ping_problem: {
+  list_public: {
     parameters: {
-      query?: never;
+      query?: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        visibility?: number;
+        tag_id?: number;
+      };
       header?: never;
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Problem module health check */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_String'];
+          'application/json': components['schemas']['ApiResponse_ProblemPageDto'];
+        };
+      };
+    };
+  };
+  get_public: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ProblemDetailDto'];
         };
       };
     };
@@ -2684,6 +3783,27 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['PublicSystemConfigResponse'];
+        };
+      };
+    };
+  };
+  list_public: {
+    parameters: {
+      query?: {
+        keyword?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_TagDto'];
         };
       };
     };

@@ -1,4 +1,6 @@
-use super::{assemble_four_tier_router, health, http, openapi_json, RouteTiers};
+use super::{
+    assemble_five_tier_router, assemble_four_tier_router, health, http, openapi_json, RouteTiers,
+};
 use axum::body::{to_bytes, Body};
 use axum::extract::Query;
 use axum::http::{header, Request, StatusCode};
@@ -148,7 +150,7 @@ fn public_tier() -> Router<()> {
     Router::new()
         .route("/health", get(health))
         .route("/api-docs/openapi.json", get(openapi_json))
-        .route("/api/problem/ping", get(rhenium_problem::ping_problem))
+        .route("/api/languages", get(|| async { StatusCode::OK }))
 }
 
 fn counted_public_tier(counter: HandlerCount) -> Router<()> {
@@ -177,12 +179,12 @@ fn counted_public_tier(counter: HandlerCount) -> Router<()> {
             }),
         )
         .route(
-            "/api/problem/ping",
+            "/api/languages",
             get(move || {
                 let problem_counter = Arc::clone(&problem_counter);
                 async move {
                     problem_counter.fetch_add(1, Ordering::SeqCst);
-                    rhenium_problem::ping_problem().await
+                    ApiResponse::ok("languages".to_owned())
                 }
             }),
         )
@@ -207,6 +209,7 @@ fn route_tiers_with_public(
         optional_auth,
         authenticated,
         authenticated_uploads: None,
+        authenticated_testcase_uploads: None,
         admin_monitor,
     }
 }
@@ -357,7 +360,7 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
         governance,
     );
 
-    for uri in ["/health", "/api/problem/ping"] {
+    for uri in ["/health", "/api/languages"] {
         let response = response_for(&app, "GET", uri, None, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         let trace_id = response.headers()["x-request-id"]
@@ -368,7 +371,7 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
         assert_eq!(body["trace_id"].as_str(), Some(trace_id.as_str()));
     }
 
-    for uri in ["/health", "/api/problem/ping"] {
+    for uri in ["/health", "/api/languages"] {
         let response = response_for(&app, "GET", uri, Some("invalid-token"), None).await;
         assert_eq!(response.status(), StatusCode::OK);
     }
@@ -395,7 +398,7 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
             .iter()
             .any(|entry| entry == &json!({"cookie_auth": []})));
     }
-    assert!(document["paths"]["/api/problem/ping"]["get"]
+    assert!(document["paths"]["/api/languages"]["get"]
         .get("security")
         .is_none());
     assert_eq!(counter.load(Ordering::SeqCst), 5);
@@ -484,6 +487,18 @@ async fn group_b_optional_auth_and_upload_body_limits_are_separate() {
             },
         ),
     );
+    let testcase_count = Arc::new(AtomicUsize::new(0));
+    let testcase_handler_count = Arc::clone(&testcase_count);
+    let testcase_routes = Router::new().route(
+        "/api/admin/problems/{id}/testcases/upload",
+        axum::routing::post(move |body: axum::body::Bytes| {
+            let testcase_handler_count = Arc::clone(&testcase_handler_count);
+            async move {
+                testcase_handler_count.fetch_add(1, Ordering::SeqCst);
+                ApiResponse::ok(json!({"size": body.len()}))
+            }
+        }),
+    );
     let standard = public_tier().route(
         "/api/standard",
         axum::routing::post(|body: axum::body::Bytes| async move {
@@ -506,8 +521,9 @@ async fn group_b_optional_auth_and_upload_body_limits_are_separate() {
     );
     let mut tiers = route_tiers_with_public(standard, Some(optional), Router::new(), Router::new());
     tiers.authenticated_uploads = Some(upload_routes);
+    tiers.authenticated_testcase_uploads = Some(testcase_routes);
     let (governance, logger, worker, _records) = governance_with_body_limit(512);
-    let app = assemble_four_tier_router((), sessions, tiers, governance, 4096);
+    let app = assemble_five_tier_router((), sessions, tiers, governance, 4096, 8192);
 
     for token in [None, Some("invalid-token"), Some(expired.token.as_str())] {
         let response = response_for(&app, "GET", "/api/issues", token, None).await;
@@ -544,6 +560,244 @@ async fn group_b_optional_auth_and_upload_body_limits_are_separate() {
     .await;
     assert_eq!(oversized_upload.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(upload_count.load(Ordering::SeqCst), 1);
+
+    let anonymous_testcase = response_with_body(
+        &app,
+        "/api/admin/problems/1/testcases/upload",
+        None,
+        vec![b'x'; 32],
+    )
+    .await;
+    assert_eq!(anonymous_testcase.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        json_body(anonymous_testcase).await["code"],
+        "AUTH_UNAUTHORIZED"
+    );
+    assert_eq!(testcase_count.load(Ordering::SeqCst), 0);
+    let invalid_token_testcase = response_with_body(
+        &app,
+        "/api/admin/problems/1/testcases/upload",
+        Some("invalid-token"),
+        vec![b'x'; 32],
+    )
+    .await;
+    assert_eq!(invalid_token_testcase.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        json_body(invalid_token_testcase).await["code"],
+        "AUTH_TOKEN_EXPIRED"
+    );
+    assert_eq!(testcase_count.load(Ordering::SeqCst), 0);
+    let accepted_testcase = response_with_body(
+        &app,
+        "/api/admin/problems/1/testcases/upload",
+        Some(&valid.token),
+        vec![b'x'; 5000],
+    )
+    .await;
+    assert_eq!(accepted_testcase.status(), StatusCode::OK);
+    assert_eq!(json_body(accepted_testcase).await["data"]["size"], 5000);
+    let oversized_testcase = response_with_body(
+        &app,
+        "/api/admin/problems/1/testcases/upload",
+        Some(&valid.token),
+        vec![b'x'; 9000],
+    )
+    .await;
+    assert_eq!(oversized_testcase.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(testcase_count.load(Ordering::SeqCst), 1);
+
+    drop(app);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn problem_route_factories_enforce_auth_permissions_and_openapi_parity() {
+    let state = user_route_state().await;
+    let anonymous_sessions = state.sessions.clone();
+    let user = anonymous_sessions
+        .issue_session(&test_session(21, "user", &["user"], &[]))
+        .await
+        .unwrap();
+    let collaborator = anonymous_sessions
+        .issue_session(&test_session(
+            22,
+            "collaborator",
+            &["collaborator"],
+            &["problem:view:all"],
+        ))
+        .await
+        .unwrap();
+    let sysadmin = anonymous_sessions
+        .issue_session(&test_session(23, "admin", &["sysadmin"], &[]))
+        .await
+        .unwrap();
+    let public = Router::<UserRouteState>::new()
+        .nest("/api", rhenium_problem::public_routes::<UserRouteState>());
+    let tiers = RouteTiers {
+        public,
+        optional_auth: Some(Router::new().nest(
+            "/api",
+            rhenium_problem::problem_optional_routes::<UserRouteState>(),
+        )),
+        authenticated: Router::new().nest(
+            "/api/admin",
+            rhenium_problem::admin_routes::<UserRouteState>(),
+        ),
+        authenticated_uploads: Some(Router::new().nest(
+            "/api",
+            rhenium_problem::upload_authenticated_routes::<UserRouteState>(),
+        )),
+        authenticated_testcase_uploads: Some(Router::new().nest(
+            "/api",
+            rhenium_problem::testcase_upload_routes::<UserRouteState>(),
+        )),
+        admin_monitor: Router::new(),
+    };
+    let (governance, logger, worker, _records) = governance();
+    let app = assemble_five_tier_router(
+        state.clone(),
+        state.sessions.clone(),
+        tiers,
+        governance,
+        8192,
+        8192,
+    );
+
+    for (method, path) in [
+        ("GET", "/api/admin/tags"),
+        ("GET", "/api/admin/problems"),
+        ("GET", "/api/admin/problems/1/testcases"),
+        ("POST", "/api/admin/uploads/problem"),
+        ("POST", "/api/admin/problems/1/testcases/upload"),
+    ] {
+        let response = response_for(&app, method, path, None, None).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {path}"
+        );
+        assert_eq!(json_body(response).await["code"], "AUTH_UNAUTHORIZED");
+        assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    }
+
+    for token in [&user.token, &collaborator.token] {
+        for (method, path) in [
+            ("PUT", "/api/admin/problems/1"),
+            ("POST", "/api/admin/problems/1/testcases"),
+            ("PUT", "/api/admin/problems/1/testcases/1"),
+            ("DELETE", "/api/admin/problems/1/testcases/1"),
+            ("PUT", "/api/admin/problems/1/testcases/1/files"),
+            ("POST", "/api/admin/problems/1/testcases/upload"),
+            ("GET", "/api/admin/tags"),
+            ("POST", "/api/admin/uploads/problem"),
+        ] {
+            let response = response_for(&app, method, path, Some(token), None).await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} {path}");
+            assert_eq!(json_body(response).await["code"], "PERM_FORBIDDEN");
+            assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    let delete_problem = response_for(
+        &app,
+        "DELETE",
+        "/api/admin/problems/1",
+        Some(&sysadmin.token),
+        None,
+    )
+    .await;
+    assert_eq!(delete_problem.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+    let document: Value = serde_json::to_value(super::openapi::ApiDoc::openapi()).unwrap();
+    let paths = document["paths"].as_object().unwrap();
+    let problem_operations = [
+        ("get", "/api/languages", None),
+        ("get", "/api/tags", None),
+        ("get", "/api/problems", Some("optional")),
+        ("get", "/api/problems/{id}", Some("optional")),
+        ("get", "/api/admin/tags", Some("protected")),
+        ("post", "/api/admin/tags", Some("protected")),
+        ("put", "/api/admin/tags/{id}", Some("protected")),
+        ("delete", "/api/admin/tags/{id}", Some("protected")),
+        ("get", "/api/admin/problems", Some("protected")),
+        ("get", "/api/admin/problems/{id}", Some("protected")),
+        ("post", "/api/admin/problems", Some("protected")),
+        ("put", "/api/admin/problems/{id}", Some("protected")),
+        (
+            "get",
+            "/api/admin/problems/{id}/testcases",
+            Some("protected"),
+        ),
+        (
+            "post",
+            "/api/admin/problems/{id}/testcases",
+            Some("protected"),
+        ),
+        (
+            "get",
+            "/api/admin/problems/{id}/testcases/{case_id}",
+            Some("protected"),
+        ),
+        (
+            "put",
+            "/api/admin/problems/{id}/testcases/{case_id}",
+            Some("protected"),
+        ),
+        (
+            "delete",
+            "/api/admin/problems/{id}/testcases/{case_id}",
+            Some("protected"),
+        ),
+        (
+            "get",
+            "/api/admin/problems/{id}/testcases/{case_id}/download",
+            Some("protected"),
+        ),
+        (
+            "get",
+            "/api/admin/problems/{id}/testcases/export",
+            Some("protected"),
+        ),
+        (
+            "post",
+            "/api/admin/problems/{id}/testcases/upload",
+            Some("protected"),
+        ),
+        (
+            "put",
+            "/api/admin/problems/{id}/testcases/{case_id}/files",
+            Some("protected"),
+        ),
+        ("post", "/api/admin/uploads/problem", Some("protected")),
+    ];
+    assert_eq!(problem_operations.len(), 22);
+    for (method, path, tier) in problem_operations {
+        let operation = &paths[path][method];
+        assert!(operation.is_object(), "{method} {path}");
+        match tier {
+            None => assert!(operation.get("security").is_none(), "{method} {path}"),
+            Some("optional") => assert_eq!(
+                operation["security"],
+                json!([{}, {"bearer_auth": []}, {"cookie_auth": []}]),
+                "{method} {path}"
+            ),
+            Some("protected") => assert_eq!(
+                operation["security"],
+                json!([{"bearer_auth": []}, {"cookie_auth": []}]),
+                "{method} {path}"
+            ),
+            _ => unreachable!(),
+        }
+    }
+    assert!(paths.get("/api/problem/ping").is_none());
+    assert!(document["components"]["schemas"]
+        .get("ProblemSummaryDto")
+        .is_none());
+    assert!(paths["/api/admin/problems/{id}"].get("delete").is_none());
+    let schemas = document["components"]["schemas"].as_object().unwrap();
+    assert!(!schemas.contains_key("Value"));
+    assert_schema_refs_resolve(&document, schemas);
 
     drop(app);
     drop(logger);
@@ -1018,6 +1272,7 @@ async fn user_routes_merge_public_and_authenticated_paths_with_static_precedence
             )
             .route_layer(axum::middleware::from_fn(user_route_probe)),
         authenticated_uploads: None,
+        authenticated_testcase_uploads: None,
         admin_monitor: Router::new(),
     };
     let app = assemble_four_tier_router(
@@ -1113,6 +1368,7 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
             "/api",
             rhenium_user::upload_authenticated_routes::<UserRouteState>(),
         )),
+        authenticated_testcase_uploads: None,
         admin_monitor: Router::new().nest(
             "/api/admin/monitor",
             rhenium_monitor::admin_routes::<UserRouteState>(),
@@ -1228,6 +1484,7 @@ async fn user_admin_method_permissions_and_role_prefix_run_before_handler_extrac
         authenticated: Router::new()
             .nest("/api/admin", rhenium_user::admin_routes::<UserRouteState>()),
         authenticated_uploads: None,
+        authenticated_testcase_uploads: None,
         admin_monitor: Router::new(),
     };
     let app = assemble_four_tier_router(

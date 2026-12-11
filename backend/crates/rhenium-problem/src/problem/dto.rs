@@ -1,0 +1,146 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ProblemExampleDto {
+    pub input: String,
+    pub output: String,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProblemWrite {
+    pub display_id: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub input_desc: Option<String>,
+    pub output_desc: Option<String>,
+    pub examples: Vec<ProblemExampleDto>,
+    pub hint: Option<String>,
+    pub visibility: i16,
+    pub judge_mode: String,
+    pub spj_code: Option<String>,
+    pub spj_language: Option<String>,
+    pub time_limit_ms: i32,
+    pub memory_limit_mb: i32,
+    pub stack_limit_mb: i32,
+    pub remove_end_blank: bool,
+    pub code_share: bool,
+    pub open_case_result: bool,
+    pub language_ids: Vec<i64>,
+    pub tag_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ProblemListItemDto {
+    pub id: i64,
+    pub display_id: Option<String>,
+    pub title: String,
+    pub visibility: i16,
+    pub judge_mode: String,
+    pub time_limit_ms: i32,
+    pub memory_limit_mb: i32,
+    pub judge_version: i64,
+    pub submission_count: i32,
+    pub ac_count: i32,
+    pub tags: Vec<super::super::tag::TagDto>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(super) struct ProblemListRow {
+    pub id: i64,
+    pub display_id: Option<String>,
+    pub title: String,
+    pub visibility: i16,
+    pub judge_mode: String,
+    pub time_limit_ms: i32,
+    pub memory_limit_mb: i32,
+    pub judge_version: i64,
+    pub submission_count: i32,
+    pub ac_count: i32,
+}
+
+impl From<ProblemListRow> for ProblemListItemDto {
+    fn from(row: ProblemListRow) -> Self {
+        Self {
+            id: row.id,
+            display_id: row.display_id,
+            title: row.title,
+            visibility: row.visibility,
+            judge_mode: row.judge_mode,
+            time_limit_ms: row.time_limit_ms,
+            memory_limit_mb: row.memory_limit_mb,
+            judge_version: row.judge_version,
+            submission_count: row.submission_count,
+            ac_count: row.ac_count,
+            tags: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ProblemPageDto {
+    pub items: Vec<ProblemListItemDto>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ProblemDetailDto {
+    pub id: i64,
+    pub display_id: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub input_desc: Option<String>,
+    pub output_desc: Option<String>,
+    pub examples: Vec<ProblemExampleDto>,
+    pub hint: Option<String>,
+    pub visibility: i16,
+    pub judge_mode: String,
+    pub time_limit_ms: i32,
+    pub memory_limit_mb: i32,
+    pub stack_limit_mb: i32,
+    pub remove_end_blank: bool,
+    pub code_share: bool,
+    pub open_case_result: bool,
+    pub judge_version: i64,
+    pub submission_count: i32,
+    pub ac_count: i32,
+    pub languages: Vec<super::super::language::LanguageDto>,
+    pub tags: Vec<super::super::tag::TagDto>,
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ProblemListQuery {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+    pub keyword: Option<String>,
+    pub visibility: Option<i16>,
+    pub tag_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AdminProblemListQuery {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+    pub keyword: Option<String>,
+    pub visibility: Option<i16>,
+    pub tag_id: Option<i64>,
+    pub judge_mode: Option<String>,
+    pub created_by: Option<rhenium_core::UserId>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AdminProblemDetailDto {
+    #[serde(flatten)]
+    pub problem: ProblemDetailDto,
+    pub spj_code: Option<String>,
+    pub spj_language: Option<String>,
+    pub created_by: rhenium_core::UserId,
+    pub updated_by: rhenium_core::UserId,
+    pub language_ids: Vec<i64>,
+    pub testcase_count: i64,
+}

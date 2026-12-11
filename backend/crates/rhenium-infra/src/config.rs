@@ -46,12 +46,16 @@ impl HttpConfig {
 pub struct StorageConfig {
     pub data_dir: PathBuf,
     pub max_image_bytes: usize,
+    pub max_testcase_archive_bytes: usize,
+    pub max_testcase_uncompressed_bytes: usize,
 }
 impl Default for StorageConfig {
     fn default() -> Self {
         Self {
             data_dir: PathBuf::from("/data/rhenium"),
             max_image_bytes: 10 * 1024 * 1024,
+            max_testcase_archive_bytes: 100 * 1024 * 1024,
+            max_testcase_uncompressed_bytes: 256 * 1024 * 1024,
         }
     }
 }
@@ -61,6 +65,13 @@ impl StorageConfig {
         if self.max_image_bytes == 0 {
             return Err(rhenium_core::AppError::internal(
                 "max_image_bytes must be positive",
+            ));
+        }
+        if self.max_testcase_archive_bytes == 0
+            || self.max_testcase_uncompressed_bytes < self.max_testcase_archive_bytes
+        {
+            return Err(rhenium_core::AppError::internal(
+                "testcase archive limit must be positive and no larger than the uncompressed limit",
             ));
         }
         Ok(())
@@ -291,6 +302,8 @@ struct ApiHttpFile {
 struct StorageFileConfig {
     data_dir: Option<PathBuf>,
     max_image_bytes: Option<usize>,
+    max_testcase_archive_bytes: Option<usize>,
+    max_testcase_uncompressed_bytes: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -495,6 +508,20 @@ impl ApiConfig {
                     .max_image_bytes
                     .unwrap_or(storage_defaults.max_image_bytes),
             )?,
+            max_testcase_archive_bytes: env_or(
+                &lookup,
+                "STORAGE_MAX_TESTCASE_ARCHIVE_BYTES",
+                file.storage
+                    .max_testcase_archive_bytes
+                    .unwrap_or(storage_defaults.max_testcase_archive_bytes),
+            )?,
+            max_testcase_uncompressed_bytes: env_or(
+                &lookup,
+                "STORAGE_MAX_TESTCASE_UNCOMPRESSED_BYTES",
+                file.storage
+                    .max_testcase_uncompressed_bytes
+                    .unwrap_or(storage_defaults.max_testcase_uncompressed_bytes),
+            )?,
         };
         let auth = AuthConfig {
             session: SessionConfig {
@@ -672,7 +699,7 @@ impl JudgerConfig {
                 .map(|value| PathBuf::from(value.trim()))
                 .or(file.storage.data_dir)
                 .unwrap_or_else(|| StorageConfig::default().data_dir),
-            max_image_bytes: StorageConfig::default().max_image_bytes,
+            ..StorageConfig::default()
         };
         let go_judge = GoJudgeConfig {
             url: value(

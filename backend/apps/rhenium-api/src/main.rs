@@ -35,10 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = ApiConfig::load_from_env()?;
-    let storage = StoragePaths::with_max_image_bytes(
-        config.storage.data_dir.clone(),
-        config.storage.max_image_bytes,
-    )?;
+    let storage = StoragePaths::with_config(&config.storage)?;
     let (pool, cache, mq) = connect_dependencies(&config).await?;
     let (error_logger, error_log_worker) = SystemErrorLogger::spawn(pool.clone());
     let app_state = AppState {
@@ -81,13 +78,18 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
             .route("/api-docs/openapi.json", get(openapi_json))
             .nest("/api/auth", rhenium_user::auth_public_routes::<AppState>())
             .nest("/api/users", rhenium_user::user_public_routes::<AppState>())
-            .nest("/api/problem", rhenium_problem::public_routes::<AppState>())
             .nest("/api/contest", rhenium_contest::public_routes::<AppState>())
+            .nest("/api", rhenium_problem::public_routes::<AppState>())
             .nest("/api", rhenium_user::notice_public_routes::<AppState>())
             .nest("/api", rhenium_user::system_public_routes::<AppState>())
             .nest("/api", rhenium_user::upload_public_routes::<AppState>()),
         optional_auth: Some(
-            Router::new().nest("/api", rhenium_user::issue_optional_routes::<AppState>()),
+            Router::new()
+                .nest("/api", rhenium_user::issue_optional_routes::<AppState>())
+                .nest(
+                    "/api",
+                    rhenium_problem::problem_optional_routes::<AppState>(),
+                ),
         ),
         authenticated: Router::new()
             .nest(
@@ -95,6 +97,7 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
                 rhenium_user::user_authenticated_routes::<AppState>(),
             )
             .nest("/api/admin", rhenium_user::admin_routes::<AppState>())
+            .nest("/api/admin", rhenium_problem::admin_routes::<AppState>())
             .nest(
                 "/api/submission",
                 rhenium_submission::protected_routes::<AppState>(),
@@ -103,9 +106,16 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
                 "/api",
                 rhenium_user::issue_authenticated_routes::<AppState>(),
             ),
-        authenticated_uploads: Some(Router::new().nest(
+        authenticated_uploads: Some(
+            Router::new().nest(
+                "/api",
+                rhenium_user::upload_authenticated_routes::<AppState>()
+                    .merge(rhenium_problem::upload_authenticated_routes::<AppState>()),
+            ),
+        ),
+        authenticated_testcase_uploads: Some(Router::new().nest(
             "/api",
-            rhenium_user::upload_authenticated_routes::<AppState>(),
+            rhenium_problem::testcase_upload_routes::<AppState>(),
         )),
         admin_monitor: Router::new().nest(
             "/api/admin/monitor",
@@ -116,12 +126,17 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
         .storage
         .max_image_bytes()
         .saturating_add(256 * 1024);
-    Ok(assemble_four_tier_router(
+    let testcase_upload_max_body_bytes = app_state
+        .storage
+        .max_testcase_archive_bytes()
+        .saturating_add(256 * 1024);
+    Ok(assemble_five_tier_router(
         app_state,
         sessions,
         tiers,
         governance,
         upload_max_body_bytes,
+        testcase_upload_max_body_bytes,
     ))
 }
 
@@ -130,15 +145,38 @@ struct RouteTiers<S> {
     optional_auth: Option<Router<S>>,
     authenticated: Router<S>,
     authenticated_uploads: Option<Router<S>>,
+    authenticated_testcase_uploads: Option<Router<S>>,
     admin_monitor: Router<S>,
 }
 
+#[cfg(test)]
 fn assemble_four_tier_router<S>(
     state: S,
     sessions: SessionStore,
     tiers: RouteTiers<S>,
     governance: http::HttpGovernance,
     upload_max_body_bytes: usize,
+) -> Router
+where
+    S: Clone + Send + Sync + 'static,
+{
+    assemble_five_tier_router(
+        state,
+        sessions,
+        tiers,
+        governance,
+        upload_max_body_bytes,
+        upload_max_body_bytes,
+    )
+}
+
+fn assemble_five_tier_router<S>(
+    state: S,
+    sessions: SessionStore,
+    tiers: RouteTiers<S>,
+    governance: http::HttpGovernance,
+    upload_max_body_bytes: usize,
+    testcase_upload_max_body_bytes: usize,
 ) -> Router
 where
     S: Clone + Send + Sync + 'static,
@@ -176,6 +214,18 @@ where
                 router
             }
         });
+    let authenticated_testcase_uploads =
+        tiers
+            .authenticated_testcase_uploads
+            .map_or_else(Router::new, |router| {
+                if router.has_routes() {
+                    with_body_limit(router, testcase_upload_max_body_bytes).route_layer(
+                        middleware::from_fn_with_state(sessions.clone(), require_auth_middleware),
+                    )
+                } else {
+                    router
+                }
+            });
     let admin_monitor = with_body_limit(tiers.admin_monitor, http_limit);
     let admin_routes = if admin_monitor.has_routes() {
         admin_monitor
@@ -195,6 +245,7 @@ where
         .merge(optional_auth_routes)
         .merge(authenticated_routes)
         .merge(authenticated_uploads)
+        .merge(authenticated_testcase_uploads)
         .merge(admin_routes)
         .with_state(state);
     http::apply_http_governance_without_body_limit(router, governance)

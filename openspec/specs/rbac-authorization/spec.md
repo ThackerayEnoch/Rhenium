@@ -41,11 +41,17 @@ The authentication module MUST provide declarative Axum middleware guarding rout
 - **THEN** all `role`, `permission`, and `role_permission` inserts remain idempotent via `ON CONFLICT DO NOTHING`
 
 ### Requirement: Active permission catalog excludes permanently disallowed deletion permissions
-The flat API permission catalog in `rhenium-auth` and `db/seed/001_init_rbac_languages.sql` MUST NOT include `user:delete`, `problem:delete`, or `contest:delete`, maintaining 34 active flat API permission codes consistent between code and SQL seed.
+The flat API permission catalog in `rhenium-auth` and `db/seed/001_init_rbac_languages.sql` MUST exclude `user:delete`, `problem:delete`, and `contest:delete`, maintaining 37 active codes (adding `problem:update:all`, `problem:testcase:manage:all`, and `contest:update:all`). `collaborator` MUST be read-only on problems; `teacher` MUST retain `tag:manage` without `:all` update/testcase permissions; `admin` and `problem_editor` MUST receive `:all` problem/testcase scopes.
 
 #### Scenario: Permission catalog anti-drift verification
 - **WHEN** the RBAC permission constants are validated against `db/seed/001_init_rbac_languages.sql`
-- **THEN** all 34 active permission codes match 1-to-1 and none of `user:delete`, `problem:delete`, or `contest:delete` appear
+- **THEN** all 37 active permission codes match 1-to-1 and none of `user:delete`, `problem:delete`, or `contest:delete` appear
+
+#### Scenario: Role scope boundaries prevent unauthorized cross-author edits
+- **WHEN** `db/seed/001_init_rbac_languages.sql` seeds role bindings
+- **THEN** `collaborator` holds `problem:view:all` without `problem:update`
+- **AND** `teacher` holds `problem:update`, `problem:testcase:manage`, and `tag:manage` without `problem:update:all` or `problem:testcase:manage:all`
+- **AND** `problem_editor` and `admin` hold `problem:update:all` and `problem:testcase:manage:all`
 
 ### Requirement: Admin RBAC management enforces multi-role assignment, hierarchy protection, and immediate revocation
 Admin RBAC endpoints MUST support listing roles and immutable permissions, updating non-`sysadmin` role-permission bindings, viewing role members, and replacing a user's multi-role set. Only `sysadmin` may assign or revoke `sysadmin`/`admin`; removing the last active `sysadmin` MUST be rejected. Every RBAC mutation MUST write `operation_log` and immediately revoke active sessions for all affected users.

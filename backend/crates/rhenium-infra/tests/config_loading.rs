@@ -13,6 +13,11 @@ fn checked_in_templates_parse_to_defaults() {
         JudgerConfig::from_toml_and_lookup(Some(JUDGER), |_| None).expect("judger template parses");
     assert_eq!(api.auth.session.token_ttl_secs, 3600);
     assert_eq!(api.storage.max_image_bytes, 10 * 1024 * 1024);
+    assert_eq!(api.storage.max_testcase_archive_bytes, 100 * 1024 * 1024);
+    assert_eq!(
+        api.storage.max_testcase_uncompressed_bytes,
+        256 * 1024 * 1024
+    );
     assert_eq!(judger.go_judge.http_timeout_secs, 180);
 }
 
@@ -30,6 +35,48 @@ fn environment_overrides_toml_and_empty_cors_clears_it() {
         .expect("config loads");
     assert_eq!(api.auth.session.token_ttl_secs, 7200);
     assert!(api.http.cors_allowed_origins.is_empty());
+}
+
+#[test]
+fn testcase_storage_limits_support_toml_environment_and_validation() {
+    let toml = API
+        .replace(
+            "max_testcase_archive_bytes = 104857600",
+            "max_testcase_archive_bytes = 4096",
+        )
+        .replace(
+            "max_testcase_uncompressed_bytes = 268435456",
+            "max_testcase_uncompressed_bytes = 8192",
+        );
+    let from_toml = ApiConfig::from_toml_and_lookup(Some(&toml), |_| None)
+        .expect("testcase storage TOML loads");
+    assert_eq!(from_toml.storage.max_testcase_archive_bytes, 4096);
+    assert_eq!(from_toml.storage.max_testcase_uncompressed_bytes, 8192);
+
+    let from_env = ApiConfig::from_toml_and_lookup(Some(&toml), |key| match key {
+        "STORAGE_MAX_TESTCASE_ARCHIVE_BYTES" => Some("2048".to_owned()),
+        "STORAGE_MAX_TESTCASE_UNCOMPRESSED_BYTES" => Some("16384".to_owned()),
+        _ => None,
+    })
+    .expect("environment overrides testcase storage TOML");
+    assert_eq!(from_env.storage.max_testcase_archive_bytes, 2048);
+    assert_eq!(from_env.storage.max_testcase_uncompressed_bytes, 16384);
+
+    for invalid in [
+        "[storage]\nmax_testcase_archive_bytes = 0",
+        "[storage]\nmax_testcase_uncompressed_bytes = 0",
+        "[storage]\nmax_testcase_archive_bytes = 8192\nmax_testcase_uncompressed_bytes = 4096",
+    ] {
+        assert!(ApiConfig::from_toml_and_lookup(Some(invalid), |_| None).is_err());
+    }
+    assert!(ApiConfig::from_toml_and_lookup(Some(API), |key| {
+        (key == "STORAGE_MAX_TESTCASE_ARCHIVE_BYTES").then(|| "0".to_owned())
+    })
+    .is_err());
+    assert!(ApiConfig::from_toml_and_lookup(Some(API), |key| {
+        (key == "STORAGE_MAX_TESTCASE_UNCOMPRESSED_BYTES").then(|| "104857599".to_owned())
+    })
+    .is_err());
 }
 
 #[test]

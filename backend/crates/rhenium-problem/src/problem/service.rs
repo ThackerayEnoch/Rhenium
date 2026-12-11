@@ -1,0 +1,304 @@
+use rhenium_auth::{perm, AuthSession, PolicyGuard};
+use rhenium_core::{AppError, AppResult, ErrorCode, ProblemId, RequestContext, UserId};
+use rhenium_infra::db::{is_unique_violation, PgPool};
+use sqlx::{Postgres, Transaction};
+
+use super::{
+    catalog,
+    dto::{ProblemListItemDto, ProblemWrite},
+};
+
+pub fn validate_problem(input: &ProblemWrite) -> AppResult<ProblemWrite> {
+    let display_id = input
+        .display_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let invalid_text = |value: Option<&str>| value.is_some_and(|text| text.contains('\0'));
+    if input.title.trim().is_empty()
+        || input.title.trim().chars().count() > 128
+        || input.title.contains('\0')
+        || display_id.is_some_and(|value| {
+            value.len() > 32
+                || !value.is_ascii()
+                || !value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        })
+        || !matches!(input.visibility, 1 | 2)
+        || !matches!(input.judge_mode.as_str(), "default" | "spj" | "interactive")
+        || !(100..=30_000).contains(&input.time_limit_ms)
+        || !(16..=2_048).contains(&input.memory_limit_mb)
+        || !(16..=2_048).contains(&input.stack_limit_mb)
+        || input.examples.len() > 20
+        || input.examples.iter().any(|example| {
+            example.input.len() > 65_536
+                || example.output.len() > 65_536
+                || example.input.contains('\0')
+                || example.output.contains('\0')
+        })
+        || input.language_ids.is_empty()
+        || input.language_ids.len() > 50
+        || input.tag_ids.len() > 20
+        || input
+            .description
+            .as_deref()
+            .is_some_and(|value| value.contains('\0'))
+        || input
+            .input_desc
+            .as_deref()
+            .is_some_and(|value| value.contains('\0'))
+        || input
+            .output_desc
+            .as_deref()
+            .is_some_and(|value| value.contains('\0'))
+        || input
+            .hint
+            .as_deref()
+            .is_some_and(|value| value.contains('\0'))
+        || input
+            .spj_code
+            .as_deref()
+            .is_some_and(|value| value.len() > 65_536 || value.contains('\0'))
+        || invalid_text(input.spj_language.as_deref())
+        || input
+            .spj_language
+            .as_deref()
+            .is_some_and(|value| value.chars().count() > 16)
+    {
+        return Err(crate::shared::validation_error("invalid problem fields"));
+    }
+    if input.judge_mode != "default"
+        && (input
+            .spj_code
+            .as_deref()
+            .is_none_or(|code| code.trim().is_empty())
+            || input
+                .spj_language
+                .as_deref()
+                .is_none_or(|language| language.trim().is_empty()))
+    {
+        return Err(crate::shared::validation_error("SPJ fields are required"));
+    }
+    let mut output = input.clone();
+    if output.judge_mode == "default" {
+        output.spj_code = None;
+        output.spj_language = None;
+    }
+    output.title = input.title.trim().to_owned();
+    output.display_id = display_id.map(str::to_owned);
+    output.language_ids.sort_unstable();
+    output.language_ids.dedup();
+    output.tag_ids.sort_unstable();
+    output.tag_ids.dedup();
+    Ok(output)
+}
+
+pub fn judge_configuration_changed(old: &ProblemWrite, new: &ProblemWrite) -> bool {
+    old.judge_mode != new.judge_mode
+        || old.spj_code != new.spj_code
+        || old.spj_language != new.spj_language
+        || old.time_limit_ms != new.time_limit_ms
+        || old.memory_limit_mb != new.memory_limit_mb
+        || old.stack_limit_mb != new.stack_limit_mb
+        || old.remove_end_blank != new.remove_end_blank
+        || {
+            let mut old_ids = old.language_ids.clone();
+            old_ids.sort_unstable();
+            old_ids.dedup();
+            let mut new_ids = new.language_ids.clone();
+            new_ids.sort_unstable();
+            new_ids.dedup();
+            old_ids != new_ids
+        }
+}
+
+async fn validate_references(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ProblemWrite,
+) -> AppResult<()> {
+    let languages_valid: bool = sqlx::query_scalar(
+        "SELECT COUNT(*) = cardinality($1::bigint[]) FROM
+         (SELECT id FROM language WHERE id = ANY($1) AND is_enabled = TRUE FOR SHARE) AS matched",
+    )
+    .bind(&request.language_ids)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    if !languages_valid {
+        return Err(AppError::biz(
+            ErrorCode::SubmissionLanguageUnsupported,
+            "题目包含未启用的编程语言",
+        ));
+    }
+    let tags_valid: bool = sqlx::query_scalar(
+        "SELECT COUNT(*) = cardinality($1::bigint[]) FROM
+         (SELECT id FROM tag WHERE id = ANY($1) FOR SHARE) AS matched",
+    )
+    .bind(&request.tag_ids)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    if !tags_valid {
+        return Err(crate::shared::validation_error("invalid tag references"));
+    }
+    Ok(())
+}
+
+async fn check_spj_language(
+    tx: &mut Transaction<'_, Postgres>,
+    mode: &str,
+    language: Option<&str>,
+) -> AppResult<()> {
+    if mode == "default" {
+        return Ok(());
+    }
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM language WHERE name=$1 AND is_enabled=TRUE AND is_spj=TRUE)",
+    )
+    .bind(language)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    if found {
+        Ok(())
+    } else {
+        Err(crate::shared::validation_error(
+            "SPJ language is not enabled",
+        ))
+    }
+}
+
+pub(super) async fn create(
+    pool: &PgPool,
+    actor: &AuthSession,
+    context: &RequestContext,
+    request: ProblemWrite,
+) -> AppResult<ProblemListItemDto> {
+    let request = validate_problem(&request)?;
+    let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    validate_references(&mut tx, &request).await?;
+    check_spj_language(
+        &mut tx,
+        &request.judge_mode,
+        request.spj_language.as_deref(),
+    )
+    .await?;
+    let examples = serde_json::to_value(&request.examples).map_err(AppError::internal)?;
+    let id = sqlx::query_scalar::<_, ProblemId>("INSERT INTO problem (display_id,title,description,input_desc,output_desc,examples,hint,visibility,judge_mode,spj_code,spj_language,time_limit_ms,memory_limit_mb,stack_limit_mb,remove_end_blank,code_share,open_case_result,created_by,updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18) RETURNING id")
+        .bind(&request.display_id).bind(&request.title).bind(&request.description).bind(&request.input_desc).bind(&request.output_desc).bind(examples).bind(&request.hint).bind(request.visibility).bind(&request.judge_mode).bind(&request.spj_code).bind(&request.spj_language).bind(request.time_limit_ms).bind(request.memory_limit_mb).bind(request.stack_limit_mb).bind(request.remove_end_blank).bind(request.code_share).bind(request.open_case_result).bind(actor.user_id)
+        .fetch_one(&mut *tx).await.map_err(problem_write_error)?;
+    sqlx::query("INSERT INTO problem_statistics (problem_id) VALUES ($1)")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    insert_links(&mut tx, id, &request).await?;
+    crate::shared::record_admin_operation(
+        &mut tx,
+        actor.user_id,
+        "CREATE",
+        "problem",
+        Some(id.get()),
+        "创建题目",
+        None,
+        context,
+    )
+    .await?;
+    let item = catalog::list_item(&mut tx, id).await?;
+    tx.commit().await.map_err(AppError::internal)?;
+    Ok(item)
+}
+
+pub(super) async fn update(
+    pool: &PgPool,
+    id: ProblemId,
+    actor: &AuthSession,
+    context: &RequestContext,
+    request: ProblemWrite,
+) -> AppResult<ProblemListItemDto> {
+    let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    let (owner, old_visibility): (UserId, i16) =
+        sqlx::query_as("SELECT created_by, visibility FROM problem WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    PolicyGuard::require_owner_or_permission(actor, owner, perm::PROBLEM_UPDATE_ALL)?;
+    let request = validate_problem(&request)?;
+    validate_references(&mut tx, &request).await?;
+    check_spj_language(
+        &mut tx,
+        &request.judge_mode,
+        request.spj_language.as_deref(),
+    )
+    .await?;
+    if old_visibility == 2 && request.visibility == 1 {
+        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM contest_problem cp JOIN contest c ON c.id=cp.contest_id WHERE cp.problem_id=$1 AND c.is_visible=TRUE AND c.end_time>NOW())").bind(id).fetch_one(&mut *tx).await.map_err(AppError::internal)?;
+        if active {
+            return Err(AppError::biz(
+                ErrorCode::ProblemLockedByActiveContest,
+                "题目关联进行中的比赛，暂不能公开",
+            ));
+        }
+    }
+    let examples = serde_json::to_value(&request.examples).map_err(AppError::internal)?;
+    sqlx::query("UPDATE problem SET display_id=$1,title=$2,description=$3,input_desc=$4,output_desc=$5,examples=$6,hint=$7,visibility=$8,judge_mode=$9,spj_code=$10,spj_language=$11,time_limit_ms=$12,memory_limit_mb=$13,stack_limit_mb=$14,remove_end_blank=$15,code_share=$16,open_case_result=$17,updated_by=$18,judge_version=judge_version+CASE WHEN judge_mode IS DISTINCT FROM $9 OR spj_code IS DISTINCT FROM $10 OR spj_language IS DISTINCT FROM $11 OR time_limit_ms IS DISTINCT FROM $12 OR memory_limit_mb IS DISTINCT FROM $13 OR stack_limit_mb IS DISTINCT FROM $14 OR remove_end_blank IS DISTINCT FROM $15 OR EXISTS (SELECT language_id FROM problem_language WHERE problem_id=$19 EXCEPT SELECT unnest($20::bigint[])) OR EXISTS (SELECT unnest($20::bigint[]) EXCEPT SELECT language_id FROM problem_language WHERE problem_id=$19) THEN 1 ELSE 0 END WHERE id=$19")
+        .bind(&request.display_id).bind(&request.title).bind(&request.description).bind(&request.input_desc).bind(&request.output_desc).bind(examples).bind(&request.hint).bind(request.visibility).bind(&request.judge_mode).bind(&request.spj_code).bind(&request.spj_language).bind(request.time_limit_ms).bind(request.memory_limit_mb).bind(request.stack_limit_mb).bind(request.remove_end_blank).bind(request.code_share).bind(request.open_case_result).bind(actor.user_id).bind(id).bind(&request.language_ids).execute(&mut *tx).await.map_err(problem_write_error)?;
+    sqlx::query("DELETE FROM problem_language WHERE problem_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    sqlx::query("DELETE FROM problem_tag WHERE problem_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    insert_links(&mut tx, id, &request).await?;
+    crate::shared::record_admin_operation(
+        &mut tx,
+        actor.user_id,
+        "UPDATE",
+        "problem",
+        Some(id.get()),
+        "更新题目",
+        None,
+        context,
+    )
+    .await?;
+    let item = catalog::list_item(&mut tx, id).await?;
+    tx.commit().await.map_err(AppError::internal)?;
+    Ok(item)
+}
+
+async fn insert_links(
+    tx: &mut Transaction<'_, Postgres>,
+    id: ProblemId,
+    request: &ProblemWrite,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO problem_language (problem_id,language_id) SELECT $1, unnest($2::bigint[])",
+    )
+    .bind(id)
+    .bind(&request.language_ids)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    sqlx::query("INSERT INTO problem_tag (problem_id,tag_id) SELECT $1, unnest($2::bigint[])")
+        .bind(id)
+        .bind(&request.tag_ids)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::internal)?;
+    Ok(())
+}
+
+fn problem_write_error(error: sqlx::Error) -> AppError {
+    if is_unique_violation(&error, Some("uk_problem_display_id")) {
+        AppError::biz(ErrorCode::ProblemAlreadyExists, "题目编号已存在")
+    } else {
+        AppError::internal(error)
+    }
+}

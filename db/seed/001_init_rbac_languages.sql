@@ -115,12 +115,15 @@ VALUES
     ('View all problems', 'problem:view:all', 'View all problems', TRUE),
     ('Create problems', 'problem:create', 'Create problem definitions', TRUE),
     ('Update problems', 'problem:update', 'Update problem definitions', TRUE),
+    ('Update all problems', 'problem:update:all', 'Update problems across authors', TRUE),
     ('Manage problem testcases', 'problem:testcase:manage', 'Manage problem testcases', TRUE),
+    ('Manage all problem testcases', 'problem:testcase:manage:all', 'Manage testcases across authors', TRUE),
     ('Manage tags', 'tag:manage', 'Create and update problem tags', TRUE),
     ('View contests', 'contest:view', 'View available contests', TRUE),
     ('View all contests', 'contest:view:all', 'View all contests', TRUE),
     ('Create contests', 'contest:create', 'Create contest definitions', TRUE),
     ('Update contests', 'contest:update', 'Update contest definitions', TRUE),
+    ('Update all contests', 'contest:update:all', 'Update contests across authors', TRUE),
     ('View all submissions', 'submission:view:all', 'View all submissions', TRUE),
     ('Rejudge submissions', 'judge:rejudge', 'Rejudge submissions', TRUE),
     ('View monitor', 'monitor:view', 'View administrator monitor', TRUE)
@@ -131,6 +134,12 @@ SELECT setval(
     COALESCE((SELECT MAX(id) FROM permission), 1),
     TRUE
 );
+
+-- Revoke the prior collaborator grant when applying this seed to an existing database.
+DELETE FROM role_permission AS rp
+USING role AS r, permission AS p
+WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  AND r.code = 'collaborator' AND p.code = 'problem:update';
 
 INSERT INTO role_permission (role_id, permission_id)
 SELECT r.id, p.id
@@ -143,13 +152,14 @@ JOIN permission AS p ON
         'online:view', 'online:delete', 'login_log:view', 'whitelist:view', 'whitelist:manage',
         'notice:view', 'notice:manage', 'issue:view:all', 'issue:manage', 'system_config:view',
         'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
-        'problem:testcase:manage', 'tag:manage',
-        'contest:view', 'contest:view:all', 'contest:create', 'contest:update',
+        'problem:update:all', 'problem:testcase:manage', 'problem:testcase:manage:all', 'tag:manage',
+        'contest:view', 'contest:view:all', 'contest:create', 'contest:update', 'contest:update:all',
         'submission:view:all', 'judge:rejudge', 'monitor:view'
     ))
     OR (r.code = 'problem_editor' AND p.code IN (
         'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
-        'problem:testcase:manage', 'tag:manage', 'notice:view', 'issue:view:all'
+        'problem:update:all', 'problem:testcase:manage', 'problem:testcase:manage:all',
+        'tag:manage', 'notice:view', 'issue:view:all'
     ))
     OR (r.code = 'teacher' AND p.code IN (
         'user:view:all', 'user:create', 'problem:view', 'problem:view:all', 'problem:create',
@@ -158,7 +168,7 @@ JOIN permission AS p ON
         'submission:view:all', 'judge:rejudge', 'notice:view', 'issue:view:all', 'issue:manage'
     ))
     OR (r.code = 'collaborator' AND p.code IN (
-        'problem:view', 'problem:view:all', 'problem:update', 'contest:view',
+        'problem:view', 'problem:view:all', 'contest:view',
         'contest:view:all', 'contest:update', 'submission:view:all', 'notice:view', 'issue:view:all'
     ))
     OR (r.code = 'user' AND p.code IN (

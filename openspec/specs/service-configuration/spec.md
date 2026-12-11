@@ -51,7 +51,7 @@ Tracked service configuration templates (`config/api.example.toml` and `config/j
 
 #### Scenario: API configuration exposes deployment and business-tunable sections
 - **WHEN** API configuration is loaded from TOML and environment variables
-- **THEN** it provides validated settings for server, HTTP governance, PostgreSQL pool, RabbitMQ prefetch, storage (`data_dir`, `max_image_bytes`), and auth (`session`, `login_guard`, `password` length policy)
+- **THEN** it provides validated settings for server, HTTP governance, PostgreSQL pool, RabbitMQ prefetch, storage (`data_dir`, `max_image_bytes`, `max_testcase_archive_bytes`, `max_testcase_uncompressed_bytes`), and auth (`session`, `login_guard`, `password` length policy)
 - **AND** it does not require judger-only settings
 
 #### Scenario: Judger configuration exposes judger deployment sections only
@@ -66,3 +66,10 @@ Tracked service configuration templates (`config/api.example.toml` and `config/j
 - **WHEN** `ApiConfig` loads with default settings
 - **THEN** `auth.session.cookie_secure` is `false`
 - **AND** setting `cookie_secure = true` in TOML or `AUTH_SESSION_COOKIE_SECURE=true` in the environment enables `Secure` on login/logout `Set-Cookie` headers
+
+### Requirement: Storage configuration externalizes testcase archive and uncompressed size limits
+`StorageConfig` in `ApiConfig` MUST support `max_testcase_archive_bytes` (default 100 MiB, env `STORAGE_MAX_TESTCASE_ARCHIVE_BYTES`) and `max_testcase_uncompressed_bytes` (default 256 MiB, env `STORAGE_MAX_TESTCASE_UNCOMPRESSED_BYTES`) under `[storage]` in `config/api.example.toml`, rejecting zero values or `max_testcase_uncompressed_bytes < max_testcase_archive_bytes`.
+
+#### Scenario: Testcase storage limits honor TOML, environment precedence, and validation bounds
+- **WHEN** `ApiConfig` loads `[storage]` limits from TOML and environment overrides
+- **THEN** `STORAGE_MAX_TESTCASE_ARCHIVE_BYTES` and `STORAGE_MAX_TESTCASE_UNCOMPRESSED_BYTES` override TOML values and fail fast when zero or when uncompressed limit is smaller than archive limit

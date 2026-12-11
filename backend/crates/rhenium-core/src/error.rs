@@ -45,10 +45,13 @@ pub enum ErrorCode {
     UserPasswordMismatch,
 
     ProblemNotFound,
+    ProblemAlreadyExists,
     ProblemHidden,
     ProblemLockedByActiveContest,
     ProblemTestcaseMissing,
     ProblemTestcaseInvalid,
+    TagNotFound,
+    TagAlreadyExists,
 
     ContestNotFound,
     ContestNotStarted,
@@ -103,6 +106,7 @@ impl ErrorCode {
             | Self::RoleNotFound
             | Self::ProblemNotFound
             | Self::ProblemTestcaseMissing
+            | Self::TagNotFound
             | Self::ContestNotFound
             | Self::SubmissionNotFound
             | Self::FileNotFound
@@ -111,6 +115,8 @@ impl ErrorCode {
             | Self::ConfigNotFound => StatusCode::NOT_FOUND,
 
             Self::UserAlreadyExists
+            | Self::ProblemAlreadyExists
+            | Self::TagAlreadyExists
             | Self::ContestAlreadyRegistered
             | Self::NoticeAlreadyExists => StatusCode::CONFLICT,
             Self::RateLimitExceeded => StatusCode::TOO_MANY_REQUESTS,
@@ -244,6 +250,9 @@ mod tests {
             (ErrorCode::PermForbidden, StatusCode::FORBIDDEN),
             (ErrorCode::UserNotFound, StatusCode::NOT_FOUND),
             (ErrorCode::RoleNotFound, StatusCode::NOT_FOUND),
+            (ErrorCode::TagNotFound, StatusCode::NOT_FOUND),
+            (ErrorCode::ProblemAlreadyExists, StatusCode::CONFLICT),
+            (ErrorCode::TagAlreadyExists, StatusCode::CONFLICT),
             (ErrorCode::ConfigNotFound, StatusCode::NOT_FOUND),
             (ErrorCode::NoticeAlreadyExists, StatusCode::CONFLICT),
             (ErrorCode::UserAlreadyExists, StatusCode::CONFLICT),

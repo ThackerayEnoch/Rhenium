@@ -40,12 +40,15 @@ pub mod perm {
     pub const PROBLEM_VIEW_ALL: &str = "problem:view:all";
     pub const PROBLEM_CREATE: &str = "problem:create";
     pub const PROBLEM_UPDATE: &str = "problem:update";
+    pub const PROBLEM_UPDATE_ALL: &str = "problem:update:all";
     pub const PROBLEM_TESTCASE_MANAGE: &str = "problem:testcase:manage";
+    pub const PROBLEM_TESTCASE_MANAGE_ALL: &str = "problem:testcase:manage:all";
     pub const TAG_MANAGE: &str = "tag:manage";
     pub const CONTEST_VIEW: &str = "contest:view";
     pub const CONTEST_VIEW_ALL: &str = "contest:view:all";
     pub const CONTEST_CREATE: &str = "contest:create";
     pub const CONTEST_UPDATE: &str = "contest:update";
+    pub const CONTEST_UPDATE_ALL: &str = "contest:update:all";
     pub const SUBMISSION_VIEW_ALL: &str = "submission:view:all";
     pub const JUDGE_REJUDGE: &str = "judge:rejudge";
     pub const MONITOR_VIEW: &str = "monitor:view";

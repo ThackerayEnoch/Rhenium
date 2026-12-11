@@ -593,6 +593,674 @@
         ]
       }
     },
+    "/api/admin/problems": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "list_admin",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "judge_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProblemPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProblemWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProblemListItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/problems/{id}": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "get_admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminProblemDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProblemWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProblemListItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/problems/{id}/testcases": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_TestcaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestcaseWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TestcaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/problems/{id}/testcases/export": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "export",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/problems/{id}/testcases/upload": {
+      "post": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "upload_zip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TestcaseZipUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_TestcaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/problems/{id}/testcases/{case_id}": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TestcasePreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestcaseUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TestcaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/problems/{id}/testcases/{case_id}/download": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/problems/{id}/testcases/{case_id}/files": {
+      "put": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "replace_files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TestcaseReplaceFilesForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TestcaseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/roles": {
       "get": {
         "tags": [
@@ -827,6 +1495,207 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_SystemConfigDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/tags": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "list_admin",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_AdminTagDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminTagDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/tags/{id}": {
+      "put": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminTagDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/uploads/problem": {
+      "post": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "upload",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ProblemImageUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProblemImageDto"
                 }
               }
             }
@@ -1567,6 +2436,26 @@
         ]
       }
     },
+    "/api/languages": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_LanguageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/notices": {
       "get": {
         "tags": [
@@ -1639,24 +2528,119 @@
         }
       }
     },
-    "/api/problem/ping": {
+    "/api/problems": {
       "get": {
         "tags": [
           "problem"
         ],
-        "operationId": "ping_problem",
+        "operationId": "list_public",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Problem module health check",
+            "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_String"
+                  "$ref": "#/components/schemas/ApiResponse_ProblemPageDto"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/problems/{id}": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "get_public",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProblemDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/submission/ping": {
@@ -1700,6 +2684,39 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicSystemConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tags": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "list_public",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_TagDto"
                 }
               }
             }
@@ -2138,6 +3155,85 @@
           }
         }
       },
+      "AdminProblemDetailDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProblemDetailDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "created_by",
+              "updated_by",
+              "language_ids",
+              "testcase_count"
+            ],
+            "properties": {
+              "created_by": {
+                "$ref": "#/components/schemas/UserId"
+              },
+              "language_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "spj_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "spj_language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "testcase_count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "updated_by": {
+                "$ref": "#/components/schemas/UserId"
+              }
+            }
+          }
+        ]
+      },
+      "AdminTagDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_enabled"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "AdminUpdateUserRequest": {
         "type": "object",
         "properties": {
@@ -2301,6 +3397,123 @@
             }
           }
         ]
+      },
+      "ApiResponse_AdminProblemDetailDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProblemDetailDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "created_by",
+                  "updated_by",
+                  "language_ids",
+                  "testcase_count"
+                ],
+                "properties": {
+                  "created_by": {
+                    "$ref": "#/components/schemas/UserId"
+                  },
+                  "language_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "spj_code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "spj_language": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "testcase_count": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "updated_by": {
+                    "$ref": "#/components/schemas/UserId"
+                  }
+                }
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_AdminTagDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "is_enabled"
+            ],
+            "properties": {
+              "color": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "is_enabled": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
       },
       "ApiResponse_AdminUserDto": {
         "type": "object",
@@ -3755,6 +4968,317 @@
           }
         }
       },
+      "ApiResponse_ProblemDetailDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "examples",
+              "visibility",
+              "judge_mode",
+              "time_limit_ms",
+              "memory_limit_mb",
+              "stack_limit_mb",
+              "remove_end_blank",
+              "code_share",
+              "open_case_result",
+              "judge_version",
+              "submission_count",
+              "ac_count",
+              "languages",
+              "tags"
+            ],
+            "properties": {
+              "ac_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "code_share": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "display_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "examples": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProblemExampleDto"
+                }
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "input_desc": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "judge_mode": {
+                "type": "string"
+              },
+              "judge_version": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "languages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LanguageDto"
+                }
+              },
+              "memory_limit_mb": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "open_case_result": {
+                "type": "boolean"
+              },
+              "output_desc": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "remove_end_blank": {
+                "type": "boolean"
+              },
+              "stack_limit_mb": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "submission_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TagDto"
+                }
+              },
+              "time_limit_ms": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "title": {
+                "type": "string"
+              },
+              "visibility": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ProblemImageDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "filename",
+              "url",
+              "content_type",
+              "size_bytes"
+            ],
+            "properties": {
+              "content_type": {
+                "type": "string"
+              },
+              "filename": {
+                "type": "string"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ProblemListItemDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "visibility",
+              "judge_mode",
+              "time_limit_ms",
+              "memory_limit_mb",
+              "judge_version",
+              "submission_count",
+              "ac_count",
+              "tags"
+            ],
+            "properties": {
+              "ac_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "display_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "judge_mode": {
+                "type": "string"
+              },
+              "judge_version": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "memory_limit_mb": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "submission_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TagDto"
+                }
+              },
+              "time_limit_ms": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "title": {
+                "type": "string"
+              },
+              "visibility": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ProblemPageDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProblemListItemDto"
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_PublicUserProfileDto": {
         "type": "object",
         "required": [
@@ -3940,6 +5464,138 @@
           }
         }
       },
+      "ApiResponse_TestcaseDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "problem_id",
+              "input_file",
+              "output_file",
+              "sort_order",
+              "is_enabled",
+              "input_size_bytes",
+              "output_size_bytes",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "input_file": {
+                "type": "string"
+              },
+              "input_size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "is_enabled": {
+                "type": "boolean"
+              },
+              "output_file": {
+                "type": "string"
+              },
+              "output_size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "problem_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "sort_order": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "updated_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_TestcasePreviewDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "input_content",
+              "output_content",
+              "input_size_bytes",
+              "output_size_bytes",
+              "input_truncated",
+              "output_truncated"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "input_content": {
+                "type": "string"
+              },
+              "input_size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "input_truncated": {
+                "type": "boolean"
+              },
+              "output_content": {
+                "type": "string"
+              },
+              "output_size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "output_truncated": {
+                "type": "boolean"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_UploadMediaDto": {
         "type": "object",
         "required": [
@@ -3972,6 +5628,119 @@
               },
               "url": {
                 "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_AdminTagDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "is_enabled"
+              ],
+              "properties": {
+                "color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "is_enabled": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_LanguageDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "is_spj",
+                "sort_order"
+              ],
+              "properties": {
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "is_spj": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "sort_order": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "starter_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
               }
             }
           },
@@ -4173,6 +5942,132 @@
                 },
                 "value": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_TagDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_TestcaseDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "problem_id",
+                "input_file",
+                "output_file",
+                "sort_order",
+                "is_enabled",
+                "input_size_bytes",
+                "output_size_bytes",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "input_file": {
+                  "type": "string"
+                },
+                "input_size_bytes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "is_enabled": {
+                  "type": "boolean"
+                },
+                "output_file": {
+                  "type": "string"
+                },
+                "output_size_bytes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "problem_id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "sort_order": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "updated_at": {
+                  "$ref": "#/components/schemas/UtcDateTime"
                 }
               }
             }
@@ -4809,10 +6704,13 @@
           "USER_ALREADY_EXISTS",
           "USER_PASSWORD_MISMATCH",
           "PROBLEM_NOT_FOUND",
+          "PROBLEM_ALREADY_EXISTS",
           "PROBLEM_HIDDEN",
           "PROBLEM_LOCKED_BY_ACTIVE_CONTEST",
           "PROBLEM_TESTCASE_MISSING",
           "PROBLEM_TESTCASE_INVALID",
+          "TAG_NOT_FOUND",
+          "TAG_ALREADY_EXISTS",
           "CONTEST_NOT_FOUND",
           "CONTEST_NOT_STARTED",
           "CONTEST_ENDED",
@@ -5171,6 +7069,43 @@
           }
         }
       },
+      "LanguageDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_spj",
+          "sort_order"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_spj": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "starter_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "LoginLogDto": {
         "type": "object",
         "required": [
@@ -5489,30 +7424,385 @@
           }
         }
       },
-      "ProblemId": {
-        "type": "integer",
-        "format": "int64",
-        "description": "Non-zero positive problem identifier (`problem.id`)."
-      },
-      "ProblemSummaryDto": {
+      "ProblemDetailDto": {
         "type": "object",
         "required": [
           "id",
           "title",
-          "judge_version"
+          "examples",
+          "visibility",
+          "judge_mode",
+          "time_limit_ms",
+          "memory_limit_mb",
+          "stack_limit_mb",
+          "remove_end_blank",
+          "code_share",
+          "open_case_result",
+          "judge_version",
+          "submission_count",
+          "ac_count",
+          "languages",
+          "tags"
         ],
         "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "code_share": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemExampleDto"
+            }
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
-            "$ref": "#/components/schemas/ProblemId"
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_desc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "judge_mode": {
+            "type": "string"
           },
           "judge_version": {
             "type": "integer",
             "format": "int64"
           },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LanguageDto"
+            }
+          },
+          "memory_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "open_case_result": {
+            "type": "boolean"
+          },
+          "output_desc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remove_end_blank": {
+            "type": "boolean"
+          },
+          "stack_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagDto"
+            }
+          },
+          "time_limit_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
           "title": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ProblemExampleDto": {
+        "type": "object",
+        "required": [
+          "input",
+          "output"
+        ],
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "output": {
             "type": "string"
           }
         }
+      },
+      "ProblemId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Non-zero positive problem identifier (`problem.id`)."
+      },
+      "ProblemImageDto": {
+        "type": "object",
+        "required": [
+          "filename",
+          "url",
+          "content_type",
+          "size_bytes"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ProblemImageUploadForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      },
+      "ProblemListItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "visibility",
+          "judge_mode",
+          "time_limit_ms",
+          "memory_limit_mb",
+          "judge_version",
+          "submission_count",
+          "ac_count",
+          "tags"
+        ],
+        "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "display_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "judge_mode": {
+            "type": "string"
+          },
+          "judge_version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "memory_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagDto"
+            }
+          },
+          "time_limit_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ProblemPageDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemListItemDto"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ProblemWrite": {
+        "type": "object",
+        "required": [
+          "title",
+          "examples",
+          "visibility",
+          "judge_mode",
+          "time_limit_ms",
+          "memory_limit_mb",
+          "stack_limit_mb",
+          "remove_end_blank",
+          "code_share",
+          "open_case_result",
+          "language_ids",
+          "tag_ids"
+        ],
+        "properties": {
+          "code_share": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemExampleDto"
+            }
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input_desc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "judge_mode": {
+            "type": "string"
+          },
+          "language_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "memory_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "open_case_result": {
+            "type": "boolean"
+          },
+          "output_desc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remove_end_blank": {
+            "type": "boolean"
+          },
+          "spj_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spj_language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stack_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "time_limit_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "PublicSystemConfigResponse": {
         "type": "object",
@@ -5759,6 +8049,255 @@
           },
           "value": {
             "type": "object"
+          }
+        }
+      },
+      "TagDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TagWrite": {
+        "type": "object",
+        "required": [
+          "name",
+          "is_enabled"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TestcaseDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "problem_id",
+          "input_file",
+          "output_file",
+          "sort_order",
+          "is_enabled",
+          "input_size_bytes",
+          "output_size_bytes",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_file": {
+            "type": "string"
+          },
+          "input_size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "output_file": {
+            "type": "string"
+          },
+          "output_size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "problem_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          }
+        }
+      },
+      "TestcasePreviewDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "input_content",
+          "output_content",
+          "input_size_bytes",
+          "output_size_bytes",
+          "input_truncated",
+          "output_truncated"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_content": {
+            "type": "string"
+          },
+          "input_size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "input_truncated": {
+            "type": "boolean"
+          },
+          "output_content": {
+            "type": "string"
+          },
+          "output_size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "output_truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TestcaseReplaceFilesForm": {
+        "type": "object",
+        "properties": {
+          "input_file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "binary"
+          },
+          "output_file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "binary"
+          }
+        }
+      },
+      "TestcaseUpdate": {
+        "type": "object",
+        "properties": {
+          "input_content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "output_content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TestcaseWrite": {
+        "type": "object",
+        "required": [
+          "input_content",
+          "output_content",
+          "sort_order",
+          "is_enabled"
+        ],
+        "properties": {
+          "input_content": {
+            "type": "string"
+          },
+          "input_file": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_enabled": {
+            "type": "boolean"
+          },
+          "output_content": {
+            "type": "string"
+          },
+          "output_file": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TestcaseZipUploadForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
           }
         }
       },

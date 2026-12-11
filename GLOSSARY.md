@@ -83,5 +83,39 @@ A keyed dynamic platform setting stored as structured JSON (`site.basic`, `auth.
 _Avoid_: Env variable, static TOML config
 
 **Media Upload**:
-A validated image file (avatar, site asset, or issue attachment) stored on local disk under a categorized upload directory with a random UUID filename and served with path-traversal protection and `nosniff` headers.
+A validated image file (avatar, site asset, issue attachment, or problem statement asset) stored on local disk under a categorized upload directory with a random UUID filename and served with path-traversal protection and `nosniff` headers.
 _Avoid_: Blob column, raw file path
+
+## Problem & Judge Catalog
+
+**Problem**:
+An algorithmic task identified by an internal ID and an optional unique display code, containing its statement, I/O format, sample pairs, resource limits, **Judge Mode**, allowed **Languages**, and **Tags**. A **Problem** is never deleted; visibility is retracted by switching its **Problem Visibility** to hidden.
+_Avoid_: Question, exercise, `problem_info`
+
+**Problem Visibility**:
+The access state of a **Problem**: `1` (publicly visible in the catalog) or `2` (hidden draft or contest-reserved problem, returning `403 ProblemHidden` to callers lacking `problem:view:all`).
+_Avoid_: Soft delete flag, `is_deleted`
+
+**Judge Mode**:
+The evaluation strategy of a **Problem**: `default` (standard text comparison), `spj` (Special Judge checker), or `interactive` (interactive interactor); `spj` and `interactive` require non-empty checker source code paired with an enabled SPJ-capable **Language**.
+_Avoid_: Checker type, judge flag
+
+**Judge Version**:
+A monotonically increasing integer on a **Problem** that increments atomically whenever judge-affecting limits, **Judge Mode**/SPJ settings, allowed **Languages**, or **Testcases** change, enabling lock-free downstream cache invalidation without caching testcase bytes in Redis.
+_Avoid_: ETag only, cache timestamp
+
+**Testcase**:
+An ordered input/output file pair (`*.in` and `*.out`) stored on local disk under a **Problem**'s testcase directory and indexed in PostgreSQL, validated against path traversal and archive bombs on upload and never cached by content in Redis.
+_Avoid_: Sample, example, test data blob
+
+**Language**:
+A curated, read-only programming language entry defining display metadata, starter code template, SPJ capability, and display order; server-side compile commands are never exposed to API clients.
+_Avoid_: Compiler config, remote language
+
+**Tag**:
+A reusable classification label (unique name, `#RRGGBB` color, enabled state) bound to **Problems** and **Issues** for filtering and organization.
+_Avoid_: Category, topic string
+
+**Active Contest Lock**:
+The anti-leak guard that rejects changing a **Problem**'s **Problem Visibility** from hidden (`2`) to public (`1`) while the **Problem** is linked to any visible contest whose end time has not yet passed.
+_Avoid_: Contest freeze, problem archive lock

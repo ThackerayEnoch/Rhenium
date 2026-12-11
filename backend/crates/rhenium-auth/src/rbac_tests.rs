@@ -39,12 +39,15 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         perm::PROBLEM_VIEW_ALL,
         perm::PROBLEM_CREATE,
         perm::PROBLEM_UPDATE,
+        perm::PROBLEM_UPDATE_ALL,
         perm::PROBLEM_TESTCASE_MANAGE,
+        perm::PROBLEM_TESTCASE_MANAGE_ALL,
         perm::TAG_MANAGE,
         perm::CONTEST_VIEW,
         perm::CONTEST_VIEW_ALL,
         perm::CONTEST_CREATE,
         perm::CONTEST_UPDATE,
+        perm::CONTEST_UPDATE_ALL,
         perm::SUBMISSION_VIEW_ALL,
         perm::JUDGE_REJUDGE,
         perm::MONITOR_VIEW,
@@ -58,7 +61,7 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         role::USER,
     ];
 
-    assert_eq!(permissions.len(), 34);
+    assert_eq!(permissions.len(), 37);
     for removed in ["'user:delete'", "'problem:delete'", "'contest:delete'"] {
         assert!(!seed.contains(removed));
     }
@@ -73,6 +76,51 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
     }
     assert!(seed.contains("ON CONFLICT (code) DO NOTHING"));
     assert!(seed.contains("ON CONFLICT (role_id, permission_id) DO NOTHING"));
+    let bindings = seed
+        .split("INSERT INTO role_permission (role_id, permission_id)")
+        .nth(1)
+        .expect("role permission insert");
+    let collaborator = bindings
+        .split("r.code = 'collaborator'")
+        .nth(1)
+        .expect("collaborator role binding")
+        .split("))")
+        .next()
+        .expect("collaborator grant list");
+    assert!(collaborator.contains("'problem:view:all'"));
+    assert!(!collaborator.contains("'problem:update'"));
+    let teacher = bindings
+        .split("r.code = 'teacher'")
+        .nth(1)
+        .expect("teacher role binding")
+        .split("))")
+        .next()
+        .expect("teacher grant list");
+    for permission in [
+        perm::PROBLEM_UPDATE,
+        perm::PROBLEM_TESTCASE_MANAGE,
+        perm::TAG_MANAGE,
+        perm::CONTEST_UPDATE,
+    ] {
+        assert!(teacher.contains(&format!("'{permission}'")));
+    }
+    assert!(!teacher.contains(perm::PROBLEM_UPDATE_ALL));
+    assert!(!teacher.contains(perm::PROBLEM_TESTCASE_MANAGE_ALL));
+    assert!(!teacher.contains(perm::CONTEST_UPDATE_ALL));
+    for role_code in ["admin", "problem_editor"] {
+        let grants = bindings
+            .split(&format!("r.code = '{role_code}'"))
+            .nth(1)
+            .expect("role binding")
+            .split("))")
+            .next()
+            .expect("grant list");
+        assert!(grants.contains(&format!("'{}'", perm::PROBLEM_UPDATE_ALL)));
+        assert!(grants.contains(&format!("'{}'", perm::PROBLEM_TESTCASE_MANAGE_ALL)));
+        if role_code == "admin" {
+            assert!(grants.contains(&format!("'{}'", perm::CONTEST_UPDATE_ALL)));
+        }
+    }
 }
 
 fn session(user_id: i64, roles: &[&str], perms: &[&str]) -> AuthSession {

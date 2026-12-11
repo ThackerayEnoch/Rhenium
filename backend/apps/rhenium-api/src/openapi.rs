@@ -1,7 +1,6 @@
 use rhenium_auth::AuthSession;
 use rhenium_contest::ContestSummaryDto;
 use rhenium_core::{ErrorCode, JudgeTaskMessage};
-use rhenium_problem::ProblemSummaryDto;
 use rhenium_user::{
     admin, auth, config, ip_policy, issue, notice, profile, rbac, security, shared, upload,
 };
@@ -68,7 +67,28 @@ impl Modify for SecurityAddon {
         security::update_ip_strategy,
         security::parse_ip_strategy_import,
         security::import_ip_strategies,
-        rhenium_problem::ping_problem,
+        rhenium_problem::problem::list_public,
+        rhenium_problem::problem::get_public,
+        rhenium_problem::problem::list_admin,
+        rhenium_problem::problem::get_admin,
+        rhenium_problem::problem::create,
+        rhenium_problem::problem::update,
+        rhenium_problem::tag::list_public,
+        rhenium_problem::tag::list_admin,
+        rhenium_problem::tag::create,
+        rhenium_problem::tag::update,
+        rhenium_problem::tag::remove,
+        rhenium_problem::language::list,
+        rhenium_problem::testcase::list,
+        rhenium_problem::testcase::preview,
+        rhenium_problem::testcase::download,
+        rhenium_problem::testcase::export,
+        rhenium_problem::testcase::create,
+        rhenium_problem::testcase::update,
+        rhenium_problem::testcase::remove,
+        rhenium_problem::testcase::upload_zip,
+        rhenium_problem::testcase::replace_files,
+        rhenium_problem::upload::upload,
         rhenium_contest::ping_contest,
         rhenium_submission::ping_submission,
         rhenium_monitor::ping_monitor,
@@ -137,7 +157,6 @@ impl Modify for SecurityAddon {
         shared::EmptyResponse,
         ip_policy::IpMode,
         ip_policy::IpScope,
-        ProblemSummaryDto,
         ContestSummaryDto,
         JudgeTaskMessage,
         notice::dto::NoticeDto,
@@ -157,6 +176,24 @@ impl Modify for SecurityAddon {
         config::dto::PublicSystemConfigResponse,
         upload::dto::UploadMediaDto,
         upload::dto::ImageUploadForm,
+        rhenium_problem::language::LanguageDto,
+        rhenium_problem::tag::TagDto,
+        rhenium_problem::tag::AdminTagDto,
+        rhenium_problem::tag::TagWrite,
+        rhenium_problem::problem::ProblemExampleDto,
+        rhenium_problem::problem::ProblemWrite,
+        rhenium_problem::problem::ProblemListItemDto,
+        rhenium_problem::problem::ProblemPageDto,
+        rhenium_problem::problem::ProblemDetailDto,
+        rhenium_problem::problem::AdminProblemDetailDto,
+        rhenium_problem::testcase::TestcaseDto,
+        rhenium_problem::testcase::TestcasePreviewDto,
+        rhenium_problem::testcase::TestcaseWrite,
+        rhenium_problem::testcase::TestcaseUpdate,
+        rhenium_problem::testcase::TestcaseZipUploadForm,
+        rhenium_problem::testcase::TestcaseReplaceFilesForm,
+        rhenium_problem::upload::ProblemImageDto,
+        rhenium_problem::upload::ProblemImageUploadForm,
     )),
     modifiers(&SecurityAddon)
 )]
@@ -192,6 +229,27 @@ mod tests {
             "Authorization"
         );
         for (path, method) in [
+            ("/api/admin/tags", "get"),
+            ("/api/admin/tags", "post"),
+            ("/api/admin/tags/{id}", "put"),
+            ("/api/admin/tags/{id}", "delete"),
+            ("/api/admin/problems", "get"),
+            ("/api/admin/problems", "post"),
+            ("/api/admin/problems/{id}", "get"),
+            ("/api/admin/problems/{id}", "put"),
+            ("/api/admin/problems/{id}/testcases", "get"),
+            ("/api/admin/problems/{id}/testcases", "post"),
+            ("/api/admin/problems/{id}/testcases/{case_id}", "get"),
+            ("/api/admin/problems/{id}/testcases/{case_id}", "put"),
+            ("/api/admin/problems/{id}/testcases/{case_id}", "delete"),
+            (
+                "/api/admin/problems/{id}/testcases/{case_id}/download",
+                "get",
+            ),
+            ("/api/admin/problems/{id}/testcases/export", "get"),
+            ("/api/admin/problems/{id}/testcases/upload", "post"),
+            ("/api/admin/problems/{id}/testcases/{case_id}/files", "put"),
+            ("/api/admin/uploads/problem", "post"),
             ("/api/submission/ping", "get"),
             ("/api/admin/monitor/ping", "get"),
             ("/api/users/me", "get"),
@@ -228,7 +286,10 @@ mod tests {
                 .any(|entry| entry == &serde_json::json!({"cookie_auth": []})));
         }
         for (path, method) in [
-            ("/api/problem/ping", "get"),
+            ("/api/languages", "get"),
+            ("/api/tags", "get"),
+            ("/api/problems", "get"),
+            ("/api/problems/{id}", "get"),
             ("/api/contest/ping", "get"),
             ("/api/auth/login", "post"),
             ("/api/auth/register", "post"),
@@ -240,7 +301,15 @@ mod tests {
                 document["paths"][path][method].is_object(),
                 "{method} {path}"
             );
-            assert!(document["paths"][path][method].get("security").is_none());
+            if path == "/api/problems" || path == "/api/problems/{id}" {
+                assert!(document["paths"][path][method]["security"]
+                    .as_array()
+                    .is_some_and(|requirements| requirements
+                        .iter()
+                        .any(|entry| entry == &serde_json::json!({}))));
+            } else {
+                assert!(document["paths"][path][method].get("security").is_none());
+            }
         }
         assert!(document["paths"].get("/api/user/ping").is_none());
         assert!(document["components"]["schemas"]
@@ -252,7 +321,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(operation_count, 51);
+        assert_eq!(operation_count, 72);
     }
 
     #[test]
