@@ -2374,6 +2374,7 @@ dependencies = [
  "axum",
  "dotenvy",
  "redis",
+ "reqwest",
  "rhenium-auth",
  "rhenium-contest",
  "rhenium-core",
@@ -2384,12 +2385,15 @@ dependencies = [
  "rhenium-user",
  "serde",
  "serde_json",
+ "sqlx",
+ "time",
  "tokio",
  "tower",
  "tower-http",
  "tracing",
  "tracing-subscriber",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]

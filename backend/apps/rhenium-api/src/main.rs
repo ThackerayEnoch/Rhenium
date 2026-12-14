@@ -38,7 +38,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = ApiConfig::load_from_env()?;
     let storage = StoragePaths::with_config(&config.storage)?;
+    let storage_for_init = storage.clone();
+    tokio::task::spawn_blocking(move || storage_for_init.ensure_base_dirs())
+        .await
+        .map_err(rhenium_core::AppError::internal)??;
     let (pool, cache, mq) = connect_dependencies(&config).await?;
+    if let Some(bootstrap) = &config.bootstrap_admin {
+        match rhenium_user::bootstrap_sysadmin(
+            &pool,
+            config.auth.password,
+            &bootstrap.username,
+            &bootstrap.password,
+        )
+        .await?
+        {
+            rhenium_user::BootstrapAdminOutcome::Created { user_id, username } => {
+                tracing::info!(user_id = user_id.get(), %username, outcome = "created", "bootstrap sysadmin complete");
+            }
+            rhenium_user::BootstrapAdminOutcome::SkippedExistingSysadmin => {
+                tracing::info!(
+                    outcome = "skipped_existing_sysadmin",
+                    "bootstrap sysadmin complete"
+                );
+            }
+        }
+    }
     let (error_logger, error_log_worker) = SystemErrorLogger::spawn(pool.clone());
     let app_state = AppState {
         pool: pool.clone(),

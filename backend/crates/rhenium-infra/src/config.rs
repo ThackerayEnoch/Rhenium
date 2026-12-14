@@ -170,6 +170,22 @@ impl PasswordPolicyConfig {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct BootstrapAdminConfig {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for BootstrapAdminConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BootstrapAdminConfig")
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthConfig {
@@ -238,6 +254,7 @@ pub struct ApiConfig {
     pub auth: AuthConfig,
     pub http: HttpConfig,
     pub submission: SubmissionConfig,
+    pub bootstrap_admin: Option<BootstrapAdminConfig>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -550,7 +567,7 @@ impl ApiConfig {
                         _ => {
                             return Err(rhenium_core::AppError::internal(
                                 "invalid AUTH_SESSION_COOKIE_SECURE boolean",
-                            ))
+                            ));
                         }
                     },
                     None => file.auth.session.cookie_secure.unwrap_or(false),
@@ -676,6 +693,7 @@ impl ApiConfig {
             auth,
             http,
             submission,
+            bootstrap_admin: bootstrap_admin_config(&lookup)?,
         };
         config.validate()?;
         Ok(config)
@@ -703,6 +721,27 @@ impl ApiConfig {
             ));
         }
         Ok(())
+    }
+}
+
+fn bootstrap_admin_config(
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> rhenium_core::AppResult<Option<BootstrapAdminConfig>> {
+    let username = lookup("RHENIUM_BOOTSTRAP_ADMIN_USERNAME");
+    let password = lookup("RHENIUM_BOOTSTRAP_ADMIN_PASSWORD");
+    match (username, password) {
+        (None, None) => Ok(None),
+        (Some(username), Some(password))
+            if !username.trim().is_empty() && !password.trim().is_empty() =>
+        {
+            Ok(Some(BootstrapAdminConfig {
+                username: username.trim().to_owned(),
+                password,
+            }))
+        }
+        _ => Err(rhenium_core::AppError::internal(
+            "bootstrap admin configuration requires both non-empty username and password",
+        )),
     }
 }
 

@@ -291,3 +291,54 @@ max_per_minute = 0"
     )
     .is_err());
 }
+
+#[test]
+fn bootstrap_admin_is_env_only_requires_pair_and_redacts_password() {
+    assert!(ApiConfig::from_lookup(|_| None)
+        .unwrap()
+        .bootstrap_admin
+        .is_none());
+
+    let values = HashMap::from([
+        (
+            "RHENIUM_BOOTSTRAP_ADMIN_USERNAME".to_owned(),
+            " Admin_1 ".to_owned(),
+        ),
+        (
+            "RHENIUM_BOOTSTRAP_ADMIN_PASSWORD".to_owned(),
+            "  secret pass  ".to_owned(),
+        ),
+    ]);
+    let config = ApiConfig::from_lookup(|key| values.get(key).cloned()).unwrap();
+    let bootstrap = config.bootstrap_admin.as_ref().unwrap();
+    assert_eq!(bootstrap.username, "Admin_1");
+    assert_eq!(bootstrap.password, "  secret pass  ");
+    assert!(!format!("{bootstrap:?}").contains("  secret pass  "));
+    assert!(!format!("{config:?}").contains("  secret pass  "));
+
+    for entries in [
+        vec![("RHENIUM_BOOTSTRAP_ADMIN_USERNAME", "admin")],
+        vec![("RHENIUM_BOOTSTRAP_ADMIN_PASSWORD", "secret")],
+        vec![
+            ("RHENIUM_BOOTSTRAP_ADMIN_USERNAME", "  "),
+            ("RHENIUM_BOOTSTRAP_ADMIN_PASSWORD", "secret"),
+        ],
+        vec![
+            ("RHENIUM_BOOTSTRAP_ADMIN_USERNAME", "admin"),
+            ("RHENIUM_BOOTSTRAP_ADMIN_PASSWORD", "  "),
+        ],
+    ] {
+        let values = entries
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect::<HashMap<_, _>>();
+        assert!(ApiConfig::from_lookup(|key| values.get(key).cloned()).is_err());
+    }
+
+    for toml in [
+        "bootstrap_admin = { username = 'admin', password = 'secret' }",
+        "[bootstrap_admin]\nusername = 'admin'\npassword = 'secret'",
+    ] {
+        assert!(ApiConfig::from_toml_and_lookup(Some(toml), |_| None).is_err());
+    }
+}

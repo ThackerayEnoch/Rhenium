@@ -1,3 +1,5 @@
+pub mod bootstrap;
+pub use bootstrap::{bootstrap_sysadmin, BootstrapAdminOutcome};
 pub mod admin;
 pub mod audit;
 pub mod auth;

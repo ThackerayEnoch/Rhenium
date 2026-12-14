@@ -36,3 +36,9 @@ utoipa.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 dotenvy.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+time.workspace = true
