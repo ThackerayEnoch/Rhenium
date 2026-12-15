@@ -91,6 +91,53 @@ fn storage_paths_build_and_create_the_standard_layout() {
 }
 
 #[test]
+fn usage_counts_real_layout_and_skips_symlinks() {
+    let temp = TestDir::new();
+    let layout = StoragePaths::new(temp.path().join("data")).unwrap();
+    layout.ensure_base_dirs().unwrap();
+    fs::write(layout.root().join("judge/testcase/input.txt"), b"1234").unwrap();
+    fs::write(layout.root().join("upload/avatar/image.png"), b"123456").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            layout.root().join("upload"),
+            layout.root().join("judge/testcase/link"),
+        )
+        .unwrap();
+    }
+    let stats = layout.measure_usage();
+    assert_eq!((stats.testcases_bytes, stats.testcases_files), (4, 1));
+    assert_eq!((stats.uploads_bytes, stats.uploads_files), (6, 1));
+    assert!(!stats.truncated);
+}
+
+#[test]
+fn usage_bounds_depth_and_entry_budget() {
+    let temp = TestDir::new();
+    let layout = StoragePaths::new(temp.path().join("data")).unwrap();
+    layout.ensure_base_dirs().unwrap();
+    let mut deep = layout.root().join("judge/testcase");
+    for _ in 0..18 {
+        deep.push("nested");
+    }
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(deep.join("file"), b"ignored").unwrap();
+    assert!(layout.measure_usage().truncated);
+    let mut visited = 100_000;
+    let (mut bytes, mut files, mut truncated) = (0, 0, false);
+    super::measure_tree(
+        layout.root(),
+        0,
+        &mut visited,
+        &mut bytes,
+        &mut files,
+        &mut truncated,
+    );
+    assert!(truncated);
+    assert_eq!((bytes, files), (0, 0));
+}
+
+#[test]
 fn storage_root_rejects_relative_parent_and_nul_paths() {
     assert!(StoragePaths::new(PathBuf::from("relative/path")).is_err());
     let temp = TestDir::new();

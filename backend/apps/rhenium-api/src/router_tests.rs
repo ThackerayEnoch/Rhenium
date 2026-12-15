@@ -156,8 +156,12 @@ fn governance_with_body_limit(
         request_timeout_secs: 2,
         max_body_bytes,
     };
-    let governance = http::HttpGovernance::from_config(&config, logger.clone())
-        .expect("test HTTP governance configuration");
+    let governance = http::HttpGovernance::from_config(
+        &config,
+        logger.clone(),
+        rhenium_infra::metrics::ApiMetrics::new(),
+    )
+    .expect("test HTTP governance configuration");
     (governance, logger, worker, records)
 }
 
@@ -349,12 +353,12 @@ fn authenticated_routes(counter: HandlerCount) -> Router<()> {
 
 fn admin_routes(counter: HandlerCount) -> Router<()> {
     Router::new().route(
-        "/api/admin/monitor/ping",
+        "/api/admin/monitor/system",
         get(move || {
             let counter = Arc::clone(&counter);
             async move {
                 counter.fetch_add(1, Ordering::SeqCst);
-                rhenium_monitor::ping_monitor().await
+                ApiResponse::ok("monitor system")
             }
         }),
     )
@@ -404,7 +408,7 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
     assert!(document["components"]["securitySchemes"]["cookie_auth"].is_object());
     for (method, path) in [
         ("post", "/api/submissions"),
-        ("get", "/api/admin/monitor/ping"),
+        ("get", "/api/admin/monitor/system"),
     ] {
         let security = document["paths"][path][method]["security"]
             .as_array()
@@ -1039,7 +1043,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
                 .count()
         })
         .sum::<usize>();
-    assert_eq!(operation_count, 101);
+    assert_eq!(operation_count, 108);
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(!schemas.contains_key("Value"));
     assert_schema_refs_resolve(&document, schemas);
@@ -1298,7 +1302,7 @@ async fn group_4_admin_monitor_enforces_auth_permission_and_sysadmin_bypass() {
         (Some(ordinary.token.as_str()), "PERM_FORBIDDEN"),
         (Some(teacher.token.as_str()), "PERM_FORBIDDEN"),
     ] {
-        let response = response_for(&app, "GET", "/api/admin/monitor/ping", token, None).await;
+        let response = response_for(&app, "GET", "/api/admin/monitor/system", token, None).await;
         assert_eq!(
             response.status(),
             if expected_code == "PERM_FORBIDDEN" {
@@ -1315,9 +1319,9 @@ async fn group_4_admin_monitor_enforces_auth_permission_and_sysadmin_bypass() {
         (None, Some(permitted.token.as_str())),
         (Some(sysadmin.token.as_str()), None),
     ] {
-        let response = response_for(&app, "GET", "/api/admin/monitor/ping", bearer, cookie).await;
+        let response = response_for(&app, "GET", "/api/admin/monitor/system", bearer, cookie).await;
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(json_body(response).await["data"], "rhenium-monitor ready");
+        assert_eq!(json_body(response).await["data"], "monitor system");
     }
     assert_eq!(counter.load(Ordering::SeqCst), 3);
 
@@ -1455,7 +1459,7 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
         let forbidden_monitor = response_for(
             &app,
             "GET",
-            "/api/admin/monitor/ping",
+            "/api/admin/monitor/system",
             Some(&ordinary.token),
             None,
         )
@@ -1465,7 +1469,7 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
         let permitted_monitor = response_for(
             &app,
             "GET",
-            "/api/admin/monitor/ping",
+            "/api/admin/monitor/system",
             None,
             Some(&permitted.token),
         )
@@ -1473,7 +1477,7 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
         assert_eq!(permitted_monitor.status(), StatusCode::OK);
         let permitted_monitor_body = json_body(permitted_monitor).await;
         assert_eq!(permitted_monitor_body["code"], "OK");
-        assert_eq!(permitted_monitor_body["data"], "rhenium-monitor ready");
+        assert_eq!(permitted_monitor_body["data"], "monitor system");
         assert_eq!(counter.load(Ordering::SeqCst), 3);
 
         drop(app);
@@ -1492,7 +1496,8 @@ async fn group_6_empty_optional_and_protected_tiers_assemble_safely() {
     let missing_submission =
         response_for(&empty, "GET", "/api/authenticated/probe", None, None).await;
     assert_eq!(missing_submission.status(), StatusCode::NOT_FOUND);
-    let missing_monitor = response_for(&empty, "GET", "/api/admin/monitor/ping", None, None).await;
+    let missing_monitor =
+        response_for(&empty, "GET", "/api/admin/monitor/system", None, None).await;
     assert_eq!(missing_monitor.status(), StatusCode::NOT_FOUND);
     drop(empty);
     drop(logger);
@@ -1522,6 +1527,18 @@ impl axum::extract::FromRef<UserRouteState> for rhenium_infra::cache::CacheClien
 impl axum::extract::FromRef<UserRouteState> for rhenium_infra::mq::MqClient {
     fn from_ref(_: &UserRouteState) -> Self {
         panic!("offline routing test crossed the RabbitMQ boundary")
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_infra::metrics::ApiMetrics {
+    fn from_ref(_: &UserRouteState) -> Self {
+        panic!("offline routing test crossed the metrics boundary")
+    }
+}
+
+impl axum::extract::FromRef<UserRouteState> for rhenium_monitor::MonitorRuntime {
+    fn from_ref(_: &UserRouteState) -> Self {
+        panic!("offline routing test crossed the monitor runtime boundary")
     }
 }
 
@@ -1780,12 +1797,10 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
         (&online.token, "/api/admin/online-users", StatusCode::OK),
         (
             &online.token,
-            "/api/admin/monitor/ping",
+            "/api/admin/monitor/system",
             StatusCode::FORBIDDEN,
         ),
-        (&monitor.token, "/api/admin/monitor/ping", StatusCode::OK),
         (&sysadmin.token, "/api/admin/online-users", StatusCode::OK),
-        (&sysadmin.token, "/api/admin/monitor/ping", StatusCode::OK),
     ] {
         for (bearer, cookie) in [(Some(token.as_str()), None), (None, Some(token.as_str()))] {
             assert_eq!(
@@ -1886,6 +1901,92 @@ async fn user_admin_method_permissions_and_role_prefix_run_before_handler_extrac
             response_for(&app, "GET", "/api/admin/roles", Some(&issued.token), None).await;
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(state.pool_extractions.load(Ordering::SeqCst), before + 1);
+    }
+    drop(app);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn actual_monitor_routes_enforce_read_and_manage_permissions_before_extractors() {
+    let state = user_route_state().await;
+    let ordinary = state
+        .sessions
+        .issue_session(&test_session(90, "ordinary", &["user"], &[]))
+        .await
+        .unwrap();
+    let viewer = state
+        .sessions
+        .issue_session(&test_session(
+            91,
+            "viewer",
+            &["teacher"],
+            &[perm::MONITOR_VIEW],
+        ))
+        .await
+        .unwrap();
+    let (governance, logger, worker, _) = governance();
+    let tiers = RouteTiers {
+        public: Router::new(),
+        optional_auth: None,
+        authenticated: Router::new(),
+        authenticated_uploads: None,
+        authenticated_testcase_uploads: None,
+        admin_monitor: Router::new().nest(
+            "/api/admin/monitor",
+            rhenium_monitor::admin_routes::<UserRouteState>(),
+        ),
+    };
+    let app = assemble_four_tier_router(
+        state.clone(),
+        state.sessions.clone(),
+        tiers,
+        governance,
+        4096,
+    );
+    for (method, path) in [
+        ("GET", "system"),
+        ("GET", "overview"),
+        ("GET", "stuck-submissions"),
+        ("GET", "errors"),
+        ("GET", "errors/1"),
+        ("PATCH", "errors/1/resolve"),
+        ("POST", "errors/resolve-batch"),
+        ("GET", "operation-logs"),
+    ] {
+        let uri = format!("/api/admin/monitor/{path}");
+        for (token, status, code) in [
+            (None, StatusCode::UNAUTHORIZED, "AUTH_UNAUTHORIZED"),
+            (
+                Some(ordinary.token.as_str()),
+                StatusCode::FORBIDDEN,
+                "PERM_FORBIDDEN",
+            ),
+        ] {
+            let response = response_for(&app, method, &uri, token, None).await;
+            assert_eq!(response.status(), status, "{method} {uri}");
+            assert_eq!(json_body(response).await["code"], code);
+        }
+    }
+    for (method, path) in [
+        ("PATCH", "errors/1/resolve"),
+        ("POST", "errors/resolve-batch"),
+    ] {
+        let response = response_for(
+            &app,
+            method,
+            &format!("/api/admin/monitor/{path}"),
+            Some(&viewer.token),
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json_body(response).await["code"], "PERM_FORBIDDEN");
+    }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    for token in [None, Some(viewer.token.as_str())] {
+        let response = response_for(&app, "GET", "/api/admin/monitor/ping", token, None).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
     drop(app);
     drop(logger);

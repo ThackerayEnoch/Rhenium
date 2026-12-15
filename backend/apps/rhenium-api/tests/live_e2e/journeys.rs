@@ -20,7 +20,7 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
             .as_array()
             .ok_or("permissions data must be an array")?
             .len(),
-        37
+        38
     );
     envelope(
         admin

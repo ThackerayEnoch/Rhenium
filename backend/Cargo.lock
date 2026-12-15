@@ -2497,10 +2497,18 @@ name = "rhenium-monitor"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "moka",
+ "reqwest",
+ "rhenium-auth",
  "rhenium-core",
  "rhenium-infra",
  "serde",
- "ts-rs",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tower",
+ "tracing",
  "utoipa",
 ]
 

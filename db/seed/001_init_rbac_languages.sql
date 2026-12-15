@@ -126,7 +126,8 @@ VALUES
     ('Update all contests', 'contest:update:all', 'Update contests across authors', TRUE),
     ('View all submissions', 'submission:view:all', 'View all submissions', TRUE),
     ('Rejudge submissions', 'judge:rejudge', 'Rejudge submissions', TRUE),
-    ('View monitor', 'monitor:view', 'View administrator monitor', TRUE)
+    ('View monitor', 'monitor:view', 'View administrator monitor', TRUE),
+    ('Manage monitor', 'monitor:manage', 'Resolve system error logs', TRUE)
 ON CONFLICT (code) DO NOTHING;
 
 SELECT setval(
@@ -154,7 +155,7 @@ JOIN permission AS p ON
         'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
         'problem:update:all', 'problem:testcase:manage', 'problem:testcase:manage:all', 'tag:manage',
         'contest:view', 'contest:view:all', 'contest:create', 'contest:update', 'contest:update:all',
-        'submission:view:all', 'judge:rejudge', 'monitor:view'
+        'submission:view:all', 'judge:rejudge', 'monitor:view', 'monitor:manage'
     ))
     OR (r.code = 'problem_editor' AND p.code IN (
         'problem:view', 'problem:view:all', 'problem:create', 'problem:update',

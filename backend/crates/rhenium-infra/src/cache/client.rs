@@ -4,6 +4,7 @@ use redis::{AsyncCommands, Script};
 use rhenium_core::{AppError, AppResult, JudgeStatus, SubmissionId, UserId};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
@@ -73,8 +74,14 @@ impl JudgeStatusCache {
 }
 
 fn decode_cached_judge_status(submission_id: SubmissionId, raw: &str) -> Option<JudgeStatusCache> {
-    match serde_json::from_str(raw) {
-        Ok(status) => Some(status),
+    match serde_json::from_str::<JudgeStatusCache>(raw) {
+        Ok(status) if status.submit_id == submission_id && status.validate().is_ok() => {
+            Some(status)
+        }
+        Ok(_) => {
+            tracing::warn!(%submission_id, "Ignoring mismatched or invalid cached judge status");
+            None
+        }
         Err(error) => {
             tracing::warn!(
                 %submission_id,
@@ -84,6 +91,27 @@ fn decode_cached_judge_status(submission_id: SubmissionId, raw: &str) -> Option<
             None
         }
     }
+}
+
+fn decode_submission_statuses(
+    ids: &[SubmissionId],
+    raw: Vec<Option<String>>,
+) -> AppResult<HashMap<SubmissionId, JudgeStatusCache>> {
+    if raw.len() != ids.len() {
+        return Err(AppError::internal(
+            "Redis MGET returned an unexpected number of values",
+        ));
+    }
+    Ok(ids
+        .iter()
+        .copied()
+        .zip(raw)
+        .filter_map(|(id, value)| {
+            value
+                .and_then(|json| decode_cached_judge_status(id, &json))
+                .map(|status| (id, status))
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -352,6 +380,40 @@ impl CacheClient {
         Ok(value.and_then(|json| decode_cached_judge_status(submission_id, &json)))
     }
 
+    pub async fn get_submission_statuses(
+        &self,
+        ids: &[SubmissionId],
+    ) -> AppResult<HashMap<SubmissionId, JudgeStatusCache>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let keys: Vec<String> = ids
+            .iter()
+            .map(|id| RedisKey::SubmissionStatus(*id).as_key())
+            .collect();
+        let mut conn = self.redis.clone();
+        let mut command = redis::cmd("MGET");
+        command.arg(&keys);
+        let raw: Vec<Option<String>> =
+            tokio::time::timeout(Duration::from_secs(3), command.query_async(&mut conn))
+                .await
+                .map_err(AppError::internal)?
+                .map_err(AppError::internal)?;
+        decode_submission_statuses(ids, raw)
+    }
+
+    pub async fn redis_info_sections(&self, sections: &[&str]) -> AppResult<String> {
+        let mut command = redis::cmd("INFO");
+        for section in sections {
+            command.arg(section);
+        }
+        let mut conn = self.redis.clone();
+        tokio::time::timeout(Duration::from_secs(3), command.query_async(&mut conn))
+            .await
+            .map_err(AppError::internal)?
+            .map_err(AppError::internal)
+    }
+
     pub async fn get_or_load<T, F, Fut>(&self, key: RedisKey<'_>, loader: F) -> AppResult<T>
     where
         T: Serialize + DeserializeOwned,
@@ -484,3 +546,18 @@ impl CacheClient {
 #[cfg(test)]
 #[path = "client_tests.rs"]
 mod client_tests;
+
+#[cfg(test)]
+mod batch_status_tests {
+    use super::*;
+
+    #[test]
+    fn mismatched_mget_lengths_are_rejected() {
+        let ids = [SubmissionId::new(1).unwrap()];
+        assert!(decode_submission_statuses(&ids, vec![]).is_err());
+        assert!(decode_submission_statuses(&ids, vec![None, None]).is_err());
+        assert!(decode_submission_statuses(&ids, vec![None])
+            .unwrap()
+            .is_empty());
+    }
+}

@@ -260,14 +260,126 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/admin/monitor/ping': {
+  '/api/admin/monitor/errors': {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get: operations['ping_monitor'];
+    get: operations['monitor_list_errors'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/monitor/errors/resolve-batch': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['monitor_resolve_error_batch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/monitor/errors/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['monitor_error_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/monitor/errors/{id}/resolve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations['monitor_resolve_error'];
+    trace?: never;
+  };
+  '/api/admin/monitor/operation-logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['monitor_operation_logs'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/monitor/overview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['monitor_overview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/monitor/stuck-submissions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['monitor_stuck_submissions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/monitor/system': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['monitor_system_health'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1288,6 +1400,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    ActiveContestDto: {
+      contest_id: components['schemas']['ContestId'];
+      /** Format: date-time */
+      end_time: string;
+      /** Format: int64 */
+      pending_submissions: number;
+      /** Format: int64 */
+      remaining_secs: number;
+      title: string;
+      /** Format: int64 */
+      unread_clarifications: number;
+    };
     AdminContestDetailDto: components['schemas']['ContestListItemDto'] & {
       code_share: boolean;
       collaborators: components['schemas']['ContestUserDto'][];
@@ -1361,6 +1485,15 @@ export interface components {
     };
     AdminUserListQuery: components['schemas']['PageQuery'] & {
       keyword?: string | null;
+    };
+    ApiHealthDto: {
+      /** Format: int32 */
+      db_pool_idle: number;
+      /** Format: int32 */
+      db_pool_size: number;
+      metrics: components['schemas']['MetricsSnapshotDto'];
+      /** Format: int64 */
+      uptime_secs: number;
     };
     ApiResponse_AdminContestDetailDto: {
       code: components['schemas']['ErrorCode'];
@@ -1605,6 +1738,32 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_CursorPageData_OperationLogDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        has_more: boolean;
+        items: {
+          /** Format: date-time */
+          created_at: string;
+          detail?: unknown;
+          /** Format: int64 */
+          id: number;
+          ip_address?: string | null;
+          is_success: boolean;
+          op_type: string;
+          summary?: string | null;
+          /** Format: int64 */
+          target_id?: number | null;
+          target_type?: string | null;
+          user_id: components['schemas']['UserId'];
+          username?: string | null;
+        }[];
+        /** Format: int64 */
+        next_cursor?: number | null;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_CursorPageData_SubmissionListItemDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -1627,6 +1786,19 @@ export interface components {
         }[];
         /** Format: int64 */
         next_cursor?: number | null;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ErrorLogListDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        has_more: boolean;
+        items: components['schemas']['SystemErrorLogSummaryDto'][];
+        /** Format: int64 */
+        next_cursor?: number | null;
+        /** Format: int64 */
+        unresolved_count: number;
       };
       message: string;
       trace_id: string;
@@ -1712,6 +1884,18 @@ export interface components {
         perms: string[];
         roles: string[];
         username: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_MonitorOverviewDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        active_contests: components['schemas']['ActiveContestDto'][];
+        hourly_trend: components['schemas']['HourlySubmissionTrendDto'][];
+        summary: components['schemas']['OverviewSummary'];
+        today_languages: components['schemas']['LanguageSubmissionCountDto'][];
+        today_verdicts: components['schemas']['VerdictCounts'];
       };
       message: string;
       trace_id: string;
@@ -2054,9 +2238,12 @@ export interface components {
       message: string;
       trace_id: string;
     };
-    ApiResponse_String: {
+    ApiResponse_ResolveErrorLogBatchResponse: {
       code: components['schemas']['ErrorCode'];
-      data?: string;
+      data?: {
+        /** Format: int64 */
+        affected_count: number;
+      };
       message: string;
       trace_id: string;
     };
@@ -2113,6 +2300,55 @@ export interface components {
         updated_at: components['schemas']['UtcDateTime'];
         updated_by?: null | components['schemas']['UserId'];
         value: Record<string, never>;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_SystemErrorLogDetailDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        context: unknown;
+        /** Format: date-time */
+        created_at: string;
+        detail?: string | null;
+        error_code?: string | null;
+        /** Format: int64 */
+        id: number;
+        is_resolved: boolean;
+        level: string;
+        message: string;
+        service: string;
+        trace_id?: string | null;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_SystemErrorLogSummaryDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: date-time */
+        created_at: string;
+        error_code?: string | null;
+        /** Format: int64 */
+        id: number;
+        is_resolved: boolean;
+        level: string;
+        message: string;
+        service: string;
+        trace_id?: string | null;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_SystemHealthDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        api: components['schemas']['ApiHealthDto'];
+        judgers: components['schemas']['JudgerNodeHealthDto'][];
+        postgres: components['schemas']['PostgresHealthDto'];
+        rabbitmq: components['schemas']['RabbitHealth'];
+        redis: components['schemas']['RedisHealthDto'];
+        storage: components['schemas']['StorageHealthDto'];
       };
       message: string;
       trace_id: string;
@@ -2297,6 +2533,30 @@ export interface components {
         id: number;
         is_enabled: boolean;
         name: string;
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_StuckSubmissionDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        contest_id?: null | components['schemas']['ContestId'];
+        /** Format: date-time */
+        created_at: string;
+        id: components['schemas']['SubmissionId'];
+        /** Format: int64 */
+        judge_version: number;
+        judger_node?: string | null;
+        language_name?: string | null;
+        problem_display_id?: string | null;
+        problem_id: components['schemas']['ProblemId'];
+        status: components['schemas']['JudgeStatus'];
+        /** Format: int64 */
+        stuck_secs: number;
+        /** Format: date-time */
+        updated_at: string;
+        user_id: components['schemas']['UserId'];
+        username?: string | null;
       }[];
       message: string;
       trace_id: string;
@@ -2754,9 +3014,28 @@ export interface components {
       | 'NOTICE_NOT_FOUND'
       | 'NOTICE_ALREADY_EXISTS'
       | 'CONFIG_NOT_FOUND'
-      | 'ISSUE_NOT_FOUND';
+      | 'ISSUE_NOT_FOUND'
+      | 'ERROR_LOG_NOT_FOUND';
+    ErrorLogListDto: {
+      has_more: boolean;
+      items: components['schemas']['SystemErrorLogSummaryDto'][];
+      /** Format: int64 */
+      next_cursor?: number | null;
+      /** Format: int64 */
+      unresolved_count: number;
+    };
     FirstPasswordRequest: {
       new_password: string;
+    };
+    HourlySubmissionTrendDto: {
+      /** Format: int64 */
+      accepted: number;
+      /** Format: date-time */
+      hour_start: string;
+      /** Format: int64 */
+      submissions: number;
+      /** Format: int64 */
+      system_errors: number;
     };
     ImageUploadForm: {
       /** Format: binary */
@@ -2835,6 +3114,16 @@ export interface components {
     };
     /** @enum {integer} */
     JudgeStatus: -4 | -3 | -2 | -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 10;
+    JudgerNodeHealthDto: {
+      /** Format: int64 */
+      available_sandbox_permits?: number | null;
+      error?: string | null;
+      extra_metrics: unknown;
+      /** Format: int64 */
+      latency_ms?: number | null;
+      name_or_host: string;
+      reachable: boolean;
+    };
     LanguageDto: {
       description?: string | null;
       /** Format: int64 */
@@ -2844,6 +3133,15 @@ export interface components {
       /** Format: int32 */
       sort_order: number;
       starter_code?: string | null;
+    };
+    LanguageSubmissionCountDto: {
+      /** Format: int64 */
+      accepted_count: number;
+      /** Format: int64 */
+      language_id: number;
+      language_name: string;
+      /** Format: int64 */
+      submission_count: number;
     };
     LoginLogDto: {
       created_at: components['schemas']['UtcDateTime'];
@@ -2881,6 +3179,32 @@ export interface components {
       roles: string[];
       username: string;
     };
+    MetricsSnapshotDto: {
+      /** Format: int64 */
+      errors_5xx_5m: number;
+      latency_buckets: number[];
+      /** Format: int64 */
+      requests_5m: number;
+      /** Format: int64 */
+      status_2xx: number;
+      /** Format: int64 */
+      status_4xx: number;
+      /** Format: int64 */
+      status_5xx: number;
+      /** Format: int64 */
+      timeouts: number;
+      /** Format: int64 */
+      timeouts_5m: number;
+      /** Format: int64 */
+      total_requests: number;
+    };
+    MonitorOverviewDto: {
+      active_contests: components['schemas']['ActiveContestDto'][];
+      hourly_trend: components['schemas']['HourlySubmissionTrendDto'][];
+      summary: components['schemas']['OverviewSummary'];
+      today_languages: components['schemas']['LanguageSubmissionCountDto'][];
+      today_verdicts: components['schemas']['VerdictCounts'];
+    };
     NoticeDto: {
       author?: null | components['schemas']['AuthorSummaryDto'];
       author_id: components['schemas']['UserId'];
@@ -2910,6 +3234,52 @@ export interface components {
       username: string;
     };
     OnlineUsersQuery: components['schemas']['PageQuery'];
+    OperationLogDto: {
+      /** Format: date-time */
+      created_at: string;
+      detail?: unknown;
+      /** Format: int64 */
+      id: number;
+      ip_address?: string | null;
+      is_success: boolean;
+      op_type: string;
+      summary?: string | null;
+      /** Format: int64 */
+      target_id?: number | null;
+      target_type?: string | null;
+      user_id: components['schemas']['UserId'];
+      username?: string | null;
+    };
+    OverviewSummary: {
+      /** Format: int64 */
+      active_contest_count: number;
+      /** Format: int32 */
+      online_judgers: number;
+      /** Format: int64 */
+      online_users: number;
+      /** Format: int32 */
+      pending_queue_length?: number | null;
+      /** Format: int64 */
+      public_problems: number;
+      /** Format: int64 */
+      stuck_count: number;
+      /** Format: int64 */
+      today_accepted: number;
+      /** Format: int64 */
+      today_submissions: number;
+      /** Format: int64 */
+      total_accepted: number;
+      /** Format: int32 */
+      total_judgers: number;
+      /** Format: int64 */
+      total_problems: number;
+      /** Format: int64 */
+      total_submissions: number;
+      /** Format: int64 */
+      total_users: number;
+      /** Format: int64 */
+      unresolved_error_count: number;
+    };
     PageQuery: {
       /**
        * Format: int32
@@ -2929,6 +3299,28 @@ export interface components {
       id: number;
       is_enabled: boolean;
       name: string;
+    };
+    PostgresHealthDto: {
+      /** Format: int64 */
+      active_connections?: number | null;
+      /** Format: double */
+      cache_hit_ratio?: number | null;
+      /** Format: int64 */
+      database_size_bytes?: number | null;
+      error?: string | null;
+      healthy: boolean;
+      /** Format: int64 */
+      idle_connections?: number | null;
+      /** Format: int64 */
+      latency_ms?: number | null;
+      /** Format: int64 */
+      max_connections?: number | null;
+      /** Format: int64 */
+      total_connections?: number | null;
+      /** Format: int64 */
+      xact_commit?: number | null;
+      /** Format: int64 */
+      xact_rollback?: number | null;
     };
     ProblemDetailDto: {
       /** Format: int32 */
@@ -3051,6 +3443,20 @@ export interface components {
       stats: components['schemas']['UserStatsDto'];
       username: string;
     };
+    QueueMetricsDto: {
+      /** Format: int32 */
+      consumers: number;
+      /** Format: int32 */
+      messages: number;
+      name: string;
+    };
+    RabbitHealth: {
+      /** Format: int64 */
+      dlq_messages_total: number;
+      error?: string | null;
+      healthy: boolean;
+      queues: components['schemas']['QueueMetricsDto'][];
+    };
     RankCellDto: {
       is_first_blood: boolean;
       is_solved: boolean;
@@ -3073,6 +3479,22 @@ export interface components {
       /** Format: int64 */
       total_penalty_mins: number;
       user_id: components['schemas']['UserId'];
+    };
+    RedisHealthDto: {
+      /** Format: int64 */
+      connected_clients?: number | null;
+      error?: string | null;
+      healthy: boolean;
+      /** Format: int64 */
+      latency_ms?: number | null;
+      /** Format: int64 */
+      maxmemory_bytes?: number | null;
+      redis_version?: string | null;
+      /** Format: int64 */
+      uptime_secs?: number | null;
+      /** Format: int64 */
+      used_memory_bytes?: number | null;
+      used_memory_human?: string | null;
     };
     RegisterRequest: {
       email?: string | null;
@@ -3126,6 +3548,22 @@ export interface components {
       student_nos?: string[];
       usernames?: string[];
     };
+    ResolveErrorLogBatchRequest: {
+      /** Format: date-time */
+      before?: string | null;
+      error_code?: string | null;
+      ids?: number[] | null;
+      is_resolved?: boolean | null;
+      level?: string | null;
+      service?: string | null;
+    };
+    ResolveErrorLogBatchResponse: {
+      /** Format: int64 */
+      affected_count: number;
+    };
+    ResolveErrorLogRequest: {
+      is_resolved: boolean;
+    };
     RoleBadgeDto: {
       code: string;
       name: string;
@@ -3167,6 +3605,37 @@ export interface components {
     SetClarificationStatusRequest: {
       /** Format: int32 */
       status: number;
+    };
+    StorageHealthDto: {
+      healthy: boolean;
+      /** Format: int64 */
+      testcases_bytes: number;
+      /** Format: int64 */
+      testcases_files: number;
+      truncated: boolean;
+      /** Format: int64 */
+      uploads_bytes: number;
+      /** Format: int64 */
+      uploads_files: number;
+    };
+    StuckSubmissionDto: {
+      contest_id?: null | components['schemas']['ContestId'];
+      /** Format: date-time */
+      created_at: string;
+      id: components['schemas']['SubmissionId'];
+      /** Format: int64 */
+      judge_version: number;
+      judger_node?: string | null;
+      language_name?: string | null;
+      problem_display_id?: string | null;
+      problem_id: components['schemas']['ProblemId'];
+      status: components['schemas']['JudgeStatus'];
+      /** Format: int64 */
+      stuck_secs: number;
+      /** Format: date-time */
+      updated_at: string;
+      user_id: components['schemas']['UserId'];
+      username?: string | null;
     };
     SubmissionCaseDto: {
       /** Format: int64 */
@@ -3245,6 +3714,40 @@ export interface components {
       updated_at: components['schemas']['UtcDateTime'];
       updated_by?: null | components['schemas']['UserId'];
       value: Record<string, never>;
+    };
+    SystemErrorLogDetailDto: {
+      context: unknown;
+      /** Format: date-time */
+      created_at: string;
+      detail?: string | null;
+      error_code?: string | null;
+      /** Format: int64 */
+      id: number;
+      is_resolved: boolean;
+      level: string;
+      message: string;
+      service: string;
+      trace_id?: string | null;
+    };
+    SystemErrorLogSummaryDto: {
+      /** Format: date-time */
+      created_at: string;
+      error_code?: string | null;
+      /** Format: int64 */
+      id: number;
+      is_resolved: boolean;
+      level: string;
+      message: string;
+      service: string;
+      trace_id?: string | null;
+    };
+    SystemHealthDto: {
+      api: components['schemas']['ApiHealthDto'];
+      judgers: components['schemas']['JudgerNodeHealthDto'][];
+      postgres: components['schemas']['PostgresHealthDto'];
+      rabbitmq: components['schemas']['RabbitHealth'];
+      redis: components['schemas']['RedisHealthDto'];
+      storage: components['schemas']['StorageHealthDto'];
     };
     TagDto: {
       color?: string | null;
@@ -3403,6 +3906,34 @@ export interface components {
     };
     /** Format: date-time */
     UtcDateTime: string;
+    VerdictCounts: {
+      /** Format: int64 */
+      accepted: number;
+      /** Format: int64 */
+      cancelled: number;
+      /** Format: int64 */
+      compile_error: number;
+      /** Format: int64 */
+      compiling: number;
+      /** Format: int64 */
+      judging: number;
+      /** Format: int64 */
+      memory_limit_exceeded: number;
+      /** Format: int64 */
+      pending: number;
+      /** Format: int64 */
+      presentation_error: number;
+      /** Format: int64 */
+      runtime_error: number;
+      /** Format: int64 */
+      submitted_failed: number;
+      /** Format: int64 */
+      system_error: number;
+      /** Format: int64 */
+      time_limit_exceeded: number;
+      /** Format: int64 */
+      wrong_answer: number;
+    };
   };
   responses: never;
   parameters: never;
@@ -3877,7 +4408,187 @@ export interface operations {
       };
     };
   };
-  ping_monitor: {
+  monitor_list_errors: {
+    parameters: {
+      query?: {
+        cursor?: number;
+        size?: number;
+        service?: string;
+        level?: string;
+        is_resolved?: boolean;
+        trace_id?: string;
+        error_code?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ErrorLogListDto'];
+        };
+      };
+    };
+  };
+  monitor_resolve_error_batch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResolveErrorLogBatchRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ResolveErrorLogBatchResponse'];
+        };
+      };
+    };
+  };
+  monitor_error_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_SystemErrorLogDetailDto'];
+        };
+      };
+      /** @description Error log not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  monitor_resolve_error: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResolveErrorLogRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_SystemErrorLogSummaryDto'];
+        };
+      };
+      /** @description Error log not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  monitor_operation_logs: {
+    parameters: {
+      query?: {
+        cursor?: number;
+        size?: number;
+        user_id?: number;
+        op_type?: string;
+        target_type?: string;
+        target_id?: number;
+        is_success?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_CursorPageData_OperationLogDto'];
+        };
+      };
+    };
+  };
+  monitor_overview: {
+    parameters: {
+      query?: {
+        tz_offset_mins?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_MonitorOverviewDto'];
+        };
+      };
+    };
+  };
+  monitor_stuck_submissions: {
+    parameters: {
+      query?: {
+        threshold_secs?: number;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_StuckSubmissionDto'];
+        };
+      };
+    };
+  };
+  monitor_system_health: {
     parameters: {
       query?: never;
       header?: never;
@@ -3886,13 +4597,12 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Monitor module health check */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_String'];
+          'application/json': components['schemas']['ApiResponse_SystemHealthDto'];
         };
       };
     };

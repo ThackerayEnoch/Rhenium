@@ -25,6 +25,21 @@ pub mod topology {
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(10);
 
+async fn inspection_step<T>(
+    deadline: tokio::time::Instant,
+    step: impl std::future::Future<Output = Result<T, lapin::Error>>,
+) -> rhenium_core::AppResult<T> {
+    if tokio::time::Instant::now() >= deadline {
+        return Err(rhenium_core::AppError::internal(
+            "queue inspection deadline exceeded",
+        ));
+    }
+    tokio::time::timeout_at(deadline, step)
+        .await
+        .map_err(rhenium_core::AppError::internal)?
+        .map_err(rhenium_core::AppError::internal)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MqConfig {
     pub amqp_url: String,
@@ -65,6 +80,13 @@ pub struct MqClient {
     consumer_prefetch: u16,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueMetrics {
+    pub name: String,
+    pub messages: u32,
+    pub consumers: u32,
+}
+
 impl MqClient {
     pub async fn connect(config: &MqConfig) -> rhenium_core::AppResult<Self> {
         config.validate()?;
@@ -96,6 +118,48 @@ impl MqClient {
     }
     pub fn channel(&self) -> &Channel {
         &self.publish_channel
+    }
+
+    pub async fn inspect_queues(
+        &self,
+        queues: &[&str],
+    ) -> rhenium_core::AppResult<Vec<QueueMetrics>> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        let mut metrics = Vec::with_capacity(queues.len());
+        for queue in queues {
+            let channel = inspection_step(deadline, self.connection.create_channel()).await?;
+            let result = inspection_step(
+                deadline,
+                channel.queue_declare(
+                    (*queue).into(),
+                    QueueDeclareOptions {
+                        passive: true,
+                        ..QueueDeclareOptions::default()
+                    },
+                    FieldTable::default(),
+                ),
+            )
+            .await;
+            // Failed probes get one bounded cleanup attempt before returning their error.
+            let close = channel.close(200, "monitor inspection complete".into());
+            let closed = if result.is_ok() {
+                inspection_step(deadline, close).await
+            } else {
+                inspection_step(
+                    tokio::time::Instant::now() + Duration::from_millis(500),
+                    close,
+                )
+                .await
+            };
+            let result = result?;
+            closed?;
+            metrics.push(QueueMetrics {
+                name: (*queue).to_owned(),
+                messages: result.message_count(),
+                consumers: result.consumer_count(),
+            });
+        }
+        Ok(metrics)
     }
 
     pub async fn consume(
@@ -315,6 +379,30 @@ pub async fn declare_topology(channel: &Channel) -> rhenium_core::AppResult<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn inspection_steps_share_one_deadline_and_skip_expired_work() {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(40);
+        inspection_step(deadline, async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(
+            inspection_step(deadline, std::future::pending::<Result<(), lapin::Error>>())
+                .await
+                .is_err()
+        );
+        let polled = std::sync::atomic::AtomicBool::new(false);
+        assert!(inspection_step(deadline, async {
+            polled.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        })
+        .await
+        .is_err());
+        assert!(!polled.load(std::sync::atomic::Ordering::Relaxed));
+    }
 
     #[test]
     fn defaults_and_invalid_configuration() {

@@ -29,7 +29,7 @@ Define Rhenium's flat API permission authorization model, super-admin bypass, re
 The authentication module MUST provide declarative Axum middleware guarding routes by required permission or permission prefix, returning `401 AuthUnauthorized` when no session is present and `403 PermForbidden` when the session lacks the required permission.
 
 #### Scenario: Authenticated non-admin requests an admin-guarded route
-- **WHEN** an authenticated `user` without `monitor:view` requests `/api/admin/monitor/ping`
+- **WHEN** an authenticated `user` without `monitor:view` requests `/api/admin/monitor/system`
 - **THEN** the handler does not execute
 - **AND** the client receives HTTP 403 with `ErrorCode::PermForbidden` in the standard JSON envelope
 
@@ -41,17 +41,22 @@ The authentication module MUST provide declarative Axum middleware guarding rout
 - **THEN** all `role`, `permission`, and `role_permission` inserts remain idempotent via `ON CONFLICT DO NOTHING`
 
 ### Requirement: Active permission catalog excludes permanently disallowed deletion permissions
-The flat API permission catalog in `rhenium-auth` and `db/seed/001_init_rbac_languages.sql` MUST exclude `user:delete`, `problem:delete`, and `contest:delete`, maintaining 37 active codes (adding `problem:update:all`, `problem:testcase:manage:all`, and `contest:update:all`). `collaborator` MUST be read-only on problems; `teacher` MUST retain `tag:manage` without `:all` update/testcase permissions; `admin` and `problem_editor` MUST receive `:all` problem/testcase scopes.
+The flat API permission catalog in `rhenium-auth` and `db/seed/001_init_rbac_languages.sql` MUST exclude `user:delete`, `problem:delete`, and `contest:delete`, maintaining 38 active codes (adding `monitor:manage` alongside `monitor:view`). `collaborator` MUST remain read-only on problems; `teacher` MUST retain `tag:manage` without `:all` problem scopes; `admin` and `problem_editor` MUST receive `:all` problem/testcase scopes; `sysadmin` and `admin` MUST hold `monitor:manage`.
 
 #### Scenario: Permission catalog anti-drift verification
 - **WHEN** the RBAC permission constants are validated against `db/seed/001_init_rbac_languages.sql`
-- **THEN** all 37 active permission codes match 1-to-1 and none of `user:delete`, `problem:delete`, or `contest:delete` appear
+- **THEN** all 38 active permission codes match 1-to-1 and none of `user:delete`, `problem:delete`, or `contest:delete` appear
 
 #### Scenario: Role scope boundaries prevent unauthorized cross-author edits
 - **WHEN** `db/seed/001_init_rbac_languages.sql` seeds role bindings
 - **THEN** `collaborator` holds `problem:view:all` without `problem:update`
 - **AND** `teacher` holds `problem:update`, `problem:testcase:manage`, and `tag:manage` without `problem:update:all` or `problem:testcase:manage:all`
 - **AND** `problem_editor` and `admin` hold `problem:update:all` and `problem:testcase:manage:all`
+
+#### Scenario: Monitor read and write permissions are separated
+- **WHEN** `db/seed/001_init_rbac_languages.sql` seeds role bindings
+- **THEN** `sysadmin` and `admin` hold both `monitor:view` and `monitor:manage`
+- **AND** non-admin roles do not hold `monitor:manage`
 
 ### Requirement: Admin RBAC management enforces multi-role assignment, hierarchy protection, and immediate revocation
 Admin RBAC endpoints MUST support listing roles and immutable permissions, updating non-`sysadmin` role-permission bindings, viewing role members, and replacing a user's multi-role set. Only `sysadmin` may assign or revoke `sysadmin`/`admin`; removing the last active `sysadmin` MUST be rejected. Every RBAC mutation MUST write `operation_log` and immediately revoke active sessions for all affected users.

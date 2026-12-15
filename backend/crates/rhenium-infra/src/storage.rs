@@ -135,6 +135,33 @@ impl StoragePaths {
         self.root.join("tmp")
     }
 
+    pub fn measure_usage(&self) -> StorageUsageStats {
+        let mut stats = StorageUsageStats::default();
+        if is_symlink(&self.root) {
+            return stats;
+        }
+        let mut visited = 0usize;
+        if !is_symlink(&self.root.join("judge")) {
+            measure_tree(
+                &self.root.join("judge").join("testcase"),
+                0,
+                &mut visited,
+                &mut stats.testcases_bytes,
+                &mut stats.testcases_files,
+                &mut stats.truncated,
+            );
+        }
+        measure_tree(
+            &self.root.join("upload"),
+            0,
+            &mut visited,
+            &mut stats.uploads_bytes,
+            &mut stats.uploads_files,
+            &mut stats.truncated,
+        );
+        stats
+    }
+
     pub fn ensure_base_dirs(&self) -> AppResult<()> {
         let directories = [
             self.upload_dir(UploadCategory::Site),
@@ -150,6 +177,76 @@ impl StoragePaths {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StorageUsageStats {
+    pub testcases_bytes: u64,
+    pub testcases_files: u64,
+    pub uploads_bytes: u64,
+    pub uploads_files: u64,
+    pub truncated: bool,
+}
+
+fn measure_tree(
+    path: &Path,
+    depth: usize,
+    visited: &mut usize,
+    bytes: &mut u64,
+    files: &mut u64,
+    truncated: &mut bool,
+) {
+    if depth > 16 || *visited >= 100_000 {
+        *truncated = true;
+        return;
+    }
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => return,
+        Err(error) if error.kind() == ErrorKind::NotFound => return,
+        Err(_) => {
+            *truncated = true;
+            return;
+        }
+        _ => {}
+    }
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(_) => {
+            *truncated = true;
+            return;
+        }
+    };
+    for entry in entries {
+        if *visited >= 100_000 {
+            *truncated = true;
+            return;
+        }
+        *visited += 1;
+        let Ok(entry) = entry else {
+            *truncated = true;
+            continue;
+        };
+        let metadata = match fs::symlink_metadata(entry.path()) {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                *truncated = true;
+                continue;
+            }
+        };
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        if metadata.is_dir() {
+            measure_tree(&entry.path(), depth + 1, visited, bytes, files, truncated);
+        } else if metadata.is_file() {
+            *bytes = bytes.saturating_add(metadata.len());
+            *files = files.saturating_add(1);
+        }
+    }
+}
+
+fn is_symlink(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
 }
 
 pub fn validate_safe_filename(name: &str) -> AppResult<&str> {

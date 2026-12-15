@@ -942,19 +942,419 @@
         ]
       }
     },
-    "/api/admin/monitor/ping": {
+    "/api/admin/monitor/errors": {
       "get": {
         "tags": [
           "monitor"
         ],
-        "operationId": "ping_monitor",
+        "operationId": "monitor_list_errors",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "is_resolved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "trace_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Monitor module health check",
+            "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_String"
+                  "$ref": "#/components/schemas/ApiResponse_ErrorLogListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/monitor/errors/resolve-batch": {
+      "post": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "monitor_resolve_error_batch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveErrorLogBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResolveErrorLogBatchResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/monitor/errors/{id}": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "monitor_error_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SystemErrorLogDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error log not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/monitor/errors/{id}/resolve": {
+      "patch": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "monitor_resolve_error",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveErrorLogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SystemErrorLogSummaryDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error log not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/monitor/operation-logs": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "monitor_operation_logs",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "op_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "is_success",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CursorPageData_OperationLogDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/monitor/overview": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "monitor_overview",
+        "parameters": [
+          {
+            "name": "tz_offset_mins",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MonitorOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/monitor/stuck-submissions": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "monitor_stuck_submissions",
+        "parameters": [
+          {
+            "name": "threshold_secs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_StuckSubmissionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/monitor/system": {
+      "get": {
+        "tags": [
+          "monitor"
+        ],
+        "operationId": "monitor_system_health",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SystemHealthDto"
                 }
               }
             }
@@ -4611,6 +5011,41 @@
   },
   "components": {
     "schemas": {
+      "ActiveContestDto": {
+        "type": "object",
+        "required": [
+          "contest_id",
+          "title",
+          "end_time",
+          "remaining_secs",
+          "pending_submissions",
+          "unread_clarifications"
+        ],
+        "properties": {
+          "contest_id": {
+            "$ref": "#/components/schemas/ContestId"
+          },
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pending_submissions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "remaining_secs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unread_clarifications": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AdminContestDetailDto": {
         "allOf": [
           {
@@ -5001,6 +5436,35 @@
             }
           }
         ]
+      },
+      "ApiHealthDto": {
+        "type": "object",
+        "required": [
+          "uptime_secs",
+          "db_pool_size",
+          "db_pool_idle",
+          "metrics"
+        ],
+        "properties": {
+          "db_pool_idle": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "db_pool_size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/MetricsSnapshotDto"
+          },
+          "uptime_secs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "ApiResponse_AdminContestDetailDto": {
         "type": "object",
@@ -6050,6 +6514,108 @@
           }
         }
       },
+      "ApiResponse_CursorPageData_OperationLogDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "has_more"
+            ],
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "user_id",
+                    "op_type",
+                    "is_success",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "detail": {},
+                    "id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "ip_address": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "is_success": {
+                      "type": "boolean"
+                    },
+                    "op_type": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "target_id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "format": "int64"
+                    },
+                    "target_type": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "user_id": {
+                      "$ref": "#/components/schemas/UserId"
+                    },
+                    "username": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "next_cursor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_CursorPageData_SubmissionListItemDto": {
         "type": "object",
         "required": [
@@ -6136,6 +6702,55 @@
                   "integer",
                   "null"
                 ],
+                "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ErrorLogListDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "has_more",
+              "unresolved_count"
+            ],
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SystemErrorLogSummaryDto"
+                }
+              },
+              "next_cursor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "unresolved_count": {
+                "type": "integer",
                 "format": "int64"
               }
             }
@@ -6485,6 +7100,61 @@
               },
               "username": {
                 "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_MonitorOverviewDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "summary",
+              "today_verdicts",
+              "today_languages",
+              "hourly_trend",
+              "active_contests"
+            ],
+            "properties": {
+              "active_contests": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ActiveContestDto"
+                }
+              },
+              "hourly_trend": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HourlySubmissionTrendDto"
+                }
+              },
+              "summary": {
+                "$ref": "#/components/schemas/OverviewSummary"
+              },
+              "today_languages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LanguageSubmissionCountDto"
+                }
+              },
+              "today_verdicts": {
+                "$ref": "#/components/schemas/VerdictCounts"
               }
             }
           },
@@ -7805,7 +8475,7 @@
           }
         }
       },
-      "ApiResponse_String": {
+      "ApiResponse_ResolveErrorLogBatchResponse": {
         "type": "object",
         "required": [
           "code",
@@ -7817,7 +8487,17 @@
             "$ref": "#/components/schemas/ErrorCode"
           },
           "data": {
-            "type": "string"
+            "type": "object",
+            "required": [
+              "affected_count"
+            ],
+            "properties": {
+              "affected_count": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
           },
           "message": {
             "type": "string"
@@ -8055,6 +8735,195 @@
               },
               "value": {
                 "type": "object"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_SystemErrorLogDetailDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "service",
+              "level",
+              "message",
+              "context",
+              "is_resolved",
+              "created_at"
+            ],
+            "properties": {
+              "context": {},
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "is_resolved": {
+                "type": "boolean"
+              },
+              "level": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "service": {
+                "type": "string"
+              },
+              "trace_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_SystemErrorLogSummaryDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "service",
+              "level",
+              "message",
+              "is_resolved",
+              "created_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "error_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "is_resolved": {
+                "type": "boolean"
+              },
+              "level": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "service": {
+                "type": "string"
+              },
+              "trace_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_SystemHealthDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "postgres",
+              "redis",
+              "rabbitmq",
+              "storage",
+              "judgers",
+              "api"
+            ],
+            "properties": {
+              "api": {
+                "$ref": "#/components/schemas/ApiHealthDto"
+              },
+              "judgers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/JudgerNodeHealthDto"
+                }
+              },
+              "postgres": {
+                "$ref": "#/components/schemas/PostgresHealthDto"
+              },
+              "rabbitmq": {
+                "$ref": "#/components/schemas/RabbitHealth"
+              },
+              "redis": {
+                "$ref": "#/components/schemas/RedisHealthDto"
+              },
+              "storage": {
+                "$ref": "#/components/schemas/StorageHealthDto"
               }
             }
           },
@@ -8758,6 +9627,105 @@
                 },
                 "name": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_StuckSubmissionDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "problem_id",
+                "user_id",
+                "status",
+                "judge_version",
+                "created_at",
+                "updated_at",
+                "stuck_secs"
+              ],
+              "properties": {
+                "contest_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContestId"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "$ref": "#/components/schemas/SubmissionId"
+                },
+                "judge_version": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "judger_node": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "language_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "problem_display_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "problem_id": {
+                  "$ref": "#/components/schemas/ProblemId"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/JudgeStatus"
+                },
+                "stuck_secs": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "user_id": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "username": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             }
@@ -10434,8 +11402,39 @@
           "NOTICE_NOT_FOUND",
           "NOTICE_ALREADY_EXISTS",
           "CONFIG_NOT_FOUND",
-          "ISSUE_NOT_FOUND"
+          "ISSUE_NOT_FOUND",
+          "ERROR_LOG_NOT_FOUND"
         ]
+      },
+      "ErrorLogListDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "has_more",
+          "unresolved_count"
+        ],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemErrorLogSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "unresolved_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "FirstPasswordRequest": {
         "type": "object",
@@ -10448,6 +11447,33 @@
           }
         },
         "additionalProperties": false
+      },
+      "HourlySubmissionTrendDto": {
+        "type": "object",
+        "required": [
+          "hour_start",
+          "submissions",
+          "accepted",
+          "system_errors"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hour_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submissions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "system_errors": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "ImageUploadForm": {
         "type": "object",
@@ -10759,6 +11785,45 @@
           10
         ]
       },
+      "JudgerNodeHealthDto": {
+        "type": "object",
+        "required": [
+          "name_or_host",
+          "reachable",
+          "extra_metrics"
+        ],
+        "properties": {
+          "available_sandbox_permits": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extra_metrics": {},
+          "latency_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "name_or_host": {
+            "type": "string"
+          },
+          "reachable": {
+            "type": "boolean"
+          }
+        }
+      },
       "LanguageDto": {
         "type": "object",
         "required": [
@@ -10793,6 +11858,32 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "LanguageSubmissionCountDto": {
+        "type": "object",
+        "required": [
+          "language_id",
+          "language_name",
+          "submission_count",
+          "accepted_count"
+        ],
+        "properties": {
+          "accepted_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "language_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "language_name": {
+            "type": "string"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -10954,6 +12045,106 @@
           }
         }
       },
+      "MetricsSnapshotDto": {
+        "type": "object",
+        "required": [
+          "total_requests",
+          "status_2xx",
+          "status_4xx",
+          "status_5xx",
+          "timeouts",
+          "requests_5m",
+          "errors_5xx_5m",
+          "timeouts_5m",
+          "latency_buckets"
+        ],
+        "properties": {
+          "errors_5xx_5m": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "latency_buckets": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          "requests_5m": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "status_2xx": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "status_4xx": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "status_5xx": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "timeouts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "timeouts_5m": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_requests": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MonitorOverviewDto": {
+        "type": "object",
+        "required": [
+          "summary",
+          "today_verdicts",
+          "today_languages",
+          "hourly_trend",
+          "active_contests"
+        ],
+        "properties": {
+          "active_contests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveContestDto"
+            }
+          },
+          "hourly_trend": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourlySubmissionTrendDto"
+            }
+          },
+          "summary": {
+            "$ref": "#/components/schemas/OverviewSummary"
+          },
+          "today_languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LanguageSubmissionCountDto"
+            }
+          },
+          "today_verdicts": {
+            "$ref": "#/components/schemas/VerdictCounts"
+          }
+        }
+      },
       "NoticeDto": {
         "type": "object",
         "required": [
@@ -11067,6 +12258,150 @@
           }
         ]
       },
+      "OperationLogDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "op_type",
+          "is_success",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detail": {},
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ip_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_success": {
+            "type": "boolean"
+          },
+          "op_type": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "target_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "OverviewSummary": {
+        "type": "object",
+        "required": [
+          "total_users",
+          "online_users",
+          "total_problems",
+          "public_problems",
+          "active_contest_count",
+          "today_submissions",
+          "today_accepted",
+          "total_submissions",
+          "total_accepted",
+          "stuck_count",
+          "unresolved_error_count",
+          "online_judgers",
+          "total_judgers"
+        ],
+        "properties": {
+          "active_contest_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "online_judgers": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "online_users": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pending_queue_length": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "public_problems": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stuck_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "today_accepted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "today_submissions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_accepted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_judgers": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total_problems": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_submissions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_users": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unresolved_error_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PageQuery": {
         "type": "object",
         "properties": {
@@ -11111,6 +12446,87 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PostgresHealthDto": {
+        "type": "object",
+        "required": [
+          "healthy"
+        ],
+        "properties": {
+          "active_connections": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "cache_hit_ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "database_size_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "idle_connections": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "latency_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_connections": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "total_connections": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "xact_commit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "xact_rollback": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -11563,6 +12979,59 @@
           }
         }
       },
+      "QueueMetricsDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "messages",
+          "consumers"
+        ],
+        "properties": {
+          "consumers": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RabbitHealth": {
+        "type": "object",
+        "required": [
+          "healthy",
+          "queues",
+          "dlq_messages_total"
+        ],
+        "properties": {
+          "dlq_messages_total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "queues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueMetricsDto"
+            }
+          }
+        }
+      },
       "RankCellDto": {
         "type": "object",
         "required": [
@@ -11655,6 +13124,75 @@
           },
           "user_id": {
             "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "RedisHealthDto": {
+        "type": "object",
+        "required": [
+          "healthy"
+        ],
+        "properties": {
+          "connected_clients": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "maxmemory_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "redis_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uptime_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "used_memory_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "used_memory_human": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -11871,6 +13409,76 @@
           }
         }
       },
+      "ResolveErrorLogBatchRequest": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "is_resolved": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "level": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ResolveErrorLogBatchResponse": {
+        "type": "object",
+        "required": [
+          "affected_count"
+        ],
+        "properties": {
+          "affected_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ResolveErrorLogRequest": {
+        "type": "object",
+        "required": [
+          "is_resolved"
+        ],
+        "properties": {
+          "is_resolved": {
+            "type": "boolean"
+          }
+        }
+      },
       "RoleBadgeDto": {
         "type": "object",
         "required": [
@@ -12035,6 +13643,122 @@
           "status": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "StorageHealthDto": {
+        "type": "object",
+        "required": [
+          "healthy",
+          "testcases_bytes",
+          "testcases_files",
+          "uploads_bytes",
+          "uploads_files",
+          "truncated"
+        ],
+        "properties": {
+          "healthy": {
+            "type": "boolean"
+          },
+          "testcases_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "testcases_files": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "uploads_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "uploads_files": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "StuckSubmissionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "problem_id",
+          "user_id",
+          "status",
+          "judge_version",
+          "created_at",
+          "updated_at",
+          "stuck_secs"
+        ],
+        "properties": {
+          "contest_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContestId"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/SubmissionId"
+          },
+          "judge_version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "judger_node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem_display_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JudgeStatus"
+          },
+          "stuck_secs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -12329,6 +14053,138 @@
           },
           "value": {
             "type": "object"
+          }
+        }
+      },
+      "SystemErrorLogDetailDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "service",
+          "level",
+          "message",
+          "context",
+          "is_resolved",
+          "created_at"
+        ],
+        "properties": {
+          "context": {},
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_resolved": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SystemErrorLogSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "service",
+          "level",
+          "message",
+          "is_resolved",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_resolved": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SystemHealthDto": {
+        "type": "object",
+        "required": [
+          "postgres",
+          "redis",
+          "rabbitmq",
+          "storage",
+          "judgers",
+          "api"
+        ],
+        "properties": {
+          "api": {
+            "$ref": "#/components/schemas/ApiHealthDto"
+          },
+          "judgers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JudgerNodeHealthDto"
+            }
+          },
+          "postgres": {
+            "$ref": "#/components/schemas/PostgresHealthDto"
+          },
+          "rabbitmq": {
+            "$ref": "#/components/schemas/RabbitHealth"
+          },
+          "redis": {
+            "$ref": "#/components/schemas/RedisHealthDto"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/StorageHealthDto"
           }
         }
       },
@@ -12960,6 +14816,78 @@
       "UtcDateTime": {
         "type": "string",
         "format": "date-time"
+      },
+      "VerdictCounts": {
+        "type": "object",
+        "required": [
+          "accepted",
+          "wrong_answer",
+          "time_limit_exceeded",
+          "memory_limit_exceeded",
+          "runtime_error",
+          "compile_error",
+          "presentation_error",
+          "system_error",
+          "submitted_failed",
+          "cancelled",
+          "pending",
+          "compiling",
+          "judging"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "compile_error": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "compiling": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "judging": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "memory_limit_exceeded": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "presentation_error": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "runtime_error": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "submitted_failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "system_error": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "time_limit_exceeded": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "wrong_answer": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       }
     },
     "securitySchemes": {

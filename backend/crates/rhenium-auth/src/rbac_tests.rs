@@ -51,6 +51,7 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         perm::SUBMISSION_VIEW_ALL,
         perm::JUDGE_REJUDGE,
         perm::MONITOR_VIEW,
+        perm::MONITOR_MANAGE,
     ];
     let roles = [
         role::SYSADMIN,
@@ -61,7 +62,21 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         role::USER,
     ];
 
-    assert_eq!(permissions.len(), 37);
+    assert_eq!(permissions.len(), 38);
+    let catalog = seed
+        .split("INSERT INTO permission")
+        .nth(1)
+        .expect("permission seed")
+        .split("ON CONFLICT")
+        .next()
+        .expect("catalog");
+    assert_eq!(
+        catalog
+            .lines()
+            .filter(|line| line.contains("TRUE)"))
+            .count(),
+        38
+    );
     for removed in ["'user:delete'", "'problem:delete'", "'contest:delete'"] {
         assert!(!seed.contains(removed));
     }
@@ -119,8 +134,26 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         assert!(grants.contains(&format!("'{}'", perm::PROBLEM_TESTCASE_MANAGE_ALL)));
         if role_code == "admin" {
             assert!(grants.contains(&format!("'{}'", perm::CONTEST_UPDATE_ALL)));
+            assert!(grants.contains("'monitor:manage'"));
         }
     }
+    for role_code in ["problem_editor", "teacher", "collaborator", "user"] {
+        let grants = bindings
+            .split(&format!("r.code = '{role_code}'"))
+            .nth(1)
+            .expect("role binding")
+            .split("))")
+            .next()
+            .expect("grant list");
+        assert!(!grants.contains("'monitor:manage'"));
+    }
+}
+
+#[test]
+fn monitor_view_does_not_grant_monitor_manage() {
+    let viewer = session(1, &[role::ADMIN], &[perm::MONITOR_VIEW]);
+    assert!(PolicyGuard::require_permission(&viewer, perm::MONITOR_VIEW).is_ok());
+    assert!(PolicyGuard::require_permission(&viewer, perm::MONITOR_MANAGE).is_err());
 }
 
 fn session(user_id: i64, roles: &[&str], perms: &[&str]) -> AuthSession {

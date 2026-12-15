@@ -20,9 +20,11 @@ use rhenium_infra::{
     config::{ApiConfig, HttpConfig, SubmissionConfig},
     db::{self, PgPool},
     error_log::SystemErrorLogger,
+    metrics::ApiMetrics,
     mq::MqClient,
     storage::StoragePaths,
 };
+use rhenium_monitor::MonitorRuntime;
 use tracing_subscriber::EnvFilter;
 use utoipa::OpenApi;
 
@@ -73,6 +75,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         password_policy: config.auth.password,
         mq: mq.clone(),
         submission: config.submission,
+        monitor_runtime: MonitorRuntime::new(vec![config.judger_internal_url.clone()])?,
+        metrics: ApiMetrics::new(),
         judger_internal_url: config.judger_internal_url,
         storage,
         error_logger: error_logger.clone(),
@@ -119,8 +123,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Router> {
-    let governance =
-        http::HttpGovernance::from_config(http_config, app_state.error_logger.clone())?;
+    let governance = http::HttpGovernance::from_config(
+        http_config,
+        app_state.error_logger.clone(),
+        app_state.metrics.clone(),
+    )?;
     let sessions = app_state.sessions.clone();
     let tiers = RouteTiers {
         public: Router::new()
@@ -339,6 +346,20 @@ struct AppState {
     judger_internal_url: String,
     storage: StoragePaths,
     error_logger: SystemErrorLogger,
+    metrics: ApiMetrics,
+    monitor_runtime: MonitorRuntime,
+}
+
+impl FromRef<AppState> for ApiMetrics {
+    fn from_ref(state: &AppState) -> Self {
+        state.metrics.clone()
+    }
+}
+
+impl FromRef<AppState> for MonitorRuntime {
+    fn from_ref(state: &AppState) -> Self {
+        state.monitor_runtime.clone()
+    }
 }
 
 impl FromRef<AppState> for CacheClient {
@@ -527,5 +548,7 @@ mod tests {
         assert_from_ref::<String>();
         assert_from_ref::<StoragePaths>();
         assert_from_ref::<SystemErrorLogger>();
+        assert_from_ref::<ApiMetrics>();
+        assert_from_ref::<MonitorRuntime>();
     }
 }

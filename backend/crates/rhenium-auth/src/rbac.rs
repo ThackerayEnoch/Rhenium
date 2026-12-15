@@ -52,6 +52,7 @@ pub mod perm {
     pub const SUBMISSION_VIEW_ALL: &str = "submission:view:all";
     pub const JUDGE_REJUDGE: &str = "judge:rejudge";
     pub const MONITOR_VIEW: &str = "monitor:view";
+    pub const MONITOR_MANAGE: &str = "monitor:manage";
 }
 
 pub struct PolicyGuard;

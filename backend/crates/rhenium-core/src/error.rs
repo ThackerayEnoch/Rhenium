@@ -75,6 +75,7 @@ pub enum ErrorCode {
     NoticeAlreadyExists,
     ConfigNotFound,
     IssueNotFound,
+    ErrorLogNotFound,
 }
 
 impl ErrorCode {
@@ -118,6 +119,7 @@ impl ErrorCode {
             | Self::FileNotFound
             | Self::NoticeNotFound
             | Self::IssueNotFound
+            | Self::ErrorLogNotFound
             | Self::ConfigNotFound => StatusCode::NOT_FOUND,
 
             Self::UserAlreadyExists
@@ -230,6 +232,18 @@ impl IntoResponse for AppError {
 mod tests {
     use super::{AppError, ErrorCode};
     use axum::http::StatusCode;
+
+    #[test]
+    fn error_log_not_found_has_semantic_code_and_status() {
+        let (status, body, diagnostic) =
+            AppError::biz(ErrorCode::ErrorLogNotFound, "missing error log").into_response_parts();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            serde_json::to_value(body).unwrap()["code"],
+            "ERROR_LOG_NOT_FOUND"
+        );
+        assert!(diagnostic.is_none());
+    }
 
     #[test]
     fn contest_errors_have_semantic_http_statuses() {

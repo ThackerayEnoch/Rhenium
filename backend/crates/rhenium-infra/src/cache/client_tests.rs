@@ -46,6 +46,21 @@ fn status_serialization_contains_only_bounded_metadata() {
 }
 
 #[test]
+fn cache_status_decode_rejects_mismatched_ids_and_invalid_counts() {
+    let cached = status(2, JudgeStatus::Judging, Some(1));
+    let raw = serde_json::to_string(&cached).unwrap();
+    assert!(decode_cached_judge_status(SubmissionId::new(8).unwrap(), &raw).is_none());
+    assert!(decode_cached_judge_status(cached.submit_id, &raw).is_some());
+    let mut invalid = cached;
+    invalid.passed_cases = Some(-1);
+    assert!(decode_cached_judge_status(
+        invalid.submit_id,
+        &serde_json::to_string(&invalid).unwrap()
+    )
+    .is_none());
+}
+
+#[test]
 fn validates_optional_signed_metrics() {
     let mut value = status(3, JudgeStatus::Judging, None);
     value.total_cases = None;

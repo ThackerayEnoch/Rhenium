@@ -179,3 +179,21 @@ _Avoid_: Public testcase dump
 **Rejudge**:
 An audited administrative operation (`judge:rejudge`) that resets matching **Submissions** (`submission`, `problem`, `contest`, or `contest_problem` scope) to `Pending`, increments **Judge Attempt Version**, deletes stale `submission_case` rows, idempotently recomputes `problem_statistics`, `user_solved_problem`, and `user_statistics` from the `submission` fact table without subtractive decrements, and re-dispatches tasks to `judge.task`.
 _Avoid_: Decrementing counters (`-1`), deleting submissions
+
+## Monitoring & Operations
+
+**System Error Log**:
+An append-only operational fault record persisted in `system_error_log` for unexpected `api` HTTP 500 errors and `judger`/MQ infrastructure failures (excluding ordinary business validation errors and normal judge verdicts), correlated by `trace_id` and tracked to resolution via `is_resolved`.
+_Avoid_: Business error log, access log, `operation_log`
+
+**Stuck Submission**:
+A **Submission** still in an intermediate **Judge Status** (`Pending = 5`, `Compiling = 6`, or `Judging = 7`) whose `submission.updated_at` has exceeded a configurable staleness threshold (default 300 seconds) and whose matching **Judge Attempt Version** has no fresh progress entry in Redis `JudgeStatusCache`.
+_Avoid_: Slow submission based on `created_at`, failed submission
+
+**Infrastructure Health Probe**:
+A bounded, concurrent read-only diagnostic check performed by `rhenium-monitor` across PostgreSQL, Redis, RabbitMQ topology queues (via AMQP passive declare), local storage directories, configured `rhenium-judger` nodes, and in-process **API Runtime Metrics**, degrading individual components cleanly without failing the overall response.
+_Avoid_: `log_db_metrics`, Nacos instance scan, `KEYS *`
+
+**API Runtime Metrics**:
+Lock-free in-process atomic counters maintained by `rhenium-api`'s HTTP governance middleware tracking cumulative and rolling 5-minute request volume, HTTP status classes (`2xx`/`4xx`/`5xx`), timeouts, and coarse latency buckets.
+_Avoid_: External Prometheus scraper state, per-request DB metrics table

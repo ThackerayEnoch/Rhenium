@@ -4,6 +4,7 @@ use rhenium_contest::{
     upload as contest_upload, ContestAccessMode, ContestPhase,
 };
 use rhenium_core::{CursorPageData, ErrorCode, JudgeStatus};
+use rhenium_monitor::{errors, operation_logs, overview, stuck, system};
 use rhenium_submission::{
     query as submission_query, rejudge, submit, RejudgeResponse, RejudgeScope, SubmissionCaseDto,
     SubmissionDetailDto, SubmissionListItemDto, SubmissionStatusDto, SubmitRequest, SubmitResponse,
@@ -127,7 +128,14 @@ impl Modify for SecurityAddon {
         submission_query::submission_status,
         submit::create_submission,
         rejudge::rejudge_submissions,
-        rhenium_monitor::ping_monitor,
+        system::service::handler,
+        overview::service::handler,
+        stuck::service::handler,
+        errors::service::list_handler,
+        errors::service::detail_handler,
+        errors::resolve::resolve_handler,
+        errors::resolve::batch_resolve_handler,
+        operation_logs::service::handler,
         notice::list_public,
         notice::get_public,
         notice::list_admin,
@@ -151,6 +159,30 @@ impl Modify for SecurityAddon {
     ),
     components(schemas(
         ErrorCode,
+        system::dto::SystemHealthDto,
+        system::dto::PostgresHealthDto,
+        system::dto::RedisHealthDto,
+        system::dto::RabbitHealth,
+        system::dto::QueueMetricsDto,
+        system::dto::StorageHealthDto,
+        system::dto::JudgerNodeHealthDto,
+        system::dto::ApiHealthDto,
+        system::dto::MetricsSnapshotDto,
+        overview::dto::MonitorOverviewDto,
+        overview::dto::OverviewSummary,
+        overview::dto::VerdictCounts,
+        overview::dto::LanguageSubmissionCountDto,
+        overview::dto::HourlySubmissionTrendDto,
+        overview::dto::ActiveContestDto,
+        errors::dto::SystemErrorLogSummaryDto,
+        errors::dto::SystemErrorLogDetailDto,
+        errors::dto::ErrorLogListDto,
+        errors::dto::ResolveErrorLogRequest,
+        errors::dto::ResolveErrorLogBatchRequest,
+        errors::dto::ResolveErrorLogBatchResponse,
+        stuck::dto::StuckSubmissionDto,
+        operation_logs::dto::OperationLogDto,
+
         AuthSession,
         auth::dto::LoginRequest,
         auth::dto::LoginUserDto,
@@ -287,6 +319,34 @@ mod tests {
     use utoipa::{Modify, OpenApi};
 
     #[test]
+    fn monitor_operation_ids_are_distinct_across_the_full_document() {
+        let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let mut operation_counts = std::collections::HashMap::<&str, usize>::new();
+        let mut monitor_ids = std::collections::HashSet::new();
+        for (path, item) in document["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                if !matches!(
+                    method.as_str(),
+                    "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "trace"
+                ) {
+                    continue;
+                }
+                let id = operation["operationId"].as_str().unwrap();
+                *operation_counts.entry(id).or_default() += 1;
+                if path.starts_with("/api/admin/monitor/") {
+                    assert!(id.starts_with("monitor_"), "{method} {path}");
+                    assert!(monitor_ids.insert(id), "duplicate monitor operationId {id}");
+                }
+            }
+        }
+        assert_eq!(operation_counts.values().sum::<usize>(), 108);
+        assert_eq!(monitor_ids.len(), 8);
+        for id in monitor_ids {
+            assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
+        }
+    }
+
+    #[test]
     fn security_schemes_and_operation_requirements_are_declared() {
         let document: Value = serde_json::to_value(ApiDoc::openapi()).expect("OpenAPI serializes");
         assert_eq!(
@@ -331,7 +391,14 @@ mod tests {
             ("/api/admin/problems/{id}/testcases/upload", "post"),
             ("/api/admin/problems/{id}/testcases/{case_id}/files", "put"),
             ("/api/admin/uploads/problem", "post"),
-            ("/api/admin/monitor/ping", "get"),
+            ("/api/admin/monitor/system", "get"),
+            ("/api/admin/monitor/overview", "get"),
+            ("/api/admin/monitor/stuck-submissions", "get"),
+            ("/api/admin/monitor/errors", "get"),
+            ("/api/admin/monitor/errors/{id}", "get"),
+            ("/api/admin/monitor/errors/{id}/resolve", "patch"),
+            ("/api/admin/monitor/errors/resolve-batch", "post"),
+            ("/api/admin/monitor/operation-logs", "get"),
             ("/api/users/me", "get"),
             ("/api/users/me", "put"),
             ("/api/users/me/password", "put"),
@@ -404,7 +471,9 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(operation_count, 101);
+        assert_eq!(document["paths"].as_object().unwrap().len(), 87);
+        assert_eq!(operation_count, 108);
+        assert!(document["paths"].get("/api/admin/monitor/ping").is_none());
     }
 
     #[test]

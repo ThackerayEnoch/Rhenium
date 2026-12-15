@@ -1,5 +1,5 @@
 use std::net::{IpAddr, SocketAddr};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
@@ -15,6 +15,7 @@ use rhenium_core::{
 };
 use rhenium_infra::config::HttpConfig;
 use rhenium_infra::error_log::{ErrorLevel, ErrorService, SystemErrorLogger, SystemErrorRecord};
+use rhenium_infra::metrics::ApiMetrics;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use tracing::field::Empty;
@@ -23,6 +24,7 @@ use tracing::Instrument;
 #[derive(Clone)]
 pub struct HttpGovernance {
     error_logger: SystemErrorLogger,
+    metrics: ApiMetrics,
     trust_proxy_headers: bool,
     cors_allowed_origins: Vec<HeaderValue>,
     request_timeout: Duration,
@@ -33,6 +35,7 @@ impl HttpGovernance {
     pub fn from_config(
         config: &HttpConfig,
         error_logger: SystemErrorLogger,
+        metrics: ApiMetrics,
     ) -> rhenium_core::AppResult<Self> {
         let cors_allowed_origins = config
             .cors_allowed_origins
@@ -47,6 +50,7 @@ impl HttpGovernance {
         }
         Ok(Self {
             error_logger,
+            metrics,
             trust_proxy_headers: config.trust_proxy_headers,
             cors_allowed_origins,
             request_timeout: Duration::from_secs(config.request_timeout_secs),
@@ -68,6 +72,7 @@ impl HttpGovernance {
     ) -> Self {
         Self {
             error_logger,
+            metrics: ApiMetrics::new(),
             trust_proxy_headers,
             cors_allowed_origins: cors_allowed_origins
                 .iter()
@@ -173,12 +178,14 @@ async fn governance_middleware(
         uri = %uri,
         error = Empty,
     );
+    let started = Instant::now();
     let result = rhenium_core::scope_trace_id(trace_id.clone(), async move {
         tokio::time::timeout(timeout, next.run(request))
             .instrument(span)
             .await
     })
     .await;
+    let timed_out = result.is_err();
     let mut response = match result {
         Ok(response) => response,
         Err(_) => {
@@ -187,6 +194,9 @@ async fn governance_middleware(
         }
     };
     normalize_payload_too_large(&mut response, &trace_id);
+    governance
+        .metrics
+        .record(response.status().as_u16(), started.elapsed(), timed_out);
     record_internal_error(
         &mut response,
         &governance.error_logger,

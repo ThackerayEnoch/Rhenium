@@ -407,3 +407,61 @@ async fn cors_only_allows_configured_origins() {
         .is_none());
     worker.shutdown(Duration::from_secs(1)).await;
 }
+
+#[tokio::test]
+async fn governance_records_completed_and_timed_out_requests_in_shared_metrics() {
+    let (logger, worker, _) = logger();
+    let config = rhenium_infra::config::HttpConfig {
+        request_timeout_secs: 1,
+        ..Default::default()
+    };
+    let metrics = rhenium_infra::metrics::ApiMetrics::new();
+    let mut governance = HttpGovernance::from_config(&config, logger, metrics.clone()).unwrap();
+    governance.request_timeout = Duration::from_millis(20);
+    let app = apply_http_governance(
+        Router::new()
+            .route("/ok", get(|| async { StatusCode::NO_CONTENT }))
+            .route("/bad", get(|| async { StatusCode::BAD_REQUEST }))
+            .route("/error", get(|| async { StatusCode::SERVICE_UNAVAILABLE }))
+            .route(
+                "/slow",
+                get(|| async {
+                    std::future::pending::<()>().await;
+                }),
+            ),
+        governance,
+    );
+    for (path, status) in [("/ok", 204), ("/bad", 400), ("/error", 503), ("/slow", 408)] {
+        assert_eq!(
+            app.clone()
+                .oneshot(make_request(path))
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            status
+        );
+    }
+    let snapshot = metrics.snapshot();
+    assert_eq!(snapshot.total_requests, 4);
+    assert_eq!(
+        (
+            snapshot.status_2xx,
+            snapshot.status_4xx,
+            snapshot.status_5xx
+        ),
+        (1, 2, 1)
+    );
+    assert_eq!(snapshot.timeouts, 1);
+    assert_eq!(
+        (
+            snapshot.requests_5m,
+            snapshot.errors_5xx_5m,
+            snapshot.timeouts_5m
+        ),
+        (4, 1, 1)
+    );
+    assert_eq!(snapshot.latency_buckets.iter().sum::<u64>(), 4);
+    drop(app);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
