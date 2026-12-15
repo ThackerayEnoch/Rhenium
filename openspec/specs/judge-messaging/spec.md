@@ -60,9 +60,9 @@ Judge task and result consumers MUST use explicit acknowledgements and MUST NOT 
 - **AND** the message is routed through the corresponding dead-letter topology
 
 ### Requirement: Internal judge task and result payloads are self-contained without exposing internal contracts in HTTP OpenAPI
-`InternalJudgeTask` MUST carry source code, language metadata and compile command, `judge_mode`, SPJ/interactive source and language, `remove_end_blank`, effective resource limits, and enabled testcase file metadata (excluding testcase file bytes) so stateless `rhenium-judger` executes without PostgreSQL access. `InternalJudgeResult` MUST carry `cases: Vec<InternalJudgeCaseResult>` for `submission_case` persistence. Legacy `JudgeTaskMessage` MUST be removed from HTTP OpenAPI and `contracts/ts/`.
+`InternalJudgeTask` MUST carry source code, language metadata, `judge_mode`, `judge_case_mode` (defaulting to `fail_fast`), SPJ/interactive source and language, `remove_end_blank`, limits, and testcase metadata (without file bytes) so `rhenium-judger` runs without PostgreSQL. `InternalJudgeResult` MUST carry `cases`, and `Started` MAY advance directly to `Judging` for interpreted languages. Legacy `JudgeTaskMessage` MUST remain absent from OpenAPI and `contracts/ts/`.
 
 #### Scenario: Self-contained judge task and per-case result round-trip through JSON
-- **WHEN** `InternalJudgeTask` and `InternalJudgeResult` (with per-case results) are serialized and deserialized as plain JSON
-- **THEN** all execution metadata, dual versions (`problem_judge_version`, `submission_judge_version`), and per-case outcomes round-trip faithfully without testcase file bytes
+- **WHEN** `InternalJudgeTask` (including `judge_case_mode`) and `InternalJudgeResult` (with per-case results) are serialized and deserialized as plain JSON
+- **THEN** all execution metadata, `judge_case_mode` (defaulting to `fail_fast` if absent), dual versions (`problem_judge_version`, `submission_judge_version`), and per-case outcomes round-trip faithfully without testcase file bytes
 - **AND** `contracts/openapi.json` and `contracts/ts/` contain no `JudgeTaskMessage` schema

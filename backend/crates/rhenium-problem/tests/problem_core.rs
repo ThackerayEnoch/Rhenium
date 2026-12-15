@@ -198,6 +198,7 @@ fn problem_limits_reject_invalid_title_spj_and_examples() {
         hint: None,
         visibility: 1,
         judge_mode: "default".into(),
+        judge_case_mode: rhenium_core::JudgeCaseMode::FailFast,
         spj_code: None,
         spj_language: None,
         time_limit_ms: 1000,
@@ -225,6 +226,29 @@ fn problem_limits_reject_invalid_title_spj_and_examples() {
     let mut invalid = request;
     invalid.judge_mode = "interactive".into();
     assert!(problem::validate_problem(&invalid).is_err());
+}
+
+#[test]
+fn problem_write_case_mode_defaults_and_rejects_unknown_values() {
+    let mut json = serde_json::json!({
+        "title": "Problem", "examples": [], "visibility": 1, "judge_mode": "default",
+        "time_limit_ms": 1000, "memory_limit_mb": 512, "stack_limit_mb": 128,
+        "remove_end_blank": true, "code_share": false, "open_case_result": false,
+        "language_ids": [1], "tag_ids": []
+    });
+    let request: problem::ProblemWrite = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(
+        request.judge_case_mode,
+        rhenium_core::JudgeCaseMode::FailFast
+    );
+    json["judge_case_mode"] = serde_json::json!("all_cases");
+    let request: problem::ProblemWrite = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(
+        request.judge_case_mode,
+        rhenium_core::JudgeCaseMode::AllCases
+    );
+    json["judge_case_mode"] = serde_json::json!("unknown");
+    assert!(serde_json::from_value::<problem::ProblemWrite>(json).is_err());
 }
 
 #[test]
@@ -274,6 +298,7 @@ fn problem_judge_version_changes_only_for_judging_fields() {
         hint: None,
         visibility: 1,
         judge_mode: "default".into(),
+        judge_case_mode: rhenium_core::JudgeCaseMode::FailFast,
         spj_code: None,
         spj_language: None,
         time_limit_ms: 1000,
@@ -296,6 +321,11 @@ fn problem_judge_version_changes_only_for_judging_fields() {
     assert!(!problem::judge_configuration_changed(&base, &edited));
     edited.language_ids = vec![1, 3];
     assert!(problem::judge_configuration_changed(&base, &edited));
+
+    let mut edited = base.clone();
+    edited.judge_case_mode = rhenium_core::JudgeCaseMode::AllCases;
+    assert!(problem::judge_configuration_changed(&base, &edited));
+    assert!(problem::validate_problem(&edited).is_ok());
 
     let mut edited = base.clone();
     edited.time_limit_ms += 1;

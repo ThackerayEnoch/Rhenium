@@ -2,6 +2,107 @@ use super::{ApiConfig, JudgerConfig};
 use std::collections::HashMap;
 
 #[test]
+fn judger_node_and_optional_environment_settings_load_with_precedence() {
+    let defaults = JudgerConfig::from_lookup(|_| None).unwrap();
+    assert_eq!(defaults.node_id, "rhenium-judger");
+    assert_eq!(defaults.internal_token, None);
+    assert_eq!(defaults.languages_config, None);
+    let toml = "[server]\nnode_id = 'file-node'";
+    assert_eq!(
+        JudgerConfig::from_toml_and_lookup(Some(toml), |_| None)
+            .unwrap()
+            .node_id,
+        "file-node"
+    );
+    let values = HashMap::from([
+        ("JUDGER_NODE_ID", "env-node"),
+        ("JUDGER_INTERNAL_TOKEN", "  internal-secret \n"),
+        ("RHENIUM_LANGUAGES_CONFIG", "/tmp/languages.toml"),
+        ("GO_JUDGE_TOKEN", "sandbox-secret"),
+    ]);
+    let config = JudgerConfig::from_toml_and_lookup(Some(toml), |key| {
+        values.get(key).map(|value| (*value).to_owned())
+    })
+    .unwrap();
+    assert_eq!(config.node_id, "env-node");
+    assert_eq!(config.internal_token.as_deref(), Some("internal-secret"));
+    assert_eq!(
+        config.languages_config.as_deref(),
+        Some(std::path::Path::new("/tmp/languages.toml"))
+    );
+    for debug in [format!("{config:?}"), format!("{:?}", config.go_judge)] {
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("internal-secret"));
+        assert!(!debug.contains("sandbox-secret"));
+    }
+    for raw in ["", "  \t\n"] {
+        assert_eq!(
+            JudgerConfig::from_lookup(|key| {
+                (key == "JUDGER_INTERNAL_TOKEN").then(|| raw.to_owned())
+            })
+            .unwrap()
+            .internal_token,
+            None
+        );
+    }
+}
+
+#[test]
+fn judger_validates_node_ids_and_language_paths() {
+    for node in [
+        "".to_owned(),
+        " ".to_owned(),
+        "a".repeat(65),
+        "bad\0node".to_owned(),
+        "bad\nnode".to_owned(),
+        "bad\u{7f}node".to_owned(),
+    ] {
+        assert!(JudgerConfig::from_lookup(|key| {
+            (key == "JUDGER_NODE_ID").then(|| node.clone())
+        })
+        .is_err());
+    }
+    for node in ["a".repeat(64), "节".repeat(64)] {
+        assert!(JudgerConfig::from_lookup(|key| {
+            (key == "JUDGER_NODE_ID").then(|| node.clone())
+        })
+        .is_ok());
+    }
+    assert!(JudgerConfig::from_toml_and_lookup(Some("[server]\nnode_id = ''"), |_| None).is_err());
+    for raw in ["", "  ", "/tmp/bad\0path"] {
+        assert!(JudgerConfig::from_lookup(|key| {
+            (key == "RHENIUM_LANGUAGES_CONFIG").then(|| raw.to_owned())
+        })
+        .is_err());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn judger_rejects_non_utf8_language_path() {
+    use std::os::unix::ffi::OsStringExt;
+    let mut config = JudgerConfig::from_lookup(|_| None).unwrap();
+    config.languages_config = Some(std::ffi::OsString::from_vec(vec![0xff]).into());
+    assert!(config.validate().is_err());
+}
+
+#[test]
+fn judger_rejects_tokens_and_language_paths_in_toml() {
+    for toml in [
+        "internal_token = 'secret'",
+        "go_judge_token = 'secret'",
+        "amqp_url = 'amqp://secret'",
+        "languages_config = '/tmp/languages.toml'",
+        "[server]\ninternal_token = 'secret'",
+        "[go_judge]\ntoken = 'secret'",
+        "[go_judge]\ngo_judge_token = 'secret'",
+        "[mq]\namqp_url = 'amqp://secret'",
+    ] {
+        assert!(JudgerConfig::from_toml_and_lookup(Some(toml), |_| None).is_err());
+    }
+}
+
+#[test]
 fn judger_config_does_not_read_database_or_redis() {
     let values = HashMap::from([("AMQP_URL".to_owned(), "amqp://localhost".to_owned())]);
     let config = JudgerConfig::from_lookup(|key| values.get(key).cloned()).unwrap();

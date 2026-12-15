@@ -201,11 +201,21 @@ impl AuthConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct GoJudgeConfig {
     pub url: String,
     pub token: String,
     pub http_timeout_secs: u64,
+}
+impl std::fmt::Debug for GoJudgeConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("GoJudgeConfig")
+            .field("url", &self.url)
+            .field("token", &"[REDACTED]")
+            .field("http_timeout_secs", &self.http_timeout_secs)
+            .finish()
+    }
 }
 impl Default for GoJudgeConfig {
     fn default() -> Self {
@@ -257,13 +267,32 @@ pub struct ApiConfig {
     pub bootstrap_admin: Option<BootstrapAdminConfig>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct JudgerConfig {
     pub bind_addr: String,
+    pub node_id: String,
+    pub internal_token: Option<String>,
+    pub languages_config: Option<PathBuf>,
     pub mq: MqConfig,
     pub go_judge: GoJudgeConfig,
     pub max_concurrency: usize,
     pub storage: StorageConfig,
+}
+
+impl std::fmt::Debug for JudgerConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("JudgerConfig")
+            .field("bind_addr", &self.bind_addr)
+            .field("node_id", &self.node_id)
+            .field("internal_token", &"[REDACTED]")
+            .field("languages_config", &self.languages_config)
+            .field("mq", &self.mq)
+            .field("go_judge", &self.go_judge)
+            .field("max_concurrency", &self.max_concurrency)
+            .field("storage", &self.storage)
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -309,6 +338,7 @@ struct JudgerFileConfig {
 #[serde(default, deny_unknown_fields)]
 struct JudgerServerFile {
     bind_addr: Option<String>,
+    node_id: Option<String>,
     max_concurrency: Option<usize>,
 }
 #[derive(Debug, Deserialize, Default)]
@@ -751,6 +781,12 @@ impl JudgerConfig {
     }
 
     pub fn load_from_env() -> rhenium_core::AppResult<Self> {
+        if std::env::var_os("RHENIUM_LANGUAGES_CONFIG").is_some_and(|path| path.to_str().is_none())
+        {
+            return Err(rhenium_core::AppError::internal(
+                "RHENIUM_LANGUAGES_CONFIG must be valid UTF-8",
+            ));
+        }
         Self::from_path_and_lookup(env_config_path()?.as_deref(), |key| std::env::var(key).ok())
     }
 
@@ -816,6 +852,15 @@ impl JudgerConfig {
                 "JUDGER_BIND_ADDR",
                 file.server.bind_addr.as_deref().unwrap_or("0.0.0.0:8090"),
             ),
+            node_id: value(
+                &lookup,
+                "JUDGER_NODE_ID",
+                file.server.node_id.as_deref().unwrap_or("rhenium-judger"),
+            ),
+            internal_token: lookup("JUDGER_INTERNAL_TOKEN")
+                .map(|raw| raw.trim().to_owned())
+                .filter(|token| !token.is_empty()),
+            languages_config: lookup("RHENIUM_LANGUAGES_CONFIG").map(PathBuf::from),
             mq,
             go_judge,
             max_concurrency,
@@ -829,6 +874,22 @@ impl JudgerConfig {
         self.mq.validate()?;
         self.storage.validate()?;
         self.go_judge.validate()?;
+        if self.node_id.trim().is_empty()
+            || self.node_id.chars().count() > 64
+            || self.node_id.chars().any(char::is_control)
+        {
+            return Err(rhenium_core::AppError::internal("invalid judger node_id"));
+        }
+        if let Some(path) = &self.languages_config {
+            let raw = path.to_str().ok_or_else(|| {
+                rhenium_core::AppError::internal("RHENIUM_LANGUAGES_CONFIG must be valid UTF-8")
+            })?;
+            if raw.trim().is_empty() || raw.contains('\0') {
+                return Err(rhenium_core::AppError::internal(
+                    "invalid RHENIUM_LANGUAGES_CONFIG path",
+                ));
+            }
+        }
         if self.max_concurrency == 0 || self.bind_addr.trim().is_empty() {
             return Err(rhenium_core::AppError::internal(
                 "invalid judger configuration",

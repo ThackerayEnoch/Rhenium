@@ -96,6 +96,7 @@ pub fn validate_problem(input: &ProblemWrite) -> AppResult<ProblemWrite> {
 
 pub fn judge_configuration_changed(old: &ProblemWrite, new: &ProblemWrite) -> bool {
     old.judge_mode != new.judge_mode
+        || old.judge_case_mode != new.judge_case_mode
         || old.spj_code != new.spj_code
         || old.spj_language != new.spj_language
         || old.time_limit_ms != new.time_limit_ms
@@ -185,8 +186,8 @@ pub(super) async fn create(
     )
     .await?;
     let examples = serde_json::to_value(&request.examples).map_err(AppError::internal)?;
-    let id = sqlx::query_scalar::<_, ProblemId>("INSERT INTO problem (display_id,title,description,input_desc,output_desc,examples,hint,visibility,judge_mode,spj_code,spj_language,time_limit_ms,memory_limit_mb,stack_limit_mb,remove_end_blank,code_share,open_case_result,created_by,updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18) RETURNING id")
-        .bind(&request.display_id).bind(&request.title).bind(&request.description).bind(&request.input_desc).bind(&request.output_desc).bind(examples).bind(&request.hint).bind(request.visibility).bind(&request.judge_mode).bind(&request.spj_code).bind(&request.spj_language).bind(request.time_limit_ms).bind(request.memory_limit_mb).bind(request.stack_limit_mb).bind(request.remove_end_blank).bind(request.code_share).bind(request.open_case_result).bind(actor.user_id)
+    let id = sqlx::query_scalar::<_, ProblemId>("INSERT INTO problem (display_id,title,description,input_desc,output_desc,examples,hint,visibility,judge_mode,spj_code,spj_language,time_limit_ms,memory_limit_mb,stack_limit_mb,remove_end_blank,code_share,open_case_result,created_by,updated_by,judge_case_mode) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19) RETURNING id")
+        .bind(&request.display_id).bind(&request.title).bind(&request.description).bind(&request.input_desc).bind(&request.output_desc).bind(examples).bind(&request.hint).bind(request.visibility).bind(&request.judge_mode).bind(&request.spj_code).bind(&request.spj_language).bind(request.time_limit_ms).bind(request.memory_limit_mb).bind(request.stack_limit_mb).bind(request.remove_end_blank).bind(request.code_share).bind(request.open_case_result).bind(actor.user_id).bind(request.judge_case_mode.as_str())
         .fetch_one(&mut *tx).await.map_err(problem_write_error)?;
     sqlx::query("INSERT INTO problem_statistics (problem_id) VALUES ($1)")
         .bind(id)
@@ -244,8 +245,8 @@ pub(super) async fn update(
         }
     }
     let examples = serde_json::to_value(&request.examples).map_err(AppError::internal)?;
-    sqlx::query("UPDATE problem SET display_id=$1,title=$2,description=$3,input_desc=$4,output_desc=$5,examples=$6,hint=$7,visibility=$8,judge_mode=$9,spj_code=$10,spj_language=$11,time_limit_ms=$12,memory_limit_mb=$13,stack_limit_mb=$14,remove_end_blank=$15,code_share=$16,open_case_result=$17,updated_by=$18,judge_version=judge_version+CASE WHEN judge_mode IS DISTINCT FROM $9 OR spj_code IS DISTINCT FROM $10 OR spj_language IS DISTINCT FROM $11 OR time_limit_ms IS DISTINCT FROM $12 OR memory_limit_mb IS DISTINCT FROM $13 OR stack_limit_mb IS DISTINCT FROM $14 OR remove_end_blank IS DISTINCT FROM $15 OR EXISTS (SELECT language_id FROM problem_language WHERE problem_id=$19 EXCEPT SELECT unnest($20::bigint[])) OR EXISTS (SELECT unnest($20::bigint[]) EXCEPT SELECT language_id FROM problem_language WHERE problem_id=$19) THEN 1 ELSE 0 END WHERE id=$19")
-        .bind(&request.display_id).bind(&request.title).bind(&request.description).bind(&request.input_desc).bind(&request.output_desc).bind(examples).bind(&request.hint).bind(request.visibility).bind(&request.judge_mode).bind(&request.spj_code).bind(&request.spj_language).bind(request.time_limit_ms).bind(request.memory_limit_mb).bind(request.stack_limit_mb).bind(request.remove_end_blank).bind(request.code_share).bind(request.open_case_result).bind(actor.user_id).bind(id).bind(&request.language_ids).execute(&mut *tx).await.map_err(problem_write_error)?;
+    sqlx::query("UPDATE problem SET display_id=$1,title=$2,description=$3,input_desc=$4,output_desc=$5,examples=$6,hint=$7,visibility=$8,judge_mode=$9,spj_code=$10,spj_language=$11,time_limit_ms=$12,memory_limit_mb=$13,stack_limit_mb=$14,remove_end_blank=$15,code_share=$16,open_case_result=$17,updated_by=$18,judge_case_mode=$21,judge_version=judge_version+CASE WHEN judge_case_mode IS DISTINCT FROM $21 OR judge_mode IS DISTINCT FROM $9 OR spj_code IS DISTINCT FROM $10 OR spj_language IS DISTINCT FROM $11 OR time_limit_ms IS DISTINCT FROM $12 OR memory_limit_mb IS DISTINCT FROM $13 OR stack_limit_mb IS DISTINCT FROM $14 OR remove_end_blank IS DISTINCT FROM $15 OR EXISTS (SELECT language_id FROM problem_language WHERE problem_id=$19 EXCEPT SELECT unnest($20::bigint[])) OR EXISTS (SELECT unnest($20::bigint[]) EXCEPT SELECT language_id FROM problem_language WHERE problem_id=$19) THEN 1 ELSE 0 END WHERE id=$19")
+        .bind(&request.display_id).bind(&request.title).bind(&request.description).bind(&request.input_desc).bind(&request.output_desc).bind(examples).bind(&request.hint).bind(request.visibility).bind(&request.judge_mode).bind(&request.spj_code).bind(&request.spj_language).bind(request.time_limit_ms).bind(request.memory_limit_mb).bind(request.stack_limit_mb).bind(request.remove_end_blank).bind(request.code_share).bind(request.open_case_result).bind(actor.user_id).bind(id).bind(&request.language_ids).bind(request.judge_case_mode.as_str()).execute(&mut *tx).await.map_err(problem_write_error)?;
     sqlx::query("DELETE FROM problem_language WHERE problem_id=$1")
         .bind(id)
         .execute(&mut *tx)

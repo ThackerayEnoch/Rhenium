@@ -92,6 +92,31 @@ impl utoipa::PartialSchema for JudgeStatus {
 
 impl ToSchema for JudgeStatus {}
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum JudgeCaseMode {
+    #[default]
+    FailFast,
+    AllCases,
+}
+
+impl JudgeCaseMode {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::FailFast => "fail_fast",
+            Self::AllCases => "all_cases",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "fail_fast" => Some(Self::FailFast),
+            "all_cases" => Some(Self::AllCases),
+            _ => None,
+        }
+    }
+}
+
 /// Internal RabbitMQ task payload. This type is intentionally not schema-exported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InternalJudgeTask {
@@ -107,6 +132,8 @@ pub struct InternalJudgeTask {
     pub language_name: String,
     pub compile_command: Option<String>,
     pub judge_mode: String,
+    #[serde(default)]
+    pub judge_case_mode: JudgeCaseMode,
     pub remove_end_blank: bool,
     pub spj_code: Option<String>,
     pub spj_language: Option<String>,
@@ -204,7 +231,7 @@ mod internal_contract_tests {
 
     #[test]
     fn task_round_trip_and_legacy_result_defaults() {
-        let json = serde_json::json!({
+        let mut json = serde_json::json!({
             "submit_id": 42, "problem_id": 10, "contest_id": null, "problem_judge_version": 2,
             "submission_judge_version": 3, "time_limit_ms": 1000, "memory_limit_mb": 128,
             "stack_limit_mb": 32, "language_id": 1, "language_name": "Rust",
@@ -213,7 +240,20 @@ mod internal_contract_tests {
             "cases": [{"case_id": 5, "seq": 1, "input_file": "1.in", "output_file": "1.out"}]
         });
         let task: InternalJudgeTask = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(task.judge_case_mode, JudgeCaseMode::FailFast);
+        json["judge_case_mode"] = serde_json::json!("fail_fast");
         assert_eq!(serde_json::to_value(task).unwrap(), json);
+
+        for mode in [JudgeCaseMode::FailFast, JudgeCaseMode::AllCases] {
+            json["judge_case_mode"] = serde_json::json!(mode.as_str());
+            let task: InternalJudgeTask = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(task.judge_case_mode, mode);
+            assert_eq!(serde_json::to_value(task).unwrap(), json);
+            assert_eq!(JudgeCaseMode::parse(mode.as_str()), Some(mode));
+        }
+        assert_eq!(JudgeCaseMode::parse("unknown"), None);
+        json["judge_case_mode"] = serde_json::json!("unknown");
+        assert!(serde_json::from_value::<InternalJudgeTask>(json).is_err());
 
         let result: InternalJudgeResult = serde_json::from_value(serde_json::json!({
             "submit_id": 42, "problem_judge_version": 2, "submission_judge_version": 3,

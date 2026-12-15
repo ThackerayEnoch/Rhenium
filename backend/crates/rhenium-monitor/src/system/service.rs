@@ -222,6 +222,7 @@ pub fn judger_label(raw: &str) -> String {
 }
 
 pub fn parse_judger_metrics(value: &serde_json::Value) -> (Option<u64>, serde_json::Value) {
+    let value = value.get("data").filter(|v| v.is_object()).unwrap_or(value);
     let permits = value
         .get("available_sandbox_permits")
         .and_then(serde_json::Value::as_u64);
@@ -231,10 +232,14 @@ pub fn parse_judger_metrics(value: &serde_json::Value) -> (Option<u64>, serde_js
         "cpu_percent",
         "memory_used_mb",
         "uptime_secs",
+        "active_tasks",
     ] {
         if let Some(number) = value.get(key).filter(|v| v.is_number()) {
             extra.insert(key.to_owned(), number.clone());
         }
+    }
+    if let Some(reachable) = value.get("go_judge_reachable").filter(|v| v.is_boolean()) {
+        extra.insert("go_judge_reachable".to_owned(), reachable.clone());
     }
     (permits, serde_json::Value::Object(extra))
 }

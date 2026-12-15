@@ -100,6 +100,10 @@ _Avoid_: Soft delete flag, `is_deleted`
 The evaluation strategy of a **Problem**: `default` (standard text comparison), `spj` (Special Judge checker), or `interactive` (interactive interactor); `spj` and `interactive` require non-empty checker source code paired with an enabled SPJ-capable **Language**.
 _Avoid_: Checker type, judge flag
 
+**Judge Case Mode**:
+The per-**Problem** testcase execution policy: `fail_fast` (default; stop immediately on the first non-`Accepted` **Testcase**) or `all_cases` (evaluate all enabled **Testcases** with bounded sub-concurrency and aggregate the final verdict deterministically).
+_Avoid_: OI mode, partial scoring mode
+
 **Judge Version**:
 A monotonically increasing integer on a **Problem** that increments atomically whenever judge-affecting limits, **Judge Mode**/SPJ settings, allowed **Languages**, or **Testcases** change, enabling lock-free downstream cache invalidation without caching testcase bytes in Redis.
 _Avoid_: ETag only, cache timestamp
@@ -179,6 +183,22 @@ _Avoid_: Public testcase dump
 **Rejudge**:
 An audited administrative operation (`judge:rejudge`) that resets matching **Submissions** (`submission`, `problem`, `contest`, or `contest_problem` scope) to `Pending`, increments **Judge Attempt Version**, deletes stale `submission_case` rows, idempotently recomputes `problem_statistics`, `user_solved_problem`, and `user_statistics` from the `submission` fact table without subtractive decrements, and re-dispatches tasks to `judge.task`.
 _Avoid_: Decrementing counters (`-1`), deleting submissions
+
+**Language Runtime Profile**:
+A structured entry in `config/languages.toml` defining source and binary filenames, argv-array compile/run commands, ACM time/memory compensation parameters, and process limits for a supported **Language**.
+_Avoid_: Shell template string in database
+
+**Sandbox File Guard**:
+An RAII handle tracking remote `go-judge` `/file/{id}` memory-file identifiers (compiled binaries, cached SPJ user outputs, and evicted large-input cache entries) so they are deterministically deleted without host temporary files.
+_Avoid_: Host temp directory, Redis testcase cache
+
+**Special Judge (SPJ)**:
+A custom checker program executed inside `go-judge` against `in`, `out`, and `ans` files using standard `testlib.h`-compatible exit codes (`0 = Accepted`, `1 = WrongAnswer`, `2 = PresentationError`, `>= 3` or abnormal exit = `SystemError`), compiled on demand via singleflight caching.
+_Avoid_: Legacy HOJ exit codes (`100`/`101`/`102`/`103`)
+
+**Interactive Interactor**:
+A peer program executed concurrently with the user binary inside a single `go-judge` `/run` request over dual proxy pipes (`pipeMapping`), where an explicit interactor `WrongAnswer` or `PresentationError` verdict takes precedence over subsequent user `SIGPIPE` or wall-clock termination.
+_Avoid_: Sequential stdin/stdout replay
 
 ## Monitoring & Operations
 

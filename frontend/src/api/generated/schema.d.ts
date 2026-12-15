@@ -2119,6 +2119,7 @@ export interface components {
         /** Format: int64 */
         id: number;
         input_desc?: string | null;
+        judge_case_mode: components['schemas']['JudgeCaseMode'];
         judge_mode: string;
         /** Format: int64 */
         judge_version: number;
@@ -3112,6 +3113,8 @@ export interface components {
     JoinContestRequest: {
       password?: string | null;
     };
+    /** @enum {string} */
+    JudgeCaseMode: 'fail_fast' | 'all_cases';
     /** @enum {integer} */
     JudgeStatus: -4 | -3 | -2 | -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 10;
     JudgerNodeHealthDto: {
@@ -3333,6 +3336,7 @@ export interface components {
       /** Format: int64 */
       id: number;
       input_desc?: string | null;
+      judge_case_mode: components['schemas']['JudgeCaseMode'];
       judge_mode: string;
       /** Format: int64 */
       judge_version: number;
@@ -3409,6 +3413,7 @@ export interface components {
       examples: components['schemas']['ProblemExampleDto'][];
       hint?: string | null;
       input_desc?: string | null;
+      judge_case_mode?: components['schemas']['JudgeCaseMode'];
       judge_mode: string;
       language_ids: number[];
       /** Format: int32 */

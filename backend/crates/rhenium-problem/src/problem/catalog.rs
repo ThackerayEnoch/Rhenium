@@ -22,6 +22,7 @@ struct ProblemDetailRow {
     hint: Option<String>,
     visibility: i16,
     judge_mode: String,
+    judge_case_mode: String,
     time_limit_ms: i32,
     memory_limit_mb: i32,
     stack_limit_mb: i32,
@@ -121,7 +122,7 @@ pub(super) async fn detail(
     can_see_all: bool,
     enabled_tags_only: bool,
 ) -> AppResult<ProblemDetailDto> {
-    let row = sqlx::query_as::<_, ProblemDetailRow>("SELECT p.id,p.display_id,p.title,p.description,p.input_desc,p.output_desc,p.examples,p.hint,p.visibility,p.judge_mode,p.time_limit_ms,p.memory_limit_mb,p.stack_limit_mb,p.remove_end_blank,p.code_share,p.open_case_result,p.judge_version,COALESCE(s.submission_count,0) submission_count,COALESCE(s.ac_count,0) ac_count FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id WHERE p.id=$1")
+    let row = sqlx::query_as::<_, ProblemDetailRow>("SELECT p.id,p.display_id,p.title,p.description,p.input_desc,p.output_desc,p.examples,p.hint,p.visibility,p.judge_mode,p.judge_case_mode,p.time_limit_ms,p.memory_limit_mb,p.stack_limit_mb,p.remove_end_blank,p.code_share,p.open_case_result,p.judge_version,COALESCE(s.submission_count,0) submission_count,COALESCE(s.ac_count,0) ac_count FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id WHERE p.id=$1")
         .bind(id).fetch_optional(pool).await.map_err(AppError::internal)?
         .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
     if row.visibility == 2 && !can_see_all {
@@ -141,6 +142,8 @@ pub(super) async fn detail(
         hint: row.hint,
         visibility: row.visibility,
         judge_mode: row.judge_mode,
+        judge_case_mode: rhenium_core::JudgeCaseMode::parse(&row.judge_case_mode)
+            .ok_or_else(|| AppError::internal("invalid stored judge case mode"))?,
         time_limit_ms: row.time_limit_ms,
         memory_limit_mb: row.memory_limit_mb,
         stack_limit_mb: row.stack_limit_mb,

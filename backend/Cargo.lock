@@ -2482,14 +2482,20 @@ dependencies = [
  "axum",
  "dotenvy",
  "lapin",
+ "moka",
  "reqwest",
  "rhenium-core",
  "rhenium-infra",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "time",
  "tokio",
+ "toml",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

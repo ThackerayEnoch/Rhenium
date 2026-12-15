@@ -1,0 +1,62 @@
+# judger-execution Specification
+
+## Purpose
+
+Defines the stateless `rhenium-judger` execution engine contract: RabbitMQ `judge.task` consumption and confirm-acked `judge.result` reporting, zero-volume-mount `go-judge` sandbox orchestration, structured 7-language ACM profiles (`config/languages.toml`), `default` / `spj` / `interactive` verdict semantics, `fail_fast` vs `all_cases` case scheduling, enriched `/metrics/system` observability, and fail-closed `/internal/compile-*` endpoints.
+
+## Requirements
+
+### Requirement: Stateless judger executes tasks via go-judge without DB, Redis, or testcase mounts
+`rhenium-judger` MUST consume `judge.task` with manual acks and `Semaphore(max_concurrency)` backpressure, execute code via `go-judge` (`X-Auth-Token` when configured), and publish confirm-acked `judge.result` events. It MUST NOT depend on PostgreSQL, Redis, or business crates, and `go-judge` MUST mount no testcase volumes.
+
+#### Scenario: Small and large testcase inputs transfer safely without host mounts or Redis caching
+- **WHEN** `rhenium-judger` loads testcase files for a problem from `DATA_DIR/judge/testcase/problem_{id}`
+- **THEN** it resolves every filename through `StoragePaths::resolve_existing_file_within` (rejecting path traversal and symlinks)
+- **AND** inputs `<= 1 MiB` are transmitted inline via `MemoryFile` while inputs `> 1 MiB` are uploaded via `POST /file` into a bounded in-process LRU `fileId` cache whose evictions and shutdown call `DELETE /file/{id}`
+
+#### Scenario: Poison-pill task is rejected to the dead-letter queue without blocking workers
+- **WHEN** `rhenium-judger` receives a delivery on `judge.task` that fails JSON deserialization or violates basic task invariants
+- **THEN** it rejects the delivery with `requeue = false` so RabbitMQ routes it to `judge.task.dlq`
+
+### Requirement: Structured language profiles compute ACM limits without shell interpolation
+`rhenium-judger` MUST load language profiles from `config/languages.toml` (overridable via `RHENIUM_LANGUAGES_CONFIG`, embedded default fallback) for all 7 seeded languages using argv arrays and explicit ACM compensation. Only `Java 17` compilation MAY invoke a fixed, non-interpolated `/bin/sh -c` command to bundle inner classes into `Main.jar`.
+
+#### Scenario: ACM language compensation scales Java and Python limits deterministically
+- **WHEN** `rhenium-judger` computes effective execution limits for a problem with `time_limit_ms = 1000` and `memory_limit_mb = 256`
+- **THEN** `C++ 17` / `C++ 20` / `C 11` / `Rust` receive `1000 ms` and `256 MiB`, `Go` receives `1000 ms` and `320 MiB`, `Java 17` receives `2000 ms` and `576 MiB`, and `Python 3` receives `3000 ms` and `320 MiB`
+
+#### Scenario: Interpreted language skips Compiling intermediate state
+- **WHEN** `rhenium-judger` executes a `Python 3` submission whose language profile has no compilation step
+- **THEN** it publishes `Started` directly with `status = Judging (7)` rather than `Compiling (6)`
+
+### Requirement: Sandbox status mapping, Default, SPJ, and Interactive modes emit contract-compliant verdicts
+`rhenium-judger` MUST map `go-judge` `RunResult.status` before inspecting `exitStatus`, map `Output Limit Exceeded` to `RuntimeError (3)` with `"Output limit exceeded"`, strip `\0`, and cap `compile_output <= 16 KiB`, `error_message <= 4 KiB`, and `checker_message <= 1 KiB`. Every `Finished` callback MUST carry a non-intermediate status other than `SubmittedFailed`.
+
+#### Scenario: Default mode distinguishes Accepted, PresentationError, and WrongAnswer in a single pass
+- **WHEN** a user program finishes cleanly in `default` mode and its stdout differs from the reference answer only by trailing line whitespace or trailing blank lines (when `remove_end_blank = true`)
+- **THEN** the case verdict is `Accepted`
+- **AND** when whitespace-collapsed tokens match but line/whitespace layout differs it returns `PresentationError`, otherwise `WrongAnswer`
+
+#### Scenario: SPJ uses copyOutCached zero-disk transfer and pure testlib.h exit codes
+- **WHEN** a user program finishes cleanly in `spj` mode
+- **THEN** `rhenium-judger` passes the cached user stdout `fileId` directly into the singleflight-compiled checker inside `go-judge` alongside `in` and `ans`, cleans up the remote `fileId` via `RemoteFileGuard`, and maps checker exit codes strictly as `0 -> Accepted`, `1 -> WrongAnswer`, `2 -> PresentationError`, and `>= 3` or abnormal termination `-> SystemError`
+
+#### Scenario: Interactive mode prioritizes explicit interactor verdict over user SIGPIPE
+- **WHEN** an `interactive` testcase runs user and interactor concurrently over dual proxy pipes (`pipeMapping`) and the interactor exits with code `1` (`WrongAnswer`) or `2` (`PresentationError`) before the user process terminates with `SIGPIPE`
+- **THEN** the case verdict is `WrongAnswer` or `PresentationError` with the interactor's sanitized `stderr` as `checker_message`
+
+### Requirement: Case scheduling honors problem judge_case_mode with throttled progress updates
+`rhenium-judger` MUST short-circuit on the first non-`Accepted` case under `fail_fast`, and MUST execute all enabled cases with bounded sub-concurrency (`min(4, max_concurrency)`) and deterministic verdict precedence (`SE > RE > MLE > TLE > WA > PE > AC`) under `all_cases`, emitting throttled `Progress(Judging)` updates (`>= 500ms`) sorted by `seq`.
+
+#### Scenario: fail_fast stops on the first failing testcase while all_cases evaluates every case
+- **WHEN** a 3-case task fails on case 1 with `WrongAnswer`
+- **THEN** under `fail_fast`, `rhenium-judger` stops after case 1 and returns 1 case result with verdict `WrongAnswer`
+- **AND** under `all_cases`, `rhenium-judger` executes all 3 cases, sorts them by `seq`, and aggregates the final verdict by deterministic severity precedence
+
+### Requirement: Judger exposes enriched metrics and fail-closed token-authenticated compile dry-run endpoints
+`GET /metrics/system` MUST return `ApiResponse` with `available_sandbox_permits`, `max_concurrency`, `active_tasks`, `uptime_secs`, zero-`unsafe` `memory_used_mb`, cached `go_judge_reachable`, and `node_id` without leaking tokens. `POST /internal/compile-spj` and `/internal/compile-interactive` MUST check `X-Internal-Token` in constant time against env-only `JUDGER_INTERNAL_TOKEN`, returning `503` when unset and `401` on mismatch.
+
+#### Scenario: Internal compile endpoints fail closed when JUDGER_INTERNAL_TOKEN is unset or invalid
+- **WHEN** a caller invokes `POST /internal/compile-spj` while `JUDGER_INTERNAL_TOKEN` is unset
+- **THEN** `rhenium-judger` responds with HTTP `503` without calling `go-judge`
+- **AND** when `JUDGER_INTERNAL_TOKEN` is set and the request omits or supplies a wrong `X-Internal-Token`, `rhenium-judger` responds with HTTP `401`

@@ -320,6 +320,45 @@ fn get_filter_parameters_are_declared_in_query() {
     );
 }
 
+#[test]
+fn judger_metrics_accept_flat_and_api_response_payloads() {
+    let payload = serde_json::json!({
+        "available_sandbox_permits": 6, "max_concurrency": 8, "active_tasks": 2,
+        "uptime_secs": 120, "memory_used_mb": 42.5, "cpu_percent": 1.5,
+        "go_judge_reachable": true, "token": "secret"
+    });
+    let expected = serde_json::json!({
+        "max_concurrency": 8, "active_tasks": 2, "uptime_secs": 120,
+        "memory_used_mb": 42.5, "cpu_percent": 1.5, "go_judge_reachable": true
+    });
+    for value in [
+        payload.clone(),
+        serde_json::json!({"code": 0, "message": "ok", "data": payload, "available_sandbox_permits": 99}),
+    ] {
+        let (permits, extra) = parse_judger_metrics(&value);
+        assert_eq!(permits, Some(6));
+        assert_eq!(extra, expected);
+    }
+    for data in [
+        serde_json::Value::Null,
+        serde_json::json!([]),
+        serde_json::json!("bad"),
+    ] {
+        let (permits, extra) = parse_judger_metrics(&serde_json::json!({
+            "data": data, "available_sandbox_permits": 0, "active_tasks": "bad",
+            "go_judge_reachable": false
+        }));
+        assert_eq!(permits, Some(0));
+        assert_eq!(extra, serde_json::json!({"go_judge_reachable": false}));
+    }
+    assert_eq!(
+        parse_judger_metrics(&serde_json::json!({
+            "data": {"active_tasks": "bad", "go_judge_reachable": "true"}
+        })),
+        (None, serde_json::json!({}))
+    );
+}
+
 #[tokio::test]
 async fn invalid_resolve_paths_return_validation_envelope_without_database_io() {
     for path in [

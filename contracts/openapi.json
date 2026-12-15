@@ -7995,6 +7995,7 @@
               "examples",
               "visibility",
               "judge_mode",
+              "judge_case_mode",
               "time_limit_ms",
               "memory_limit_mb",
               "stack_limit_mb",
@@ -8048,6 +8049,9 @@
                   "string",
                   "null"
                 ]
+              },
+              "judge_case_mode": {
+                "$ref": "#/components/schemas/JudgeCaseMode"
               },
               "judge_mode": {
                 "type": "string"
@@ -11767,6 +11771,13 @@
           }
         }
       },
+      "JudgeCaseMode": {
+        "type": "string",
+        "enum": [
+          "fail_fast",
+          "all_cases"
+        ]
+      },
       "JudgeStatus": {
         "type": "integer",
         "enum": [
@@ -12538,6 +12549,7 @@
           "examples",
           "visibility",
           "judge_mode",
+          "judge_case_mode",
           "time_limit_ms",
           "memory_limit_mb",
           "stack_limit_mb",
@@ -12591,6 +12603,9 @@
               "string",
               "null"
             ]
+          },
+          "judge_case_mode": {
+            "$ref": "#/components/schemas/JudgeCaseMode"
           },
           "judge_mode": {
             "type": "string"
@@ -12846,6 +12861,9 @@
               "string",
               "null"
             ]
+          },
+          "judge_case_mode": {
+            "$ref": "#/components/schemas/JudgeCaseMode"
           },
           "judge_mode": {
             "type": "string"

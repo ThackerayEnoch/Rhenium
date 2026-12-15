@@ -148,6 +148,7 @@ impl Fixture {
             "db/migrations/0001_init.sql",
             "db/migrations/0002_submission_judge_version.sql",
             "db/migrations/0003_submission_intermediate_idx.sql",
+            "db/migrations/0004_problem_judge_case_mode.sql",
             "db/seed/001_init_rbac_languages.sql",
         ] {
             let sql = tokio::fs::read_to_string(repo_path(path)).await?;

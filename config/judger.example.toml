@@ -3,10 +3,12 @@
 # and byte limits are bytes. Inject DATABASE_URL, REDIS_URL, AMQP_URL, and GO_JUDGE_TOKEN through
 # the environment as applicable to the service.
 # Credentials and internal engineering constants are prohibited in TOML.
+# JUDGER_INTERNAL_TOKEN and RHENIUM_LANGUAGES_CONFIG are environment variables.
 
 # Judger HTTP listener and sandbox concurrency.
 [server]
 bind_addr = "0.0.0.0:8090"
+node_id = "rhenium-judger"
 max_concurrency = 8
 
 # RabbitMQ consumer tuning. The prefetch count is messages per consumer.

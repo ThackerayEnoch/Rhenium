@@ -158,6 +158,7 @@ impl Modify for SecurityAddon {
         upload::avatar,
     ),
     components(schemas(
+        rhenium_core::JudgeCaseMode,
         ErrorCode,
         system::dto::SystemHealthDto,
         system::dto::PostgresHealthDto,

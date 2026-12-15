@@ -19,6 +19,8 @@ pub struct ProblemWrite {
     pub hint: Option<String>,
     pub visibility: i16,
     pub judge_mode: String,
+    #[serde(default)]
+    pub judge_case_mode: rhenium_core::JudgeCaseMode,
     pub spj_code: Option<String>,
     pub spj_language: Option<String>,
     pub time_limit_ms: i32,
@@ -98,6 +100,7 @@ pub struct ProblemDetailDto {
     pub hint: Option<String>,
     pub visibility: i16,
     pub judge_mode: String,
+    pub judge_case_mode: rhenium_core::JudgeCaseMode,
     pub time_limit_ms: i32,
     pub memory_limit_mb: i32,
     pub stack_limit_mb: i32,

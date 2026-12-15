@@ -1,0 +1,271 @@
+use super::{
+    cases::{case_result, run_command},
+    JudgeExecutor,
+};
+use crate::spj::{compile_source, CompileFailure};
+use rhenium_core::{
+    InternalJudgeCaseResult, InternalJudgeResult, InternalJudgeTask, JudgeResultState, JudgeStatus,
+};
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, OwnedSemaphorePermit};
+
+impl JudgeExecutor {
+    pub async fn execute(
+        &self,
+        task: InternalJudgeTask,
+        node_id: &str,
+        updates: mpsc::Sender<InternalJudgeResult>,
+    ) -> InternalJudgeResult {
+        let _permit: Option<OwnedSemaphorePermit> =
+            self.sandbox_permits.clone().acquire_owned().await.ok();
+        let _active = super::ActiveTaskGuard::new(self.active_tasks.clone());
+        self.execute_inner(task, node_id, updates).await
+    }
+
+    async fn execute_inner(
+        &self,
+        task: InternalJudgeTask,
+        node_id: &str,
+        updates: mpsc::Sender<InternalJudgeResult>,
+    ) -> InternalJudgeResult {
+        let Some(language) = self.languages.get(&task.language_name).cloned() else {
+            return self.finished(&task, node_id, JudgeStatus::SystemError, vec![], None, None);
+        };
+        let compile = language.compile.is_some();
+        let initial = if compile {
+            JudgeStatus::Compiling
+        } else {
+            JudgeStatus::Judging
+        };
+        let _ = updates
+            .send(self.event(&task, node_id, JudgeResultState::Started, initial, vec![]))
+            .await;
+        let (mut executable_guard, compile_output) = if compile {
+            match compile_source(self.client.clone(), &language, &task.code).await {
+                Ok((artifact, output)) => {
+                    let _ = updates
+                        .send(self.event(
+                            &task,
+                            node_id,
+                            JudgeResultState::Progress,
+                            JudgeStatus::Judging,
+                            vec![],
+                        ))
+                        .await;
+                    (Some(artifact), output)
+                }
+                Err(CompileFailure::Rejected(output)) => {
+                    return self.finished(
+                        &task,
+                        node_id,
+                        JudgeStatus::CompileError,
+                        vec![],
+                        None,
+                        Some(output),
+                    )
+                }
+                Err(CompileFailure::Sandbox(error)) => {
+                    return self.finished(
+                        &task,
+                        node_id,
+                        JudgeStatus::SystemError,
+                        vec![],
+                        Some(error.to_string()),
+                        None,
+                    )
+                }
+            }
+        } else {
+            (None, None)
+        };
+        let result = self
+            .judge_cases(
+                &task,
+                node_id,
+                &updates,
+                &language,
+                executable_guard
+                    .as_ref()
+                    .and_then(|guard| guard.id())
+                    .map(str::to_owned),
+                compile_output,
+            )
+            .await;
+        if let Some(guard) = &mut executable_guard {
+            guard.cleanup_best_effort().await;
+        }
+        result
+    }
+
+    async fn judge_cases(
+        &self,
+        task: &InternalJudgeTask,
+        node_id: &str,
+        updates: &mpsc::Sender<InternalJudgeResult>,
+        language: &crate::languages::Language,
+        executable: Option<String>,
+        compile_output: Option<String>,
+    ) -> InternalJudgeResult {
+        let run_command = run_command(language, task, executable);
+        let checker = if matches!(task.judge_mode.as_str(), "spj" | "interactive") {
+            match (task.spj_code.as_deref(), task.spj_language.as_deref()) {
+                (Some(code), Some(name)) => match self
+                    .checkers
+                    .compile(
+                        task.problem_id,
+                        task.problem_judge_version,
+                        &task.judge_mode,
+                        code,
+                        name,
+                        &self.languages,
+                    )
+                    .await
+                {
+                    Ok(checker) => Some(checker),
+                    Err(error) => {
+                        return self.finished(
+                            task,
+                            node_id,
+                            JudgeStatus::SystemError,
+                            vec![],
+                            Some(error.to_string()),
+                            compile_output,
+                        );
+                    }
+                },
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if matches!(task.judge_mode.as_str(), "spj" | "interactive") && checker.is_none() {
+            return self.finished(
+                task,
+                node_id,
+                JudgeStatus::SystemError,
+                vec![],
+                None,
+                compile_output,
+            );
+        }
+        if task.judge_case_mode == rhenium_core::JudgeCaseMode::FailFast {
+            let mut cases = Vec::new();
+            let mut last_progress = Instant::now();
+            let mut case_specs = task.cases.clone();
+            case_specs.sort_by_key(|case| case.seq);
+            for spec in case_specs {
+                let outcome = match self
+                    .run_case(task, run_command.clone(), spec.clone(), checker.clone())
+                    .await
+                {
+                    Ok(outcome) => outcome,
+                    Err(error) => {
+                        return self.finished(
+                            task,
+                            node_id,
+                            JudgeStatus::SystemError,
+                            cases,
+                            Some(error.to_string()),
+                            compile_output,
+                        )
+                    }
+                };
+                let case = case_result(spec, outcome);
+                let status = case.status;
+                cases.push(case);
+                if last_progress.elapsed() >= Duration::from_millis(500) {
+                    let mut progress_cases = cases.clone();
+                    progress_cases.sort_by_key(|case| case.seq);
+                    let _ = updates
+                        .send(self.event(
+                            task,
+                            node_id,
+                            JudgeResultState::Progress,
+                            JudgeStatus::Judging,
+                            progress_cases,
+                        ))
+                        .await;
+                    last_progress = Instant::now();
+                }
+                if status != JudgeStatus::Accepted {
+                    return self.finished(task, node_id, status, cases, None, compile_output);
+                }
+            }
+            return self.finished(
+                task,
+                node_id,
+                JudgeStatus::Accepted,
+                cases,
+                None,
+                compile_output,
+            );
+        }
+        self.run_all_cases(task, node_id, updates, run_command, checker, compile_output)
+            .await
+    }
+    pub(super) fn event(
+        &self,
+        task: &InternalJudgeTask,
+        node: &str,
+        state: JudgeResultState,
+        status: JudgeStatus,
+        cases: Vec<InternalJudgeCaseResult>,
+    ) -> InternalJudgeResult {
+        InternalJudgeResult {
+            submit_id: task.submit_id,
+            problem_judge_version: task.problem_judge_version,
+            submission_judge_version: task.submission_judge_version,
+            state,
+            status,
+            passed_cases: Some(
+                cases
+                    .iter()
+                    .filter(|case| case.status == JudgeStatus::Accepted)
+                    .count() as i32,
+            ),
+            total_cases: Some(task.cases.len() as i32),
+            time_ms: None,
+            memory_kb: None,
+            judger_node: Some(
+                node.chars()
+                    .filter(|character| *character != '\0')
+                    .take(64)
+                    .collect(),
+            ),
+            error_message: None,
+            compile_output: None,
+            updated_at: time::OffsetDateTime::now_utc().unix_timestamp(),
+            cases,
+        }
+    }
+    pub(super) fn finished(
+        &self,
+        task: &InternalJudgeTask,
+        node: &str,
+        status: JudgeStatus,
+        cases: Vec<InternalJudgeCaseResult>,
+        error: Option<String>,
+        compile: Option<String>,
+    ) -> InternalJudgeResult {
+        let mut result = self.event(task, node, JudgeResultState::Finished, status, cases);
+        result.error_message = error.map(|value| super::sanitize_payload(&value, 4096));
+        result.compile_output = compile.map(|value| super::sanitize_payload(&value, 16384));
+        result.time_ms = Some(
+            result
+                .cases
+                .iter()
+                .map(|case| case.time_ms)
+                .max()
+                .unwrap_or(0),
+        );
+        result.memory_kb = Some(
+            result
+                .cases
+                .iter()
+                .map(|case| case.memory_kb)
+                .max()
+                .unwrap_or_default(),
+        );
+        result
+    }
+}

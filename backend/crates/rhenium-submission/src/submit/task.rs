@@ -19,6 +19,8 @@ pub(crate) struct TaskMetadata {
     language_name: String,
     compile_command: Option<String>,
     judge_mode: String,
+    #[sqlx(skip)]
+    judge_case_mode: rhenium_core::JudgeCaseMode,
     remove_end_blank: bool,
     spj_code: Option<String>,
     spj_language: Option<String>,
@@ -43,7 +45,7 @@ impl TaskMetadata {
                     COALESCE(cp.memory_limit_mb, p.memory_limit_mb) AS memory_limit_mb,
                     COALESCE(cp.stack_limit_mb, p.stack_limit_mb) AS stack_limit_mb,
                     input.language_id, COALESCE(l.name, '') AS language_name, l.compile_command,
-                    p.judge_mode, p.remove_end_blank, p.spj_code, p.spj_language,
+                    p.judge_mode, p.judge_case_mode, p.remove_end_blank, p.spj_code, p.spj_language,
                     EXISTS (SELECT 1 FROM problem_language WHERE problem_id = p.id AND language_id = input.language_id) AS problem_language,
                     EXISTS (SELECT 1 FROM contest_language WHERE contest_id = input.contest_id AND language_id = input.language_id) AS contest_language,
                     COALESCE(l.is_enabled, FALSE) AS enabled_language
@@ -55,7 +57,11 @@ impl TaskMetadata {
         ).bind(problems).bind(contests).bind(languages)
             .try_map(|row: sqlx::postgres::PgRow| {
                 use sqlx::{FromRow, Row};
-                Ok((row.try_get("ordinality")?, Self::from_row(&row)?))
+                let mut metadata = Self::from_row(&row)?;
+                let raw: String = row.try_get("judge_case_mode")?;
+                metadata.judge_case_mode = rhenium_core::JudgeCaseMode::parse(&raw)
+                    .ok_or_else(|| sqlx::Error::Decode("invalid stored judge case mode".into()))?;
+                Ok((row.try_get("ordinality")?, metadata))
             })
             .fetch_all(conn).await.map_err(AppError::internal)?;
         let mut rows: BTreeMap<_, _> = rows.into_iter().collect();
@@ -83,6 +89,7 @@ impl TaskMetadata {
             language_name: self.language_name,
             compile_command: self.compile_command,
             judge_mode: self.judge_mode,
+            judge_case_mode: self.judge_case_mode,
             remove_end_blank: self.remove_end_blank,
             spj_code: self.spj_code,
             spj_language: self.spj_language,

@@ -51,6 +51,15 @@ VALUES
         10
     ),
     (
+        'C++ 20',
+        'GCC g++ 20 (-O2)',
+        '/usr/bin/g++ -DONLINE_JUDGE -O2 -std=c++20 {src} -o {exe}',
+        E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+        TRUE,
+        TRUE,
+        15
+    ),
+    (
         'C 11',
         'GCC gcc 11 (-O2)',
         '/usr/bin/gcc -DONLINE_JUDGE -O2 -std=c11 {src} -o {exe} -lm',
@@ -85,6 +94,15 @@ VALUES
         FALSE,
         TRUE,
         50
+    ),
+    (
+        'Go',
+        'Go toolchain',
+        '/usr/bin/go build -o {exe} {src}',
+        E'package main\n\nfunc main() {\n}\n',
+        FALSE,
+        TRUE,
+        60
     )
 ON CONFLICT (name) DO NOTHING;
 

@@ -1,0 +1,157 @@
+[[languages]]
+name = "C++ 17"
+is_spj = true
+src_name = "main.cpp"
+exe_name = "main"
+
+[languages.compile]
+args = ["/usr/bin/g++", "-DONLINE_JUDGE", "-O2", "-std=c++17", "main.cpp", "-o", "main"]
+env = []
+cpu_limit_ms = 10000
+clock_limit_ms = 20000
+memory_limit_mb = 512
+proc_limit = 64
+output_limit_bytes = 16384
+
+[languages.run]
+args = ["./main"]
+env = []
+time_multiplier = 1.0
+time_extra_ms = 0
+memory_multiplier = 1.0
+memory_extra_mb = 0
+proc_limit = 32
+
+[[languages]]
+name = "C++ 20"
+is_spj = true
+src_name = "main.cpp"
+exe_name = "main"
+
+[languages.compile]
+args = ["/usr/bin/g++", "-DONLINE_JUDGE", "-O2", "-std=c++20", "main.cpp", "-o", "main"]
+env = []
+cpu_limit_ms = 10000
+clock_limit_ms = 20000
+memory_limit_mb = 512
+proc_limit = 64
+output_limit_bytes = 16384
+
+[languages.run]
+args = ["./main"]
+env = []
+time_multiplier = 1.0
+time_extra_ms = 0
+memory_multiplier = 1.0
+memory_extra_mb = 0
+proc_limit = 32
+
+[[languages]]
+name = "C 11"
+is_spj = false
+src_name = "main.c"
+exe_name = "main"
+
+[languages.compile]
+args = ["/usr/bin/gcc", "-DONLINE_JUDGE", "-O2", "-std=c11", "main.c", "-o", "main", "-lm"]
+env = []
+cpu_limit_ms = 10000
+clock_limit_ms = 20000
+memory_limit_mb = 512
+proc_limit = 64
+output_limit_bytes = 16384
+
+[languages.run]
+args = ["./main"]
+env = []
+time_multiplier = 1.0
+time_extra_ms = 0
+memory_multiplier = 1.0
+memory_extra_mb = 0
+proc_limit = 32
+
+[[languages]]
+name = "Python 3"
+is_spj = false
+src_name = "main.py"
+
+[languages.run]
+args = ["/usr/bin/python3", "main.py"]
+env = []
+time_multiplier = 3.0
+time_extra_ms = 0
+memory_multiplier = 1.0
+memory_extra_mb = 64
+proc_limit = 32
+
+[[languages]]
+name = "Java 17"
+is_spj = false
+src_name = "Main.java"
+exe_name = "Main.jar"
+
+[languages.compile]
+args = ["/bin/sh", "-c", "javac -encoding UTF-8 Main.java && jar -J-Djava.io.tmpdir=. cf Main.jar *.class"]
+env = []
+cpu_limit_ms = 15000
+clock_limit_ms = 30000
+memory_limit_mb = 1024
+proc_limit = 64
+output_limit_bytes = 16384
+
+[languages.run]
+args = ["/usr/bin/java", "-XX:+UseSerialGC", "-Xmx{memory_mb}m", "-cp", "Main.jar", "Main"]
+env = []
+time_multiplier = 2.0
+time_extra_ms = 0
+memory_multiplier = 2.0
+memory_extra_mb = 64
+proc_limit = 64
+
+[[languages]]
+name = "Rust"
+is_spj = false
+src_name = "main.rs"
+exe_name = "main"
+
+[languages.compile]
+args = ["/usr/bin/rustc", "-O", "--edition", "2021", "main.rs", "-o", "main"]
+env = []
+cpu_limit_ms = 15000
+clock_limit_ms = 30000
+memory_limit_mb = 1024
+proc_limit = 64
+output_limit_bytes = 16384
+
+[languages.run]
+args = ["./main"]
+env = []
+time_multiplier = 1.0
+time_extra_ms = 0
+memory_multiplier = 1.0
+memory_extra_mb = 0
+proc_limit = 32
+
+[[languages]]
+name = "Go"
+is_spj = false
+src_name = "main.go"
+exe_name = "main"
+
+[languages.compile]
+args = ["/usr/bin/go", "build", "-p=1", "-o", "main", "main.go"]
+env = ["CGO_ENABLED=0", "GOCACHE=/tmp/gocache", "GOPATH=/tmp/gopath", "GOMAXPROCS=2"]
+cpu_limit_ms = 15000
+clock_limit_ms = 30000
+memory_limit_mb = 1024
+proc_limit = 128
+output_limit_bytes = 16384
+
+[languages.run]
+args = ["./main"]
+env = ["CGO_ENABLED=0", "GOCACHE=/tmp/gocache", "GOPATH=/tmp/gopath", "GOMAXPROCS=1"]
+time_multiplier = 1.0
+time_extra_ms = 0
+memory_multiplier = 1.0
+memory_extra_mb = 64
+proc_limit = 64
