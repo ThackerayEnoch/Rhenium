@@ -3,6 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 use utoipa::OpenApi;
 
+// Only the OpenAPI annotations are used by this binary.
+#[allow(dead_code)]
+#[path = "../checker_compile.rs"]
+mod checker_compile;
 #[path = "../openapi.rs"]
 mod openapi;
 

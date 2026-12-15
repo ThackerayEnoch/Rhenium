@@ -484,6 +484,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/problems/compile-interactive': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['compile_interactive'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/admin/problems/compile-spj': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['compile_spj'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/problems/{id}': {
     parameters: {
       query?: never;
@@ -1608,6 +1640,15 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_CompileCheckerResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        compile_output?: string | null;
+        ok: boolean;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_ContestAnnouncementDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -2714,6 +2755,14 @@ export interface components {
       user_id: components['schemas']['UserId'];
       /** Format: int32 */
       user_unread_count: number;
+    };
+    CompileCheckerRequest: {
+      code: string;
+      language: string;
+    };
+    CompileCheckerResponse: {
+      compile_output?: string | null;
+      ok: boolean;
     };
     /** @enum {string} */
     ContestAccessMode: 'public' | 'protected' | 'private';
@@ -4812,6 +4861,52 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_ProblemListItemDto'];
+        };
+      };
+    };
+  };
+  compile_interactive: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CompileCheckerRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_CompileCheckerResponse'];
+        };
+      };
+    };
+  };
+  compile_spj: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CompileCheckerRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_CompileCheckerResponse'];
         };
       };
     };

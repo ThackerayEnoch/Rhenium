@@ -43,7 +43,7 @@ Each service MUST support an optional TOML configuration file path via `RHENIUM_
 - **THEN** configuration loading returns an error and refuses to start silently
 
 ### Requirement: Service configuration files exclude secrets and isolate process boundaries
-Tracked TOML templates (`config/api.example.toml`, `config/judger.example.toml`) MUST NOT contain credentials, and `JudgerConfig` MUST reject API-only sections or secret TOML keys. `JudgerConfig` MUST support `node_id` (`JUDGER_NODE_ID`, default `"rhenium-judger"`), env-only redacted `JUDGER_INTERNAL_TOKEN`, redacted `go_judge.token`, and optional `RHENIUM_LANGUAGES_CONFIG`.
+Tracked TOML templates MUST exclude credentials, and `JudgerConfig` MUST reject API-only sections or secret TOML keys. `ApiConfig` MUST load optional redacted `JUDGER_INTERNAL_TOKEN` from environment only (rejected in TOML); `JudgerConfig` MUST support `node_id`, env-only redacted `JUDGER_INTERNAL_TOKEN`, redacted `go_judge.token`, and optional `RHENIUM_LANGUAGES_CONFIG`.
 
 #### Scenario: Judger rejects API-only sections or secret keys in its TOML file
 - **WHEN** a TOML file containing `[database]`, `[http]`, `[auth]`, or secret keys (`amqp_url`, `go_judge_token`, `internal_token`) is passed to judger configuration loading
@@ -54,6 +54,11 @@ Tracked TOML templates (`config/api.example.toml`, `config/judger.example.toml`)
 - **WHEN** API configuration is loaded from TOML and environment variables
 - **THEN** it provides validated settings for server, HTTP governance, PostgreSQL pool, RabbitMQ prefetch, storage (`data_dir`, `max_image_bytes`, `max_testcase_archive_bytes`, `max_testcase_uncompressed_bytes`), and auth (`session`, `login_guard`, `password` length policy)
 - **AND** it does not require judger-only settings
+
+#### Scenario: API configuration loads optional env-only judger internal token and redacts Debug output
+- **WHEN** `ApiConfig` loads with `JUDGER_INTERNAL_TOKEN` set in the environment
+- **THEN** `judger_internal_token` is populated (trimmed non-empty) and redacted in `Debug` output
+- **AND** any TOML file declaring `judger_internal_token` fails fast as an unknown field
 
 #### Scenario: Judger configuration exposes judger deployment sections only
 - **WHEN** judger configuration is loaded from TOML and environment variables
@@ -98,3 +103,11 @@ Tracked TOML templates (`config/api.example.toml`, `config/judger.example.toml`)
 - **WHEN** a TOML file attempts to declare bootstrap administrator keys
 - **THEN** TOML parsing fails fast due to unknown fields
 - **AND** formatting `ApiConfig` or `BootstrapAdminConfig` with `Debug` never prints the plaintext password
+
+### Requirement: Container images and Compose stacks enforce defense-in-depth go-judge configuration
+The stack MUST provide a digest-pinned `deploy/docker/Dockerfile.go-judge` (7 toolchains, SHA-256-verified `/usr/include/testlib.h`, `/version` healthcheck) and configure `go-judge` with `ES_AUTH_TOKEN`, `ES_NO_FALLBACK=true`, `ES_FILE_TIMEOUT`, zero testcase mounts, loopback dev binding, and internal-only prod networking. `Dockerfile.judger` MUST copy `config/languages.toml` and initialize `/data/rhenium/judge/testcase`.
+
+#### Scenario: Production Compose wires tokens and isolates go-judge on internal_judge_net
+- **WHEN** the production Compose definition is inspected or deployed
+- **THEN** `go-judge` builds from `deploy/docker/Dockerfile.go-judge`, requires `GO_JUDGE_TOKEN` via `ES_AUTH_TOKEN`, sets `ES_NO_FALLBACK=true`, publishes no host ports, mounts no testcase volumes, and joins only `internal_judge_net`
+- **AND** `rhenium-judger` receives `GO_JUDGE_TOKEN` and `JUDGER_INTERNAL_TOKEN` while still receiving no `DATABASE_URL` or `REDIS_URL`

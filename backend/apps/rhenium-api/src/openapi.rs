@@ -1,3 +1,4 @@
+use crate::checker_compile;
 use rhenium_auth::AuthSession;
 use rhenium_contest::{
     announcement, clarification, contest, problem as contest_problem, rank,
@@ -81,6 +82,8 @@ impl Modify for SecurityAddon {
         rhenium_problem::problem::get_admin,
         rhenium_problem::problem::create,
         rhenium_problem::problem::update,
+        checker_compile::compile_spj,
+        checker_compile::compile_interactive,
         rhenium_problem::tag::list_public,
         rhenium_problem::tag::list_admin,
         rhenium_problem::tag::create,
@@ -300,6 +303,8 @@ impl Modify for SecurityAddon {
         rhenium_problem::problem::ProblemPageDto,
         rhenium_problem::problem::ProblemDetailDto,
         rhenium_problem::problem::AdminProblemDetailDto,
+        checker_compile::CompileCheckerRequest,
+        checker_compile::CompileCheckerResponse,
         rhenium_problem::testcase::TestcaseDto,
         rhenium_problem::testcase::TestcasePreviewDto,
         rhenium_problem::testcase::TestcaseWrite,
@@ -320,7 +325,7 @@ mod tests {
     use utoipa::{Modify, OpenApi};
 
     #[test]
-    fn monitor_operation_ids_are_distinct_across_the_full_document() {
+    fn monitor_and_checker_operation_ids_are_distinct_across_the_full_document() {
         let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
         let mut operation_counts = std::collections::HashMap::<&str, usize>::new();
         let mut monitor_ids = std::collections::HashSet::new();
@@ -340,10 +345,23 @@ mod tests {
                 }
             }
         }
-        assert_eq!(operation_counts.values().sum::<usize>(), 108);
+        assert_eq!(operation_counts.values().sum::<usize>(), 110);
         assert_eq!(monitor_ids.len(), 8);
         for id in monitor_ids {
             assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
+        }
+        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
+        for (path, id) in [
+            ("/api/admin/problems/compile-spj", "compile_spj"),
+            (
+                "/api/admin/problems/compile-interactive",
+                "compile_interactive",
+            ),
+        ] {
+            let operation = &document["paths"][path]["post"];
+            assert_eq!(operation["operationId"], id, "POST {path}");
+            assert_eq!(operation["security"], protected, "POST {path}");
+            assert_eq!(operation_counts[id], 1, "checker operationId {id} collides");
         }
     }
 
@@ -472,8 +490,8 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(document["paths"].as_object().unwrap().len(), 87);
-        assert_eq!(operation_count, 108);
+        assert_eq!(document["paths"].as_object().unwrap().len(), 89);
+        assert_eq!(operation_count, 110);
         assert!(document["paths"].get("/api/admin/monitor/ping").is_none());
     }
 

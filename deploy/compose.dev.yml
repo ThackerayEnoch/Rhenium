@@ -61,10 +61,23 @@ services:
 
   # Dev-only sandbox endpoint bound to loopback by default; do not treat as production isolation.
   go-judge:
-    image: criyle/go-judge:latest
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.go-judge
     restart: unless-stopped
     privileged: true
-    shm_size: 512m
+    shm_size: ${GO_JUDGE_SHM_SIZE:-512m}
+    environment:
+      ES_AUTH_TOKEN: ${GO_JUDGE_TOKEN:-change_me_sandbox_token}
+      ES_NO_FALLBACK: "true"
+      ES_FILE_TIMEOUT: ${GO_JUDGE_FILE_TIMEOUT:-1h}
+      ES_RELEASE: "true"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5050/version"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     ports:
       - "${DEV_BIND_HOST:-127.0.0.1}:5050:5050"
     networks:
@@ -80,6 +93,9 @@ services:
       DATA_DIR: ${DATA_DIR:-/data/rhenium}
       GO_JUDGE_URL: http://go-judge:5050
       GO_JUDGE_TOKEN: ${GO_JUDGE_TOKEN:-change_me_sandbox_token}
+      JUDGER_INTERNAL_TOKEN: ${JUDGER_INTERNAL_TOKEN:-change_me_judger_internal_token}
+      JUDGER_NODE_ID: ${JUDGER_NODE_ID:-rhenium-judger-dev}
+      GO_JUDGE_HTTP_TIMEOUT_SECS: ${GO_JUDGE_HTTP_TIMEOUT_SECS:-180}
       JUDGER_MAX_CONCURRENCY: ${JUDGER_MAX_CONCURRENCY:-8}
       AMQP_CONSUMER_PREFETCH: ${AMQP_CONSUMER_PREFETCH:-16}
       AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS:-rhenium_mq_pass}@rabbitmq:5672/%2f
@@ -90,7 +106,7 @@ services:
       rabbitmq:
         condition: service_healthy
       go-judge:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - rhenium_shared_data:/data/rhenium
     networks:
@@ -114,6 +130,7 @@ services:
       AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS:-rhenium_mq_pass}@rabbitmq:5672/%2f
       AMQP_CONSUMER_PREFETCH: ${AMQP_CONSUMER_PREFETCH:-16}
       JUDGER_INTERNAL_URL: http://rhenium-judger:8090
+      JUDGER_INTERNAL_TOKEN: ${JUDGER_INTERNAL_TOKEN:-change_me_judger_internal_token}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       HTTP_REQUEST_TIMEOUT_SECS: ${HTTP_REQUEST_TIMEOUT_SECS:-30}

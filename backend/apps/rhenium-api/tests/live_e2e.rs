@@ -464,7 +464,7 @@ async fn health_and_openapi(f: &Fixture) -> Result<(), Box<dyn std::error::Error
             matches!(method.as_str(), "get" | "post" | "put" | "patch" | "delete")
         })
         .count();
-    assert_eq!(operations, 108);
+    assert_eq!(operations, 110);
     Ok(())
 }
 

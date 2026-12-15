@@ -11,17 +11,17 @@
 
 ## 当前开发进度
 
-> 契约与规格基线：**80 paths / 101 operations / 196 schemas**，**25** 份主 OpenSpec 规格，**8** 个已归档变更。
+> 契约与规格基线：**89 paths / 110 operations / 230 schemas**，**28** 份主 OpenSpec 规格，**11** 个已归档变更（步骤 8.5 归档后为 12）。
 
 | 模块 | 状态 | 核心能力 |
 | --- | --- | --- |
-| `rhenium-core` / `rhenium-infra` / `rhenium-auth` | 已完成 | 统一 `ApiResponse` 信封与语义错误码、强类型 ID、HTTP 治理与 `trace_id`、编号迁移账本、Redis 缓存与 `moka` Singleflight、RabbitMQ 拓扑/DLQ、纯 `HttpOnly` Cookie 会话、37 项 RBAC 权限码、按服务隔离的 TOML + 环境变量配置 |
+| `rhenium-core` / `rhenium-infra` / `rhenium-auth` | 已完成 | 统一 `ApiResponse` 信封与语义错误码、强类型 ID、HTTP 治理与 `trace_id`、编号迁移账本、Redis 缓存与 `moka` Singleflight、RabbitMQ 拓扑/DLQ、纯 `HttpOnly` Cookie 会话、38 项 RBAC 权限码、按服务隔离的 TOML + 环境变量配置 |
 | `rhenium-user` | 已完成 | 登录/注册/首次改密、个人资料与全站过题榜、后台用户管理与批量导入、RBAC 角色/权限管理、在线会话踢出/登录日志/IP 登录策略、站点公告、反馈工单、动态系统配置、头像/站点/工单图片上传 |
 | `rhenium-problem` | 已完成 | 公开与管理题库（永久禁删、防泄题活跃竞赛锁）、标签与只读语言配置、测试点 CRUD/预览/流式下载/ZIP 批量导入导出、题目图片上传 |
 | `rhenium-contest` | 已完成 | 竞赛大厅与 `public`/`protected`/`private` 准入（永久禁删）、三级管理角色（创建者/协作者/只读）、赛内题单与 `COALESCE` 限额覆写、语言交集校验、赛内公告、一对一答疑与双端未读、15s 缓存 ACM/ICPC 实时排行榜、竞赛图片上传 |
 | `rhenium-submission` + `judge.result` 消费者 | 已完成 | 练习/竞赛代码提交与 Redis 原子 Lua 防刷限流、游标分页提交列表、`code_share`/`open_case_result` 精细可见性与轻量进度轮询、4 范围审计重判与无 `-1` 倒扣幂等统计重算、`rhenium-api` 后台 `judge.result` CAS 消费者与优雅停机 |
-| `rhenium-judger` | 待开发 | 已具备进程启动、MQ 连接校验、`/health` 与 `/metrics/system` 骨架；待接入 `judge.task` 消费、`go-judge` 沙箱（`default`/`spj`/`interactive`）评测及内部端点/容器安全收口 |
-| `rhenium-monitor` | 待开发 | 占位骨架 `/api/admin/monitor/ping`；待实现节点指标聚合、`system_error_log` 与 `operation_log` 后台查询 |
+| `rhenium-judger` | 核心能力已交付 | 7 语言配置、Default/SPJ/Interactive 判题、Bearer go-judge 客户端、常量时间内部编译鉴权、API 管理编译代理；[Dockerfile.go-judge 主机镜像构建与六项对抗隔离测试通过](docs/audit/go-judge-isolation-review.md)，自托管/教学/受控竞赛 Conditional GO；公网高对抗提交须使用独立判题 VM/主机；`Dockerfile.{api,judger,frontend-dev,web}` 构建未验证 |
+| `rhenium-monitor` | 已完成 | 系统与 Judger 节点监控、总览、卡死提交看门狗、系统异常与操作审计日志查询/处置 |
 | `frontend/` | 待开发 | Vite+ / React 19 / `openapi-fetch` / 生成式 `schema.d.ts` 与测试基建已就绪；待落地前台与管理后台业务页面 |
 
 ---
@@ -44,7 +44,8 @@ Rhenium/
 ├── GLOSSARY.md                  # 全平台统一领域术语表
 ├── config/
 │   ├── api.example.toml         # rhenium-api 非敏感部署与业务可调参数模板
-│   └── judger.example.toml      # rhenium-judger 独立部署配置模板
+│   ├── judger.example.toml      # rhenium-judger 独立部署配置模板
+│   └── languages.toml           # 7 种判题语言与编译配置
 ├── contracts/                   # Rust 自动生成的 OpenAPI 3.1 与 ts-rs 共享契约
 ├── openspec/                    # OpenSpec 规格与归档变更（specs/ 与 changes/archive/）
 ├── backend/                     # Rust Cargo Workspace
@@ -53,7 +54,7 @@ Rhenium/
 │   └── apps/                    # rhenium-api (业务 API + 回调消费) & rhenium-judger (判题器)
 ├── frontend/                    # Vite+ + React 19 + TypeScript 单目录前端
 ├── db/
-│   ├── migrations/              # 编号化 PostgreSQL DDL（0001_init.sql、0002_submission_judge_version.sql）
+│   ├── migrations/              # 编号化 PostgreSQL DDL（0001_init.sql 至 0004_problem_judge_case_mode.sql）
 │   ├── seed/                    # 幂等角色/权限/语言/系统配置种子 SQL
 │   └── legacy-migration/        # 旧版数据迁移工具目录
 ├── deploy/
@@ -109,4 +110,6 @@ make build            # Rust release 构建 + 契约校验 + 前端生产构建
 
 - 领域术语与需求基线：[GLOSSARY.md](GLOSSARY.md) · [数据库结构与需求规范](docs/schema-and-requirements.md) · [仓库架构现状与已知债](docs/architecture.md)
 - 基础设施与底座设计：[公共底座](docs/common-base-design.md) · [核心基础设施](docs/core-infrastructure-design.md) · [HTTP 治理与路由接缝](docs/http-governance-and-seams-design.md) · [认证、RBAC 与配置](docs/auth-rbac-and-config-design.md)
-- 业务领域设计文档：[用户域核心](docs/user-domain-design.md) · [公告/工单/配置/上传](docs/user-domain-group-b-design.md) · [题目与测试点域](docs/problem-domain-design.md) · [竞赛与 ACM 排行榜域](docs/contest-domain-design.md)
+- 业务领域设计文档：[用户域核心](docs/user-domain-design.md) · [公告/工单/配置/上传](docs/user-domain-group-b-design.md) · [题目与测试点域](docs/problem-domain-design.md) · [竞赛与 ACM 排行榜域](docs/contest-domain-design.md) · [监控域](docs/monitor-domain-design.md) · [判题器域](docs/judger-domain-design.md)
+- 架构决策记录：[无挂载判题器拓扑 ADR-0001](docs/adr/0001-stateless-judger-zero-mount-go-judge.md) · [go-judge 特权防御与工具链镜像 ADR-0002](docs/adr/0002-go-judge-privileged-defense-in-depth-and-toolchain-image.md)
+- 判题隔离与部署安全审计：[go-judge 主机隔离评审](docs/audit/go-judge-isolation-review.md)

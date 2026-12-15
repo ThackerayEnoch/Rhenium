@@ -82,9 +82,9 @@ make fmt-check         # 独立 Rust 格式检查；必过绿灯门禁
 
 ## 六、已知安全与部署阻断项（不得误述为已解决）
 
-- `go-judge` 当前在两个 Compose 文件中使用 `privileged: true`；开发 Compose 还发布 `5050:5050` 且未限定宿主机绑定地址。容器能启动不代表不可信代码已安全隔离。未完成专项威胁建模、最小权限评估与对抗测试前，禁止生产运行真实不可信提交。
-- `rhenium-judger` 的 `/internal/compile-*` 当前是无应用鉴权的占位路由，尚未消费 `GO_JUDGE_TOKEN`；禁止将其描述为已认证的判题执行服务。
-- `deploy/docker/Dockerfile.{api,judger,frontend-dev,web}` 与 `deploy/compose.dev.yml` 已就位，但在无 Docker 守护进程的受限环境或未跑通 `docker compose build` 前，不得宣称镜像构建与容器运行时已验证。
+- 开发 Compose 的 `go-judge` 仅绑定宿主机 `127.0.0.1:5050`；生产 Compose 的 `go-judge` 仅加入 `internal_judge_net`，不发布宿主机端口。按 ADR-0002 保留 `privileged: true`，并配置 `ES_NO_FALLBACK=true`、`ES_AUTH_TOKEN` Bearer 认证与 `ES_FILE_TIMEOUT=1h`。`Dockerfile.go-judge` 主机镜像构建和六项对抗隔离测试均已通过，详见 `docs/audit/go-judge-isolation-review.md`；Conditional GO 仅适用于自托管、教学和受控竞赛，公网高对抗提交必须使用独立判题 VM/主机。
+- `rhenium-judger` 的 `/internal/compile-*` 使用常量时间 `X-Internal-Token` 比较并在未配置令牌时 fail closed；`HttpGoJudgeClient` 使用 `GO_JUDGE_TOKEN` Bearer 调用 go-judge。API 编译代理路由受 `problem:update` 权限保护。
+- `Dockerfile.go-judge` 的主机构建与隔离测试已通过，不能据此推断完整应用镜像已验证；`Dockerfile.{api,judger,frontend-dev,web}` 的构建仍未验证，等待主机测试后再报告结果。
 
 ## 七、工作区保护
 

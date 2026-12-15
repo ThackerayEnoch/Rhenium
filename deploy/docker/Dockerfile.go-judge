@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+
+FROM docker.io/criyle/go-judge@sha256:b003d18ac215fc0f2ddde4ebc38289ec920576f90f90928f01376c5cd978d21a
+
+USER root
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    g++ \
+    gcc \
+    python3 \
+    default-jdk-headless \
+    rustc \
+    golang-go \
+    curl \
+    ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+ADD https://raw.githubusercontent.com/MikeMirzayanov/testlib/4f3df1d02ff0d5c8c29195b3c7dbec6db45118df/testlib.h /usr/include/testlib.h
+
+RUN echo "70683174e7e4d99a5ee46d47aa4fa2d12fc85631443181a12a2e5023152397f0  /usr/include/testlib.h" | sha256sum -c - \
+  && chmod 0644 /usr/include/testlib.h
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:5050/version || exit 1

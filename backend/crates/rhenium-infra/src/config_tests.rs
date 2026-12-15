@@ -394,6 +394,56 @@ max_per_minute = 0"
 }
 
 #[test]
+fn api_judger_internal_token_is_env_only_and_redacted() {
+    for token in [None, Some(""), Some(" \t\n ")] {
+        let config = ApiConfig::from_lookup(|key| match key {
+            "JUDGER_INTERNAL_TOKEN" => token.map(str::to_owned),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(config.judger_internal_token, None);
+    }
+
+    let config = ApiConfig::from_lookup(|key| {
+        match key {
+            "JUDGER_INTERNAL_TOKEN" => Some("  compile-secret  "),
+            "DATABASE_URL" => Some("postgres://user:db-secret@localhost/db"),
+            "REDIS_URL" => Some("redis://:redis-secret@localhost"),
+            "AMQP_URL" => Some("amqp://user:mq-secret@localhost:5672/%2f"),
+            "JUDGER_INTERNAL_URL" => Some("https://judger:url-secret@localhost:8090"),
+            "RHENIUM_BOOTSTRAP_ADMIN_USERNAME" => Some("admin"),
+            "RHENIUM_BOOTSTRAP_ADMIN_PASSWORD" => Some("admin-secret"),
+            _ => None,
+        }
+        .map(str::to_owned)
+    })
+    .unwrap();
+    assert_eq!(
+        config.judger_internal_token.as_deref(),
+        Some("compile-secret")
+    );
+    let debug = format!("{config:?}");
+    assert!(debug.contains("judger_internal_token: \"[REDACTED]\""));
+    for secret in [
+        "compile-secret",
+        "db-secret",
+        "redis-secret",
+        "mq-secret",
+        "url-secret",
+        "admin-secret",
+    ] {
+        assert!(!debug.contains(secret));
+    }
+
+    for toml in [
+        "judger_internal_token = 'toml-secret'",
+        "[server]\njudger_internal_token = 'toml-secret'",
+    ] {
+        assert!(ApiConfig::from_toml_and_lookup(Some(toml), |_| None).is_err());
+    }
+}
+
+#[test]
 fn bootstrap_admin_is_env_only_requires_pair_and_redacts_password() {
     assert!(ApiConfig::from_lookup(|_| None)
         .unwrap()

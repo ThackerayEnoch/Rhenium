@@ -1,3 +1,4 @@
+mod checker_compile;
 mod http;
 mod openapi;
 
@@ -10,6 +11,7 @@ use axum::extract::FromRef;
 use axum::middleware;
 use axum::routing::get;
 use axum::{Json, Router};
+use checker_compile::JudgerCompileClient;
 use rhenium_auth::{
     optional_auth_middleware, perm, require_auth_middleware, require_permission_middleware,
     LoginGuard, PasswordPolicyConfig, SessionConfig, SessionStore,
@@ -76,6 +78,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         mq: mq.clone(),
         submission: config.submission,
         monitor_runtime: MonitorRuntime::new(vec![config.judger_internal_url.clone()])?,
+        judger_compile: JudgerCompileClient::new(
+            &config.judger_internal_url,
+            config.judger_internal_token,
+        )?,
         metrics: ApiMetrics::new(),
         judger_internal_url: config.judger_internal_url,
         storage,
@@ -162,6 +168,7 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
             )
             .nest("/api/admin", rhenium_user::admin_routes::<AppState>())
             .nest("/api/admin", rhenium_problem::admin_routes::<AppState>())
+            .nest("/api/admin", checker_compile::admin_routes::<AppState>())
             .nest(
                 "/api",
                 rhenium_submission::submission_authenticated_routes::<AppState>(),
@@ -348,6 +355,13 @@ struct AppState {
     error_logger: SystemErrorLogger,
     metrics: ApiMetrics,
     monitor_runtime: MonitorRuntime,
+    judger_compile: JudgerCompileClient,
+}
+
+impl FromRef<AppState> for JudgerCompileClient {
+    fn from_ref(state: &AppState) -> Self {
+        state.judger_compile.clone()
+    }
 }
 
 impl FromRef<AppState> for ApiMetrics {

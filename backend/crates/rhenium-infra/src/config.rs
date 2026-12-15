@@ -253,18 +253,38 @@ impl Default for SubmissionConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ApiConfig {
     pub bind_addr: String,
     pub postgres: PgConfig,
     pub redis_url: String,
     pub mq: MqConfig,
     pub judger_internal_url: String,
+    pub judger_internal_token: Option<String>,
     pub storage: StorageConfig,
     pub auth: AuthConfig,
     pub http: HttpConfig,
     pub submission: SubmissionConfig,
     pub bootstrap_admin: Option<BootstrapAdminConfig>,
+}
+
+impl std::fmt::Debug for ApiConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ApiConfig")
+            .field("bind_addr", &self.bind_addr)
+            .field("postgres", &"[REDACTED]")
+            .field("redis_url", &"[REDACTED]")
+            .field("mq", &"[REDACTED]")
+            .field("judger_internal_url", &"[REDACTED]")
+            .field("judger_internal_token", &"[REDACTED]")
+            .field("storage", &self.storage)
+            .field("auth", &self.auth)
+            .field("http", &self.http)
+            .field("submission", &self.submission)
+            .field("bootstrap_admin", &self.bootstrap_admin)
+            .finish()
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -719,6 +739,9 @@ impl ApiConfig {
                     .as_deref()
                     .unwrap_or("http://127.0.0.1:8090"),
             ),
+            judger_internal_token: lookup("JUDGER_INTERNAL_TOKEN")
+                .map(|raw| raw.trim().to_owned())
+                .filter(|token| !token.is_empty()),
             storage,
             auth,
             http,

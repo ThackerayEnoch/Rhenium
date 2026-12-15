@@ -60,10 +60,23 @@ services:
 
   # Dev-only sandbox endpoint bound to loopback by default; do not treat as production isolation.
   go-judge:
-    image: criyle/go-judge:latest
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.go-judge
     restart: unless-stopped
     privileged: true
-    shm_size: 512m
+    shm_size: ${GO_JUDGE_SHM_SIZE:-512m}
+    environment:
+      ES_AUTH_TOKEN: ${GO_JUDGE_TOKEN:-change_me_sandbox_token}
+      ES_NO_FALLBACK: "true"
+      ES_FILE_TIMEOUT: ${GO_JUDGE_FILE_TIMEOUT:-1h}
+      ES_RELEASE: "true"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5050/version"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     ports:
       - "${DEV_BIND_HOST:-127.0.0.1}:5050:5050"
     networks:

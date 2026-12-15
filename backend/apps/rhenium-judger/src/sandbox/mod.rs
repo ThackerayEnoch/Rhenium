@@ -106,7 +106,7 @@ impl HttpGoJudgeClient {
         if self.token.is_empty() {
             request
         } else {
-            request.header("X-Auth-Token", &self.token)
+            request.bearer_auth(&self.token)
         }
     }
 }

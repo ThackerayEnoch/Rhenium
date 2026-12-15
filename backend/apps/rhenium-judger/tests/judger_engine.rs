@@ -34,6 +34,82 @@ use std::{
 };
 use tokio::sync::Mutex;
 
+#[tokio::test]
+async fn go_judge_sends_bearer_on_run_upload_and_delete_only_when_configured(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use axum::{
+        http::{header, HeaderMap, Method, StatusCode, Uri},
+        routing::{delete, post},
+        Router,
+    };
+
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let capture = Arc::clone(&requests);
+    let handler = move |method: Method, uri: Uri, headers: HeaderMap| {
+        let capture = Arc::clone(&capture);
+        async move {
+            let path = uri.path().to_owned();
+            let body = match path.as_str() {
+                "/run" => "[]",
+                "/file" => r#""mock-file""#,
+                _ => "",
+            };
+            capture.lock().await.push((method, path, headers));
+            (StatusCode::OK, body)
+        }
+    };
+    let mock = Router::new()
+        .route("/run", post(handler.clone()))
+        .route("/file", post(handler.clone()))
+        .route("/file/{id}", delete(handler));
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let base_url = format!("http://{}", listener.local_addr()?);
+    let server = tokio::spawn(async move { axum::serve(listener, mock).await });
+    let run = RunRequest {
+        cmd: Vec::new(),
+        pipe_mapping: Vec::new(),
+    };
+
+    for token in ["sandbox-test-token", ""] {
+        let client = HttpGoJudgeClient::new(
+            base_url.clone(),
+            token.to_owned(),
+            Duration::from_secs(2),
+            1,
+        )?;
+        let run_result = client.run(&run).await?;
+        assert!(run_result.is_empty());
+        let file_id = client.upload_file(b"mock input").await?;
+        assert_eq!(file_id, "mock-file");
+        client.delete_file(&file_id).await?;
+    }
+    server.abort();
+    let requests = requests.lock().await;
+    assert_eq!(requests.len(), 6);
+    for (index, (method, path, headers)) in requests.iter().enumerate() {
+        let (expected_method, expected_path) = [
+            (Method::POST, "/run"),
+            (Method::POST, "/file"),
+            (Method::DELETE, "/file/mock-file"),
+        ][index % 3]
+            .clone();
+        assert_eq!(method, expected_method);
+        assert_eq!(path, expected_path);
+        assert!(!headers.contains_key("x-auth-token"));
+        if index < 3 {
+            assert_eq!(
+                headers.get(header::AUTHORIZATION),
+                Some(&axum::http::HeaderValue::from_static(
+                    "Bearer sandbox-test-token"
+                ))
+            );
+        } else {
+            assert!(!headers.contains_key(header::AUTHORIZATION));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct MockSandbox {
     responses: Mutex<VecDeque<Vec<RunResult>>>,

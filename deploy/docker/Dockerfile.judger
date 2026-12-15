@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY backend ./backend
+COPY config/languages.toml ./config/languages.toml
 
 RUN cargo build --release --locked --manifest-path backend/Cargo.toml -p rhenium-judger
 
@@ -21,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
   && rm -rf /var/lib/apt/lists/* \
   && useradd -m -u 10001 -s /usr/sbin/nologin rhenium \
-  && mkdir -p /data/rhenium/testcases \
+  && mkdir -p /data/rhenium/judge/testcase \
   && chown -R rhenium:rhenium /data/rhenium
 
 COPY --from=builder /app/backend/target/release/rhenium-judger /usr/local/bin/rhenium-judger
