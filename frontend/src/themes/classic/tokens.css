@@ -1,0 +1,31 @@
+/* Tailwind utilities reference values supplied by the active Classic root. */
+@theme inline {
+  --color-classic-ink: var(--classic-ink);
+  --color-classic-subtle: var(--classic-subtle);
+  --color-classic-line: var(--classic-line);
+  --color-classic-control: var(--classic-control);
+  --color-classic-surface: var(--classic-surface);
+  --color-classic-canvas: var(--classic-canvas);
+  --color-classic-soft: var(--classic-soft);
+  --color-classic-green: var(--classic-green);
+  --color-classic-tint: var(--classic-tint);
+  --color-classic-link: var(--classic-link);
+  --color-classic-hover: #059669;
+  --radius-classic: var(--classic-radius);
+  --color-classic-action: #3b82f6;
+  --color-classic-addon: #94a3b8;
+  --color-classic-tag: #6366f1;
+  --spacing-classic-unit: 7px;
+  --spacing-classic-control: 35px;
+  --spacing-classic-inset: 10.5px;
+  --spacing-classic-section: 21px;
+  --radius-classic-panel: 7px;
+  --shadow-classic-card: 0 4px 6px -1px #0001, 0 2px 4px -2px #0002;
+  --shadow-classic-list: 0 10px 15px -3px #0001, 0 4px 6px -4px #0002;
+  --shadow-classic-panel: 0 1px 2px #0000000d;
+  --text-classic-small: 12.25px;
+  --text-classic-label: 15.75px;
+  --text-classic-label--line-height: 24.5px;
+}
+@custom-variant classic-mobile (@media (max-width:740px));
+@custom-variant classic-compact (@media (max-width:940px));

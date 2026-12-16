@@ -296,7 +296,7 @@ struct RankRow {
     last_solved_at: Option<UtcDateTime>,
 }
 
-#[utoipa::path(get, path = "/api/users/rank", tag = "user", params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query)),
+#[utoipa::path(get, operation_id = "user_rank", path = "/api/users/rank", tag = "user", params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query)),
     responses((status = 200, body = ApiResponse<PageData<UserRankItemDto>>)))]
 pub async fn rank(
     State(pool): State<PgPool>,

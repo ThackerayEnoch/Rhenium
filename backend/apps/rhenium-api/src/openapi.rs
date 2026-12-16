@@ -325,7 +325,7 @@ mod tests {
     use utoipa::{Modify, OpenApi};
 
     #[test]
-    fn monitor_and_checker_operation_ids_are_distinct_across_the_full_document() {
+    fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
         let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
         let mut operation_counts = std::collections::HashMap::<&str, usize>::new();
         let mut monitor_ids = std::collections::HashSet::new();
@@ -338,7 +338,12 @@ mod tests {
                     continue;
                 }
                 let id = operation["operationId"].as_str().unwrap();
+                assert!(!id.is_empty(), "empty operationId for {method} {path}");
                 *operation_counts.entry(id).or_default() += 1;
+                assert_eq!(
+                    operation_counts[id], 1,
+                    "duplicate operationId {id} for {method} {path}"
+                );
                 if path.starts_with("/api/admin/monitor/") {
                     assert!(id.starts_with("monitor_"), "{method} {path}");
                     assert!(monitor_ids.insert(id), "duplicate monitor operationId {id}");

@@ -42,7 +42,7 @@ pub async fn allow_problem_image_upload(
     Ok(next.run(request).await)
 }
 
-#[utoipa::path(post, path = "/api/admin/uploads/problem", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body(content = dto::ProblemImageUploadForm, content_type = "multipart/form-data"), responses((status = 201, body = ApiResponse<dto::ProblemImageDto>)))]
+#[utoipa::path(post, operation_id = "problem_image_upload", path = "/api/admin/uploads/problem", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body(content = dto::ProblemImageUploadForm, content_type = "multipart/form-data"), responses((status = 201, body = ApiResponse<dto::ProblemImageDto>)))]
 pub async fn upload(
     State(pool): State<PgPool>,
     State(storage): State<StoragePaths>,

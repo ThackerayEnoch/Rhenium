@@ -1,14 +1,14 @@
 import createClient, { type ClientOptions } from 'openapi-fetch';
-import type { paths } from './generated/schema';
+import type { components, paths } from './generated/schema';
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE ?? '/api';
 
-export interface ApiEnvelope<T> {
-  code: string;
+export type ApiEnvelope<T> = {
+  code: components['schemas']['ErrorCode'];
   message: string;
-  data: T | null;
   trace_id: string;
-}
+  data?: T | null;
+};
 
 export type ApiClientOptions = Pick<ClientOptions, 'baseUrl' | 'fetch'>;
 

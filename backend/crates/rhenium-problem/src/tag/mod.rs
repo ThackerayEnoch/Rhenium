@@ -40,7 +40,7 @@ pub struct TagSearch {
     pub keyword: Option<String>,
 }
 
-#[utoipa::path(get, path = "/api/tags", tag = "problem", params(TagSearch), responses((status = 200, body = ApiResponse<Vec<dto::TagDto>>)))]
+#[utoipa::path(get, operation_id = "tag_list_public", path = "/api/tags", tag = "problem", params(TagSearch), responses((status = 200, body = ApiResponse<Vec<dto::TagDto>>)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
     Query(query): Query<TagSearch>,
@@ -50,7 +50,7 @@ pub async fn list_public(
     )))
 }
 
-#[utoipa::path(get, path = "/api/admin/tags", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(TagSearch), responses((status = 200, body = ApiResponse<Vec<dto::AdminTagDto>>)))]
+#[utoipa::path(get, operation_id = "tag_list_admin", path = "/api/admin/tags", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(TagSearch), responses((status = 200, body = ApiResponse<Vec<dto::AdminTagDto>>)))]
 pub async fn list_admin(
     State(pool): State<PgPool>,
     Query(query): Query<TagSearch>,
@@ -60,7 +60,7 @@ pub async fn list_admin(
     )))
 }
 
-#[utoipa::path(post, path = "/api/admin/tags", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::TagWrite, responses((status = 201, body = ApiResponse<dto::AdminTagDto>)))]
+#[utoipa::path(post, operation_id = "tag_create", path = "/api/admin/tags", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::TagWrite, responses((status = 201, body = ApiResponse<dto::AdminTagDto>)))]
 pub async fn create(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,
@@ -71,7 +71,7 @@ pub async fn create(
     Ok((axum::http::StatusCode::CREATED, Json(ApiResponse::ok(row))))
 }
 
-#[utoipa::path(put, path = "/api/admin/tags/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), request_body = dto::TagWrite, responses((status = 200, body = ApiResponse<dto::AdminTagDto>)))]
+#[utoipa::path(put, operation_id = "tag_update", path = "/api/admin/tags/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), request_body = dto::TagWrite, responses((status = 200, body = ApiResponse<dto::AdminTagDto>)))]
 pub async fn update(
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
@@ -84,7 +84,7 @@ pub async fn update(
     )))
 }
 
-#[utoipa::path(delete, path = "/api/admin/tags/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = crate::shared::EmptyResponse)))]
+#[utoipa::path(delete, operation_id = "tag_remove", path = "/api/admin/tags/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = crate::shared::EmptyResponse)))]
 pub async fn remove(
     State(pool): State<PgPool>,
     Path(id): Path<i64>,

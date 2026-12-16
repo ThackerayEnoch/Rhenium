@@ -102,7 +102,7 @@
         "tags": [
           "contest"
         ],
-        "operationId": "create",
+        "operationId": "contest_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -214,7 +214,7 @@
         "tags": [
           "contest"
         ],
-        "operationId": "update",
+        "operationId": "contest_update",
         "parameters": [
           {
             "name": "id",
@@ -761,7 +761,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "remove",
+        "operationId": "issue_remove",
         "parameters": [
           {
             "name": "id",
@@ -1375,7 +1375,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "list_admin",
+        "operationId": "notice_list_admin",
         "parameters": [
           {
             "name": "page",
@@ -1431,7 +1431,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "create",
+        "operationId": "notice_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1469,7 +1469,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "update",
+        "operationId": "notice_update",
         "parameters": [
           {
             "name": "id",
@@ -1515,7 +1515,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "remove",
+        "operationId": "notice_remove",
         "parameters": [
           {
             "name": "id",
@@ -1669,7 +1669,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "list_admin",
+        "operationId": "problem_list_admin",
         "parameters": [
           {
             "name": "page",
@@ -1757,7 +1757,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "create",
+        "operationId": "problem_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1908,7 +1908,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "update",
+        "operationId": "problem_update",
         "parameters": [
           {
             "name": "id",
@@ -1957,7 +1957,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "list",
+        "operationId": "testcase_list",
         "parameters": [
           {
             "name": "id",
@@ -1994,7 +1994,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "create",
+        "operationId": "testcase_create",
         "parameters": [
           {
             "name": "id",
@@ -2190,7 +2190,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "update",
+        "operationId": "testcase_update",
         "parameters": [
           {
             "name": "id",
@@ -2246,7 +2246,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "remove",
+        "operationId": "testcase_remove",
         "parameters": [
           {
             "name": "id",
@@ -2639,7 +2639,7 @@
         "tags": [
           "system_configuration"
         ],
-        "operationId": "list_admin",
+        "operationId": "config_list_admin",
         "responses": {
           "200": {
             "description": "",
@@ -2667,7 +2667,7 @@
         "tags": [
           "system_configuration"
         ],
-        "operationId": "update",
+        "operationId": "config_update",
         "parameters": [
           {
             "name": "key",
@@ -2715,7 +2715,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "list_admin",
+        "operationId": "tag_list_admin",
         "parameters": [
           {
             "name": "keyword",
@@ -2754,7 +2754,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "create",
+        "operationId": "tag_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2792,7 +2792,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "update",
+        "operationId": "tag_update",
         "parameters": [
           {
             "name": "id",
@@ -2839,7 +2839,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "remove",
+        "operationId": "tag_remove",
         "parameters": [
           {
             "name": "id",
@@ -2878,7 +2878,7 @@
         "tags": [
           "contest"
         ],
-        "operationId": "upload",
+        "operationId": "contest_image_upload",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -2916,7 +2916,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "upload",
+        "operationId": "problem_image_upload",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -3904,7 +3904,7 @@
         "tags": [
           "contest"
         ],
-        "operationId": "rank",
+        "operationId": "contest_rank",
         "parameters": [
           {
             "name": "id",
@@ -3943,7 +3943,7 @@
         "tags": [
           "issue_tracker"
         ],
-        "operationId": "list",
+        "operationId": "issue_list",
         "parameters": [
           {
             "name": "page",
@@ -4035,7 +4035,7 @@
         "tags": [
           "issue_tracker"
         ],
-        "operationId": "create",
+        "operationId": "issue_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4110,7 +4110,7 @@
         "tags": [
           "issue_tracker"
         ],
-        "operationId": "update",
+        "operationId": "issue_update",
         "parameters": [
           {
             "name": "id",
@@ -4206,7 +4206,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "list",
+        "operationId": "language_list",
         "responses": {
           "200": {
             "description": "",
@@ -4226,7 +4226,7 @@
         "tags": [
           "site_notices"
         ],
-        "operationId": "list_public",
+        "operationId": "notice_list_public",
         "parameters": [
           {
             "name": "page",
@@ -4268,7 +4268,7 @@
         "tags": [
           "site_notices"
         ],
-        "operationId": "get_public",
+        "operationId": "notice_get_public",
         "parameters": [
           {
             "name": "id",
@@ -4298,7 +4298,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "list_public",
+        "operationId": "problem_list_public",
         "parameters": [
           {
             "name": "page",
@@ -4373,7 +4373,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "get_public",
+        "operationId": "problem_get_public",
         "parameters": [
           {
             "name": "id",
@@ -4695,7 +4695,7 @@
         "tags": [
           "system_configuration"
         ],
-        "operationId": "list_public",
+        "operationId": "config_list_public",
         "responses": {
           "200": {
             "description": "",
@@ -4715,7 +4715,7 @@
         "tags": [
           "problem"
         ],
-        "operationId": "list_public",
+        "operationId": "tag_list_public",
         "parameters": [
           {
             "name": "keyword",
@@ -5014,7 +5014,7 @@
         "tags": [
           "user"
         ],
-        "operationId": "rank",
+        "operationId": "user_rank",
         "parameters": [
           {
             "name": "page",

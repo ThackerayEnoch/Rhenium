@@ -13,7 +13,7 @@ export interface paths {
     };
     get: operations['admin_list'];
     put?: never;
-    post: operations['create'];
+    post: operations['contest_create'];
     delete?: never;
     options?: never;
     head?: never;
@@ -44,7 +44,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations['admin_detail'];
-    put: operations['update'];
+    put: operations['contest_update'];
     post?: never;
     delete?: never;
     options?: never;
@@ -206,7 +206,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    delete: operations['remove'];
+    delete: operations['issue_remove'];
     options?: never;
     head?: never;
     patch?: never;
@@ -395,9 +395,9 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_admin'];
+    get: operations['notice_list_admin'];
     put?: never;
-    post: operations['create'];
+    post: operations['notice_create'];
     delete?: never;
     options?: never;
     head?: never;
@@ -412,9 +412,9 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put: operations['update'];
+    put: operations['notice_update'];
     post?: never;
-    delete: operations['remove'];
+    delete: operations['notice_remove'];
     options?: never;
     head?: never;
     patch?: never;
@@ -475,9 +475,9 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_admin'];
+    get: operations['problem_list_admin'];
     put?: never;
-    post: operations['create'];
+    post: operations['problem_create'];
     delete?: never;
     options?: never;
     head?: never;
@@ -524,7 +524,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations['get_admin'];
-    put: operations['update'];
+    put: operations['problem_update'];
     post?: never;
     delete?: never;
     options?: never;
@@ -539,9 +539,9 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list'];
+    get: operations['testcase_list'];
     put?: never;
-    post: operations['create'];
+    post: operations['testcase_create'];
     delete?: never;
     options?: never;
     head?: never;
@@ -588,9 +588,9 @@ export interface paths {
       cookie?: never;
     };
     get: operations['preview'];
-    put: operations['update'];
+    put: operations['testcase_update'];
     post?: never;
-    delete: operations['remove'];
+    delete: operations['testcase_remove'];
     options?: never;
     head?: never;
     patch?: never;
@@ -699,7 +699,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_admin'];
+    get: operations['config_list_admin'];
     put?: never;
     post?: never;
     delete?: never;
@@ -716,7 +716,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put: operations['update'];
+    put: operations['config_update'];
     post?: never;
     delete?: never;
     options?: never;
@@ -731,9 +731,9 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_admin'];
+    get: operations['tag_list_admin'];
     put?: never;
-    post: operations['create'];
+    post: operations['tag_create'];
     delete?: never;
     options?: never;
     head?: never;
@@ -748,9 +748,9 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put: operations['update'];
+    put: operations['tag_update'];
     post?: never;
-    delete: operations['remove'];
+    delete: operations['tag_remove'];
     options?: never;
     head?: never;
     patch?: never;
@@ -765,7 +765,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    post: operations['upload'];
+    post: operations['contest_image_upload'];
     delete?: never;
     options?: never;
     head?: never;
@@ -781,7 +781,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    post: operations['upload'];
+    post: operations['problem_image_upload'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1083,7 +1083,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['rank'];
+    get: operations['contest_rank'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1099,9 +1099,9 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list'];
+    get: operations['issue_list'];
     put?: never;
-    post: operations['create'];
+    post: operations['issue_create'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1116,7 +1116,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations['detail'];
-    put: operations['update'];
+    put: operations['issue_update'];
     post?: never;
     delete?: never;
     options?: never;
@@ -1147,7 +1147,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list'];
+    get: operations['language_list'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1163,7 +1163,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_public'];
+    get: operations['notice_list_public'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1179,7 +1179,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['get_public'];
+    get: operations['notice_get_public'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1195,7 +1195,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_public'];
+    get: operations['problem_list_public'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1211,7 +1211,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['get_public'];
+    get: operations['problem_get_public'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1275,7 +1275,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_public'];
+    get: operations['config_list_public'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1291,7 +1291,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['list_public'];
+    get: operations['tag_list_public'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1403,7 +1403,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations['rank'];
+    get: operations['user_rank'];
     put?: never;
     post?: never;
     delete?: never;
@@ -4024,7 +4024,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  contest_create: {
     parameters: {
       query?: never;
       header?: never;
@@ -4091,7 +4091,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  contest_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -4375,7 +4375,7 @@ export interface operations {
       };
     };
   };
-  remove: {
+  issue_remove: {
     parameters: {
       query?: never;
       header?: never;
@@ -4661,7 +4661,7 @@ export interface operations {
       };
     };
   };
-  list_admin: {
+  notice_list_admin: {
     parameters: {
       query?: {
         page?: number;
@@ -4684,7 +4684,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  notice_create: {
     parameters: {
       query?: never;
       header?: never;
@@ -4707,7 +4707,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  notice_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -4732,7 +4732,7 @@ export interface operations {
       };
     };
   };
-  remove: {
+  notice_remove: {
     parameters: {
       query?: never;
       header?: never;
@@ -4815,7 +4815,7 @@ export interface operations {
       };
     };
   };
-  list_admin: {
+  problem_list_admin: {
     parameters: {
       query?: {
         page?: number;
@@ -4842,7 +4842,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  problem_create: {
     parameters: {
       query?: never;
       header?: never;
@@ -4932,7 +4932,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  problem_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -4957,7 +4957,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  testcase_list: {
     parameters: {
       query?: never;
       header?: never;
@@ -4978,7 +4978,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  testcase_create: {
     parameters: {
       query?: never;
       header?: never;
@@ -5073,7 +5073,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  testcase_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -5099,7 +5099,7 @@ export interface operations {
       };
     };
   };
-  remove: {
+  testcase_remove: {
     parameters: {
       query?: never;
       header?: never;
@@ -5319,7 +5319,7 @@ export interface operations {
       };
     };
   };
-  list_admin: {
+  config_list_admin: {
     parameters: {
       query?: never;
       header?: never;
@@ -5338,7 +5338,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  config_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -5363,7 +5363,7 @@ export interface operations {
       };
     };
   };
-  list_admin: {
+  tag_list_admin: {
     parameters: {
       query?: {
         keyword?: string | null;
@@ -5384,7 +5384,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  tag_create: {
     parameters: {
       query?: never;
       header?: never;
@@ -5407,7 +5407,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  tag_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -5432,7 +5432,7 @@ export interface operations {
       };
     };
   };
-  remove: {
+  tag_remove: {
     parameters: {
       query?: never;
       header?: never;
@@ -5453,7 +5453,7 @@ export interface operations {
       };
     };
   };
-  upload: {
+  contest_image_upload: {
     parameters: {
       query?: never;
       header?: never;
@@ -5476,7 +5476,7 @@ export interface operations {
       };
     };
   };
-  upload: {
+  problem_image_upload: {
     parameters: {
       query?: never;
       header?: never;
@@ -6013,7 +6013,7 @@ export interface operations {
       };
     };
   };
-  rank: {
+  contest_rank: {
     parameters: {
       query?: never;
       header?: never;
@@ -6034,7 +6034,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  issue_list: {
     parameters: {
       query?: {
         page?: number;
@@ -6061,7 +6061,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  issue_create: {
     parameters: {
       query?: never;
       header?: never;
@@ -6105,7 +6105,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  issue_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -6155,7 +6155,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  language_list: {
     parameters: {
       query?: never;
       header?: never;
@@ -6174,7 +6174,7 @@ export interface operations {
       };
     };
   };
-  list_public: {
+  notice_list_public: {
     parameters: {
       query?: {
         page?: number;
@@ -6196,7 +6196,7 @@ export interface operations {
       };
     };
   };
-  get_public: {
+  notice_get_public: {
     parameters: {
       query?: never;
       header?: never;
@@ -6217,7 +6217,7 @@ export interface operations {
       };
     };
   };
-  list_public: {
+  problem_list_public: {
     parameters: {
       query?: {
         page?: number;
@@ -6242,7 +6242,7 @@ export interface operations {
       };
     };
   };
-  get_public: {
+  problem_get_public: {
     parameters: {
       query?: never;
       header?: never;
@@ -6514,7 +6514,7 @@ export interface operations {
       };
     };
   };
-  list_public: {
+  config_list_public: {
     parameters: {
       query?: never;
       header?: never;
@@ -6533,7 +6533,7 @@ export interface operations {
       };
     };
   };
-  list_public: {
+  tag_list_public: {
     parameters: {
       query?: {
         keyword?: string | null;
@@ -6738,7 +6738,7 @@ export interface operations {
       };
     };
   };
-  rank: {
+  user_rank: {
     parameters: {
       query?: {
         page?: number;
