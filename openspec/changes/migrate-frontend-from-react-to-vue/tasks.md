@@ -13,7 +13,7 @@
 - [x] 2.2 Compare both running shells in the agreed roles and themes at desktop, mobile, and both sides of the old breakpoints. Retain paired screenshots and results for expansion, click-away, navigation, highlighting, and keyboard behavior before moving to individual pages.
 - [x] 2.3 Restore the V02 auth pages. Verify login and safe redirects, registration policy, and both password flows with focused browser regression and per-page comparison. Record source-free pages and approved decisions.
 - [ ] 2.4 Restore the V03 portal and V04 problem views. Verify existing fetch/retry, pagination, filters, profiles, rendering, and samples with focused regression and per-page comparison. Retain screenshots and record decisions for differences.
-  - V03 portal work and focused browser comparison are recorded in `frontend/docs/v03.md`. V04 remains pending.
+  - The V03 portal comparison is recorded in `frontend/docs/v03.md`. The V04 views, comparison, and pending visual and interaction decisions are recorded in `frontend/docs/v04.md`.
 - [ ] 2.5 Restore the V01 status pages and compare their route behavior and presentation. Verify application loading and error fallback at the existing view outlet.
 - [ ] 2.6 Run the frontend and read-only contract checks below, record actual command results and unsupported comparisons in `frontend/docs/acceptance.md`, and review the scoped diff. The V05+ work stays in its planned batches.
 

@@ -1,14 +1,9 @@
 <script lang="ts">
-import { config } from 'md-editor-v3';
 import { renderNoticeMarkdown } from '@/features/portal/markdown';
+import { registerMarkdownPreview } from '../../components/markdownPreview';
 
-config({
-  markdownItConfig(parser, { editorId }) {
-    if (editorId !== 'notice-preview') return;
-    parser.set({ html: false });
-    parser.render = renderNoticeMarkdown;
-  },
-});
+const previewId = 'notice-preview';
+registerMarkdownPreview(previewId, renderNoticeMarkdown);
 </script>
 
 <script setup lang="ts">
@@ -66,7 +61,7 @@ const {
           </div>
         </div>
         <MdPreview
-          id="notice-preview"
+          :id="previewId"
           :model-value="notice.content"
           class="prose max-w-none text-gray-700"
           no-mermaid

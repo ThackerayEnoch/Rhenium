@@ -733,8 +733,14 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
       }),
     }),
   );
-  await page.route('**/api/problems?**', (route) =>
-    route.fulfill({
+  let listFailed = true;
+  await page.route('**/api/problems?**', (route) => {
+    if (listFailed) {
+      listFailed = false;
+      return route.abort();
+    }
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
@@ -742,34 +748,41 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
         message: 'success',
         trace_id: 'e2e',
         data: {
-          items: [
-            {
-              id: 1001,
-              display_id: 'A1001',
-              title: '最短路',
-              visibility: 1,
-              judge_mode: 'default',
-              time_limit_ms: 1000,
-              memory_limit_mb: 128,
-              judge_version: 1,
-              submission_count: 10,
-              ac_count: 6,
-              tags: [{ id: 7, name: '图论', color: '#2563eb', description: null }],
-            },
-          ],
-          page: 1,
-          page_size: 30,
-          total: 1,
+          items:
+            query.get('keyword') === '不存在'
+              ? []
+              : [
+                  {
+                    id: 1001,
+                    display_id: 'A1001',
+                    title: '最短路',
+                    visibility: 1,
+                    judge_mode: 'default',
+                    time_limit_ms: 1000,
+                    memory_limit_mb: 128,
+                    judge_version: 1,
+                    submission_count: 10,
+                    ac_count: 6,
+                    tags: [{ id: 7, name: '图论', color: '#2563eb', description: null }],
+                  },
+                ],
+          page: Number(query.get('page')),
+          page_size: Number(query.get('page_size')),
+          total: query.get('keyword') === '不存在' ? 0 : 61,
         },
       }),
-    }),
-  );
+    });
+  });
   await page.goto('/problems');
+  await expect(page.getByRole('alert')).toHaveText(/题目列表暂时无法加载/);
+  await page.getByRole('button', { name: '重试' }).click();
 
   await expect(page.getByRole('heading', { name: '题目列表' })).toBeVisible();
   await expect(page.getByRole('link', { name: '最短路' })).toBeVisible();
-  await expect(page.locator('.legacy-problems-sidebar')).toBeVisible();
-  await expect(page.locator('.legacy-problems-table th').allTextContents()).resolves.toEqual([
+  const sidebar = page.getByLabel('题目统计和标签');
+  await expect(sidebar).toBeVisible();
+  const table = page.getByRole('table');
+  await expect(table.getByRole('columnheader')).toHaveText([
     '状态',
     '题目ID',
     '题目名称',
@@ -778,14 +791,46 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
     '通过次数',
     '通过率',
   ]);
-  await expect(page.getByText('60.00%')).toBeVisible();
+  await expect(table.getByText('60%', { exact: true })).toBeVisible();
+  await expect(table.getByRole('row').nth(1).getByRole('cell').first()).toBeEmpty();
+  await page.getByRole('link', { name: '最短路' }).hover();
+  await expect(sidebar.getByRole('heading', { name: '最短路' })).toBeVisible();
+  const nextPage = page.getByRole('button', { name: 'Next Page' });
+  await nextPage.press('Enter');
+  await expect(page).toHaveURL(/page=2/);
+  await expect(table.getByRole('link', { name: '最短路' })).toBeVisible();
+  await expect(nextPage).toBeFocused();
+  const tag = sidebar.getByRole('button', { name: '图论' });
+  await tag.press('Space');
+  await expect(page).toHaveURL(/tag_id=7$/);
+  await expect(tag).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '全部', exact: true }).press('Enter');
+  await expect(page).toHaveURL('/problems');
+  const search = page.getByRole('textbox', { name: '题目名' });
+  await search.fill('不存在');
+  await search.press('Enter');
+  await expect(page.getByRole('heading', { name: '暂无题目' })).toBeVisible();
+  await search.fill('');
+  await page.getByRole('button', { name: '搜索题目' }).click();
+  await expect(page).toHaveURL('/problems');
+  await expect(table.getByRole('link', { name: '最短路' })).toBeVisible();
+  const refresh = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/problems' && url.searchParams.get('page') === '1';
+  });
+  await page.getByRole('button', { name: '刷新题目' }).click();
+  expect((await refresh).ok()).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+  await page.getByRole('button', { name: '随机一题' }).click();
+  await expect(page).toHaveURL('/problems/1001');
 });
 
 test('V04 problem detail preserves field order and sanitizes statement content', async ({
   page,
+  context,
 }) => {
   await mockAnonymousSession(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route('**/api/problems/1001', (route) =>
     route.fulfill({
       status: 200,
@@ -840,9 +885,42 @@ test('V04 problem detail preserves field order and sanitizes statement content',
   await expect(page.locator('h2').filter({ hasText: '输出格式' })).toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '输入输出样例' })).toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '提示' })).toBeVisible();
-  await expect(page.locator('.legacy-problem-markdown script')).toHaveCount(0);
-  await expect(page.locator('.legacy-problem-markdown img')).toHaveAttribute(
+  await expect(page.locator('#problem-preview-description script')).toHaveCount(0);
+  await expect(page.locator('#problem-preview-description img')).toHaveAttribute(
     'src',
     '/api/uploads/problem/a.png',
   );
+  await expect(page.locator('#problem-preview-hint .katex')).toBeVisible();
+  await expect(page.locator('.p-tag')).toHaveText([
+    '题目ID: A1001',
+    '时间限制: 1 S',
+    '空间限制: 128MiB',
+    '判题模式: 传统',
+    '测试点模式: fail_fast',
+  ]);
+  await page.getByRole('button', { name: '复制输入样例' }).press('Enter');
+  await expect(page.getByRole('status').getByText('已复制样例。')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('1 2');
+});
+
+test('V04 problem detail distinguishes forbidden, missing, and retryable results', async ({
+  page,
+}) => {
+  await mockAnonymousSession(page);
+  let requests = 0;
+  await page.route('**/api/problems/42', (route) => {
+    requests += 1;
+    return requests === 1
+      ? route.abort()
+      : route.fulfill({ status: 403, json: { code: 'PROBLEM_HIDDEN', message: 'Forbidden' } });
+  });
+
+  await page.goto('/problems/42');
+  await expect(page.getByRole('heading', { name: '题目暂时无法加载' })).toBeVisible();
+  await page.getByRole('button', { name: '重试' }).press('Enter');
+  await expect(page.getByRole('heading', { name: '访问受限' })).toBeVisible();
+  await expect(page.getByText('您没有权限查看此题目, 可能是题目未开放')).toBeVisible();
+  await expect(page.getByRole('link', { name: '返回题库' })).toHaveAttribute('href', '/problems');
+  await page.goto('/problems/invalid');
+  await expect(page.getByRole('heading', { name: '题目不存在' })).toBeVisible();
 });
