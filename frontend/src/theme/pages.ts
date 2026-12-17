@@ -8,6 +8,8 @@ export const pageIds = [
   'User',
   'Profile',
   'Ranking',
+  'Problems',
+  'Problem',
   'Forbidden',
   'NotFound',
 ] as const;

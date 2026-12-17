@@ -57,6 +57,16 @@ export const classicPages = {
     component: () => import('./pages/portal/RankingPage.vue'),
     portalLayout: true,
   },
+  Problems: {
+    path: '/problems',
+    component: () => import('./pages/problems/ProblemsPage.vue'),
+    portalLayout: true,
+  },
+  Problem: {
+    path: '/problems/:problemId',
+    component: () => import('./pages/problems/ProblemPage.vue'),
+    portalLayout: true,
+  },
   Forbidden: {
     path: '/forbidden',
     component: () => import('./pages/ForbiddenPage.vue'),

@@ -62,3 +62,7 @@ The user explicitly directed that page layouts and data arrangement match the le
 ## V03 scope approval
 
 The V03 pages and field-by-field mapping are proposed in `frontend/docs/v03-review.md`. V03 includes personal profile updates, permission-gated nickname editing, and image upload in addition to public portal/profile/ranking. The user approved the plan on 2026-12-17, including Markdown display with raw HTML disabled and sanitized, and a blank welcome-image region when no suitable asset exists. Implement the reviewed privacy, authorization, and file-handling boundaries only; pause if actual API behavior conflicts with the contract.
+
+## V04 scope approval
+
+The V04 problem catalog/detail plan is recorded in `frontend/docs/v04-review.md`. The user approved preserving the legacy two-column layout and field ordering without a new layout, pruning unsupported personal verdicts/author/submission actions, selecting random problems only from real API-returned IDs, and allowing a safe math-display implementation. V04 uses only public problem/detail/tag contracts; code editing and submission remain V05.

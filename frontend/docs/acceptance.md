@@ -79,3 +79,40 @@ B01 优先复核生成键和前端类型环境，再接入依赖这些操作的�
 浏览器覆盖首页 1920、1440、1366、768、390 像素无水平溢出、公告双栏与安全 Markdown、公开资料隐私字段、个人资料差异提交与头像 multipart 上传、昵称权限和服务端拒绝、排行服务端顺序与分页、认证回归及 403/404 状态。测试使用隔离 API mock，不代表真实服务、数据库、对象存储或生产图片资源已联调。
 
 未覆盖项包括真实后端联调、真实上传文件魔数校验、真实角色权限配置和生产图片资源。V03 已达到代码和自动化验收门槛，等待用户验收后再启动 V04。
+
+## V04 · 题库与题目详情（2026-12-17）
+
+本批按旧 Vue `ProblemIndex.vue` 和 `ProblemDetail.vue` 恢复并使用旧项目 TailwindCSS utility class，保留双栏比例、区域顺序、表格列顺序和样例排列；不支持的个人 AC/逐状态统计/作者/提交入口按用户确认裁剪。题面使用禁用原始 HTML 的 Markdown，图片仅允许 `/api/uploads/problem/<filename>`，数学公式使用 KaTeX `output: html` 并经 DOMPurify 清理。
+
+| 检查                                                     | 结果                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------- |
+| `pnpm fmt`（`frontend/`）                                | 通过，70 个文件                                       |
+| `pnpm check`（`frontend/`）                              | 通过，格式与 lint 无问题                              |
+| `pnpm exec tsc --noEmit`（`frontend/`）                  | 通过                                                  |
+| `pnpm test`（`frontend/`）                               | 通过，8 个测试文件、24 项测试                         |
+| `pnpm build`（`frontend/`）                              | 通过，包含 KaTeX 资源                                 |
+| `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e`（`frontend/`） | 通过，19/19。使用系统 Chrome，Vite 服务在授权环境启动 |
+| `make verify-contracts`（仓库根）                        | 通过，6/6，只读且未改写生成契约                       |
+| `pnpm exec openspec validate --all --strict`（仓库根）   | 通过，29/29                                           |
+| `git diff --check`                                       | 通过                                                  |
+
+浏览器覆盖题库列表和详情的正常加载、题目表格字段顺序、双栏布局、空态/错误态、题面 XSS、题目图片白名单、样例和路由直达。单元测试覆盖 URL 查询规范化、分页边界、随机页策略和题面 Markdown/公式清理。测试使用隔离 API mock，不代表真实后端、数据库、对象存储和生产图片资源已联调。
+
+V04 尚未提交，待用户验收后再提交并进入 V05。
+
+### V04 · TailwindCSS 布局回归（2026-12-17）
+
+根据用户对视觉差异的反馈，本次将 V01–V04 已迁移页面的布局层统一改为旧项目同源的 TailwindCSS utility class：认证卡片、顶部栏、首页公告、公告详情双栏、用户资料、排行榜、题库和题目详情均不再依赖大段页面布局 CSS；保留 PrimeVue 组件、Markdown/表格必要的内容样式和测试定位 class。信息顺序、桌面双栏比例及窄屏折叠顺序保持不变。
+
+| 检查                                                   | 结果                            |
+| ------------------------------------------------------ | ------------------------------- |
+| `pnpm exec vp fmt`（`frontend/`）                      | 通过                            |
+| `pnpm check`（`frontend/`）                            | 通过，72 个文件                 |
+| `pnpm exec tsc --noEmit`（`frontend/`）                | 通过                            |
+| `pnpm test`（`frontend/`）                             | 通过，8 个测试文件、24 项测试   |
+| `pnpm build`（`frontend/`）                            | 通过                            |
+| `make verify-contracts`（仓库根）                      | 通过，6/6，只读且未改写生成契约 |
+| `pnpm exec openspec validate --all --strict`（仓库根） | 通过，29/29                     |
+| `git diff --check`                                     | 通过                            |
+
+`PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e` 本次未能启动 Vite webServer，运行环境在 `/run/user/1000/fnm_multishells` 创建 symlink 时被只读文件系统阻断；未将该次结果记为通过。此前 V04 专项实现的 19/19 浏览器结果仍见上方记录，需在可启动 webServer 的环境复跑本次视觉回归。

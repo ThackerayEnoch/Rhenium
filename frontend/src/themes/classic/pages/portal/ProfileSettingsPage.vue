@@ -200,27 +200,38 @@ onBeforeUnmount(releasePreview);
 </script>
 
 <template>
-  <section class="legacy-profile-settings" aria-label="个人资料">
+  <section class="w-full" aria-label="个人资料">
     <LoadingState v-if="loading" />
     <ErrorState v-else-if="loadFailed" />
     <EmptyState v-else-if="!current" title="无法读取账户资料" description="请重新登录后重试。" />
-    <article v-else class="legacy-profile-card">
-      <h1 class="legacy-profile-settings-title">您的信息</h1>
-      <section class="legacy-avatar-section" aria-labelledby="avatar-section-title">
-        <h2 id="avatar-section-title">头像</h2>
-        <div class="legacy-avatar-controls">
-          <img v-if="displayedAvatar" :src="displayedAvatar" alt="头像预览" />
-          <div v-else class="legacy-avatar-preview-empty" aria-hidden="true">
+    <article v-else class="rounded-lg bg-surface-card p-8 shadow-sm">
+      <h1 class="mb-6 border-b border-surface pb-4 text-3xl font-bold text-surface-900">
+        您的信息
+      </h1>
+      <section class="border-t border-surface py-6" aria-labelledby="avatar-section-title">
+        <h2 id="avatar-section-title" class="mb-4 text-xl font-semibold text-surface-700">头像</h2>
+        <div class="flex flex-wrap items-center gap-6">
+          <img
+            v-if="displayedAvatar"
+            class="h-24 w-24 rounded-full object-cover"
+            :src="displayedAvatar"
+            alt="头像预览"
+          />
+          <div
+            v-else
+            class="grid h-24 w-24 place-items-center rounded-full bg-surface-100 text-3xl text-surface-500"
+            aria-hidden="true"
+          >
             <i class="pi pi-user" />
           </div>
           <input
             ref="fileInput"
             type="file"
             accept="image/jpeg,image/png,image/gif,image/webp"
-            class="visually-hidden"
+            class="sr-only"
             @change="onFileSelected"
           />
-          <div class="legacy-avatar-actions">
+          <div class="flex flex-wrap items-center gap-3">
             <Button
               label="更改头像"
               icon="pi pi-camera"
@@ -255,15 +266,17 @@ onBeforeUnmount(releasePreview);
         {{ errorMessage }}
       </Message>
 
-      <form class="legacy-profile-settings-form" @submit.prevent="saveProfile">
-        <section class="legacy-profile-information" aria-labelledby="profile-information-title">
-          <h2 id="profile-information-title">基本信息</h2>
-          <div class="legacy-profile-form-grid legacy-profile-settings-fields">
-            <div class="legacy-profile-field">
+      <form class="space-y-6" @submit.prevent="saveProfile">
+        <section class="border-t border-surface pt-6" aria-labelledby="profile-information-title">
+          <h2 id="profile-information-title" class="mb-4 text-xl font-semibold text-surface-700">
+            基本信息
+          </h2>
+          <div class="grid grid-cols-2 gap-4 max-[768px]:grid-cols-1">
+            <div class="flex flex-col gap-2">
               <label for="profile-username">用户名</label>
               <InputText id="profile-username" :model-value="current.username" disabled />
             </div>
-            <div class="legacy-profile-field">
+            <div class="flex flex-col gap-2">
               <label for="profile-nickname">昵称</label>
               <InputText
                 id="profile-nickname"
@@ -274,7 +287,7 @@ onBeforeUnmount(releasePreview);
                 maxlength="32"
               />
             </div>
-            <div class="legacy-profile-field">
+            <div class="flex flex-col gap-2">
               <label for="profile-email">电子邮箱</label>
               <InputText
                 id="profile-email"
@@ -283,7 +296,7 @@ onBeforeUnmount(releasePreview);
                 :disabled="!editMode || saving"
               />
             </div>
-            <div class="legacy-profile-field">
+            <div class="flex flex-col gap-2">
               <label for="profile-school">学校</label>
               <InputText
                 id="profile-school"
@@ -291,11 +304,11 @@ onBeforeUnmount(releasePreview);
                 :disabled="!editMode || saving"
               />
             </div>
-            <div class="legacy-profile-field">
+            <div class="flex flex-col gap-2">
               <label for="profile-major">专业</label>
               <InputText id="profile-major" v-model="draft.major" :disabled="!editMode || saving" />
             </div>
-            <div class="legacy-profile-field">
+            <div class="flex flex-col gap-2">
               <label for="profile-real-name">姓名</label>
               <InputText
                 id="profile-real-name"
@@ -303,7 +316,7 @@ onBeforeUnmount(releasePreview);
                 :disabled="!editMode || saving"
               />
             </div>
-            <div class="legacy-profile-field">
+            <div class="flex flex-col gap-2">
               <label for="profile-signature">个人简介</label>
               <Textarea
                 id="profile-signature"
@@ -314,13 +327,15 @@ onBeforeUnmount(releasePreview);
             </div>
           </div>
         </section>
-        <section class="legacy-avatar-section" aria-labelledby="security-section-title">
-          <h2 id="security-section-title">安全设置</h2>
-          <RouterLink class="legacy-profile-security-link" to="/change-password">
+        <section class="border-t border-surface py-6" aria-labelledby="security-section-title">
+          <h2 id="security-section-title" class="mb-4 text-xl font-semibold text-surface-700">
+            安全设置
+          </h2>
+          <RouterLink class="text-primary no-underline" to="/change-password">
             修改密码
           </RouterLink>
         </section>
-        <div class="legacy-profile-actions">
+        <div class="flex flex-wrap gap-3">
           <Button
             v-if="!editMode"
             type="button"
@@ -346,7 +361,7 @@ onBeforeUnmount(releasePreview);
             :disabled="saving"
           />
         </div>
-        <small v-if="editMode && !hasNicknamePermission" class="legacy-profile-permission-note">
+        <small v-if="editMode && !hasNicknamePermission" class="text-sm text-surface-500">
           当前账号没有修改昵称的权限；其他可编辑资料仍可保存。
         </small>
       </form>

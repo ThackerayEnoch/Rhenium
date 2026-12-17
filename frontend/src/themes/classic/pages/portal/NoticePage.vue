@@ -70,8 +70,11 @@ function formatDate(value: string) {
 </script>
 
 <template>
-  <section class="legacy-notice-layout" aria-label="公告详情">
-    <article class="legacy-notice-detail">
+  <section
+    class="grid grid-cols-[minmax(0,1fr)_24rem] items-start gap-6 max-[991px]:grid-cols-1"
+    aria-label="公告详情"
+  >
+    <article class="min-h-[32rem] rounded-lg bg-surface-card p-8 shadow-sm">
       <LoadingState v-if="loading" />
       <EmptyState
         v-else-if="notFound"
@@ -80,22 +83,35 @@ function formatDate(value: string) {
       />
       <ErrorState v-else-if="failed" />
       <template v-else-if="notice">
-        <header class="legacy-notice-heading">
-          <h1>{{ notice.title }}</h1>
-          <div class="legacy-notice-meta">
+        <header class="mb-6 border-b border-surface pb-4">
+          <h1 class="m-0 break-words text-3xl font-bold leading-snug text-surface-900">
+            {{ notice.title }}
+          </h1>
+          <div class="mt-2 flex flex-wrap gap-4 text-surface-500">
             <time :datetime="notice.created_at">
               <i class="pi pi-clock" aria-hidden="true" />
               {{ formatDate(notice.created_at) }}
             </time>
           </div>
         </header>
-        <div class="legacy-notice-markdown" v-html="renderedContent" />
+        <div
+          class="prose prose-slate max-w-none text-[0.9375rem] leading-7 dark:prose-invert"
+          v-html="renderedContent"
+        />
       </template>
       <Button v-if="failed" label="重试" severity="secondary" text @click="loadNotice" />
     </article>
 
-    <aside class="legacy-notice-history" aria-labelledby="notice-history-title">
-      <h2 id="notice-history-title"><i class="pi pi-history" aria-hidden="true" />历史公告</h2>
+    <aside
+      class="max-h-[70vh] overflow-y-auto rounded-lg bg-surface-card p-6 shadow-sm"
+      aria-labelledby="notice-history-title"
+    >
+      <h2
+        id="notice-history-title"
+        class="mb-4 flex items-center gap-2 border-b border-surface pb-3 text-xl font-semibold text-surface-700"
+      >
+        <i class="pi pi-history" aria-hidden="true" />历史公告
+      </h2>
       <LoadingState v-if="historyLoading" />
       <EmptyState
         v-else-if="history.length === 0 && historyFailed"
@@ -107,17 +123,23 @@ function formatDate(value: string) {
         title="暂无历史公告"
         description="目前没有可显示的系统公告。"
       />
-      <div v-else class="legacy-notice-history-list">
+      <div v-else class="grid gap-2">
         <RouterLink
           v-for="item in history"
           :key="item.id"
           :to="`/notices/${item.id}`"
-          class="legacy-notice-history-item"
-          :class="{ 'is-active': item.id === notice?.id }"
+          class="block rounded-lg border border-transparent p-4 text-inherit no-underline hover:bg-surface-hover"
+          :class="
+            item.id === notice?.id
+              ? 'border-blue-200 bg-blue-50 dark:border-blue-700 dark:bg-blue-900'
+              : ''
+          "
           :aria-current="item.id === notice?.id ? 'page' : undefined"
         >
-          <h3>{{ item.title }}</h3>
-          <time :datetime="item.created_at">{{ formatDate(item.created_at) }}</time>
+          <h3 class="mb-1 text-base font-medium text-surface-900">{{ item.title }}</h3>
+          <time class="text-sm text-surface-500" :datetime="item.created_at">{{
+            formatDate(item.created_at)
+          }}</time>
         </RouterLink>
       </div>
       <Button

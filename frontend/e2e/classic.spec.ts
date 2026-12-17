@@ -618,3 +618,133 @@ test('forbidden and unknown routes render explicit error states', async ({ page 
   await page.goto('/not-a-rhenium-route');
   await expect(page.getByText('404', { exact: true })).toBeVisible();
 });
+
+test('V04 problem catalog keeps the legacy two-column order and contract fields', async ({
+  page,
+}) => {
+  await mockAnonymousSession(page);
+  await page.route('**/api/tags**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: [{ id: 7, name: '图论', color: '#2563eb', description: null }],
+      }),
+    }),
+  );
+  await page.route('**/api/problems?**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: {
+          items: [
+            {
+              id: 1001,
+              display_id: 'A1001',
+              title: '最短路',
+              visibility: 1,
+              judge_mode: 'default',
+              time_limit_ms: 1000,
+              memory_limit_mb: 128,
+              judge_version: 1,
+              submission_count: 10,
+              ac_count: 6,
+              tags: [{ id: 7, name: '图论', color: '#2563eb', description: null }],
+            },
+          ],
+          page: 1,
+          page_size: 30,
+          total: 1,
+        },
+      }),
+    }),
+  );
+  await page.goto('/problems');
+
+  await expect(page.getByRole('heading', { name: '题目列表' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '最短路' })).toBeVisible();
+  await expect(page.locator('.legacy-problems-sidebar')).toBeVisible();
+  await expect(page.locator('.legacy-problems-table th').allTextContents()).resolves.toEqual([
+    '状态',
+    '题目ID',
+    '题目名称',
+    '题目标签',
+    '总提交',
+    '通过次数',
+    '通过率',
+  ]);
+  await expect(page.getByText('60.00%')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+});
+
+test('V04 problem detail preserves field order and sanitizes statement content', async ({
+  page,
+}) => {
+  await mockAnonymousSession(page);
+  await page.route('**/api/problems/1001', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: {
+          id: 1001,
+          display_id: 'A1001',
+          title: '最短路',
+          description:
+            '# 题目描述\n\n安全正文 <script>alert(1)</script>\n\n![图](/api/uploads/problem/a.png)',
+          input_desc: '输入描述',
+          output_desc: '输出描述',
+          examples: [{ input: '1 2', output: '3' }],
+          hint: '$x < y$',
+          visibility: 1,
+          judge_mode: 'default',
+          judge_case_mode: 'fail_fast',
+          time_limit_ms: 1000,
+          memory_limit_mb: 128,
+          stack_limit_mb: 0,
+          remove_end_blank: false,
+          code_share: false,
+          open_case_result: false,
+          judge_version: 1,
+          submission_count: 10,
+          ac_count: 6,
+          languages: [],
+          tags: [{ id: 7, name: '图论', color: '#2563eb', description: null }],
+        },
+      }),
+    }),
+  );
+  await page.route('**/api/uploads/problem/a.png', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/XioAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    }),
+  );
+  await page.goto('/problems/1001');
+
+  await expect(page.getByRole('heading', { name: '最短路' })).toBeVisible();
+  await expect(page.locator('h2').filter({ hasText: '题目描述' })).toBeVisible();
+  await expect(page.locator('h2').filter({ hasText: '输入格式' })).toBeVisible();
+  await expect(page.locator('h2').filter({ hasText: '输出格式' })).toBeVisible();
+  await expect(page.locator('h2').filter({ hasText: '输入输出样例' })).toBeVisible();
+  await expect(page.locator('h2').filter({ hasText: '提示' })).toBeVisible();
+  await expect(page.locator('.legacy-problem-markdown script')).toHaveCount(0);
+  await expect(page.locator('.legacy-problem-markdown img')).toHaveAttribute(
+    'src',
+    '/api/uploads/problem/a.png',
+  );
+});

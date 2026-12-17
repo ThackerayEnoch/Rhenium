@@ -33,10 +33,13 @@
 - [x] Reproduce legacy portal/notice/profile/ranking layout and data ordering 1:1, with responsive collapse preserving information order; map every displayed field to current Rhenium contracts.
 - [x] Implement home announcements, notice list/detail, public profile, current-user profile editing/avatar upload, and ranking/pagination without mock fields or legacy APIs.
 - [x] Verify loading/empty/not-found/error/retry, anonymous/private boundaries, nickname permission, upload outcomes, markdown/text safety, and responsive/keyboard layout.
-- [ ] Run focused tests and all V03 gates; document residual risks and await user acceptance before V04.
+- [x] Run focused tests and all V03 gates; document residual risks and await user acceptance before V04. User accepted V03 and approved V04 scope on 2026-12-17.
 
 ## V04+ — Business workflow migrations
 
+- [x] V04: reproduce the legacy problem list/detail two-column layout and data ordering at `/problems` and `/problems/:problemId`.
+- [x] V04: implement typed public problem/tag API consumers, URL-backed keyword/tag/page state, safe random navigation, detail states, sample copy, and sanitized problem content.
+- [ ] V04: run focused browser checks, contract checks, and visual/keyboard review; document residual risks and obtain V04 acceptance.
 - [ ] Migrate each subsequently approved workflow batch from the reviewed V00 roadmap, including normal, loading, empty, error, unauthenticated, and unauthorized cases as applicable.
 - [ ] Validate data/actions/permissions against the same Rhenium contracts and current behavior; redesign layout only without changing business outcomes.
 - [ ] Close each batch with documented tests, visual/keyboard review, uncovered cases, and human approval before the next batch.

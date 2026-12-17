@@ -43,10 +43,15 @@ async function submit() {
 </script>
 
 <template>
-  <section class="auth-page" aria-labelledby="login-title">
-    <div class="auth-card">
-      <h1 id="login-title">欢迎来到 Rhenium!</h1>
-      <div class="auth-subtitle-row">
+  <section class="flex min-h-screen items-center justify-center p-4" aria-labelledby="login-title">
+    <div class="w-full max-w-md rounded-lg bg-surface-50 p-6 shadow-md">
+      <h1
+        class="mb-6 text-center text-2xl font-bold leading-snug text-surface-900"
+        id="login-title"
+      >
+        欢迎来到 Rhenium!
+      </h1>
+      <div class="mb-6 flex items-center justify-center gap-2">
         <p>登录以继续</p>
         <Button
           icon="pi pi-question-circle"
@@ -63,8 +68,8 @@ async function submit() {
       <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
         {{ errorMessage }}
       </Message>
-      <form class="legacy-auth-form" @submit.prevent="submit">
-        <div class="legacy-auth-field">
+      <form class="block" @submit.prevent="submit">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-user" aria-hidden="true" /></InputGroupAddon>
             <InputText
@@ -78,7 +83,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-lock" aria-hidden="true" /></InputGroupAddon>
             <Password
@@ -104,7 +109,7 @@ async function submit() {
         <Button
           label="注册新账户"
           severity="secondary"
-          class="w-full legacy-secondary-action"
+          class="mt-2 w-full"
           :disabled="submitting"
           type="button"
           @click="router.push('/register')"
@@ -119,7 +124,7 @@ async function submit() {
       class="legacy-auth-dialog"
       :style="{ width: '90vw', maxWidth: '400px' }"
     >
-      <div class="legacy-auth-dialog-body">
+      <div class="p-4">
         <p>
           如果您还没有 Rhenium 账户，请使用注册入口创建账户。旧系统账户、密码和登录状态不会迁移。
         </p>

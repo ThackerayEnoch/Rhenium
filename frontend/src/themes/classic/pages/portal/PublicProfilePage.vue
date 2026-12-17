@@ -58,57 +58,76 @@ watch(userId, () => void loadProfile(), { immediate: true });
 </script>
 
 <template>
-  <section class="legacy-profile-page" aria-label="用户主页">
+  <section class="w-full" aria-label="用户主页">
     <LoadingState v-if="loading" />
     <EmptyState v-else-if="notFound" title="用户不存在" description="请检查用户地址后重试。" />
-    <div v-else-if="failed" class="portal-load-error">
+    <div v-else-if="failed" class="flex flex-col items-center gap-3">
       <ErrorState />
       <Button label="重试" severity="secondary" @click="loadProfile" />
     </div>
-    <article v-else-if="profile" class="legacy-profile-card">
-      <header class="legacy-profile-heading">
+    <article v-else-if="profile" class="rounded-lg bg-surface-card p-8 shadow-sm">
+      <header
+        class="mb-6 flex items-center gap-4 border-b border-surface pb-6 max-[576px]:flex-col max-[576px]:items-start"
+      >
         <img
           v-if="avatarUrl"
-          class="legacy-profile-avatar"
+          class="h-24 w-24 shrink-0 rounded-full object-cover"
           :src="avatarUrl ?? undefined"
           alt="用户头像"
         />
-        <div v-else class="legacy-profile-avatar legacy-profile-avatar-empty" aria-hidden="true">
+        <div
+          v-else
+          class="grid h-24 w-24 shrink-0 place-items-center rounded-full bg-surface-100 text-3xl text-surface-500"
+          aria-hidden="true"
+        >
           <i class="pi pi-user" />
         </div>
-        <div class="legacy-profile-identity">
-          <div class="legacy-profile-name-row">
-            <h1>{{ profile.nickname }}</h1>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="m-0 text-2xl font-bold text-surface-900">{{ profile.nickname }}</h1>
             <Tag v-for="role in profile.roles" :key="role.code" :value="role.name" />
           </div>
-          <p>{{ profile.profile.school || ' ' }}</p>
+          <p class="m-0 text-surface-500">{{ profile.profile.school || ' ' }}</p>
         </div>
       </header>
 
-      <section class="legacy-profile-statistics" aria-label="用户统计">
-        <div class="legacy-profile-stat">
+      <section class="mb-8 grid grid-cols-4 gap-4 max-[768px]:grid-cols-2" aria-label="用户统计">
+        <div class="flex items-center gap-3 rounded-lg bg-surface-50 p-4">
           <i class="pi pi-inbox" aria-hidden="true" />
-          <div><span>总提交</span><strong>{{ profile.stats.submission_count }}</strong></div>
+          <div>
+            <span class="text-sm text-surface-500">总提交</span
+            ><strong class="text-xl text-surface-900">{{ profile.stats.submission_count }}</strong>
+          </div>
         </div>
-        <div class="legacy-profile-stat">
+        <div class="flex items-center gap-3 rounded-lg bg-surface-50 p-4">
           <i class="pi pi-check-circle" aria-hidden="true" />
-          <div><span>已解决</span><strong>{{ profile.stats.solved_count }}</strong></div>
+          <div>
+            <span class="text-sm text-surface-500">已解决</span
+            ><strong class="text-xl text-surface-900">{{ profile.stats.solved_count }}</strong>
+          </div>
         </div>
-        <div class="legacy-profile-stat">
+        <div class="flex items-center gap-3 rounded-lg bg-surface-50 p-4">
           <i class="pi pi-percentage" aria-hidden="true" />
-          <div><span>解决率</span><strong>{{ solveRate }}%</strong></div>
+          <div>
+            <span class="text-sm text-surface-500">解决率</span
+            ><strong class="text-xl text-surface-900">{{ solveRate }}%</strong>
+          </div>
         </div>
-        <div class="legacy-profile-stat">
+        <div class="flex items-center gap-3 rounded-lg bg-surface-50 p-4">
           <i class="pi pi-sort-numeric-up" aria-hidden="true" />
           <div>
-            <span>当前排名</span>
-            <strong>{{ profile.stats.rank == null ? '—' : `#${profile.stats.rank}` }}</strong>
+            <span class="text-sm text-surface-500">当前排名</span>
+            <strong class="text-xl text-surface-900">{{
+              profile.stats.rank == null ? '—' : `#${profile.stats.rank}`
+            }}</strong>
           </div>
         </div>
       </section>
 
-      <section class="legacy-profile-information" aria-labelledby="public-profile-title">
-        <h2 id="public-profile-title">基本信息</h2>
+      <section class="border-t border-surface pt-6" aria-labelledby="public-profile-title">
+        <h2 id="public-profile-title" class="mb-4 text-xl font-semibold text-surface-700">
+          基本信息
+        </h2>
         <dl>
           <div>
             <dt>用户名</dt>
@@ -133,7 +152,7 @@ watch(userId, () => void loadProfile(), { immediate: true });
         </dl>
       </section>
 
-      <div class="legacy-profile-actions">
+      <div class="mt-6 flex flex-wrap gap-3">
         <Button
           v-if="isOwnProfile"
           label="编辑资料"

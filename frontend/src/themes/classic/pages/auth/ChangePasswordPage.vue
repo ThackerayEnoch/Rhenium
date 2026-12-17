@@ -58,14 +58,22 @@ async function submit() {
 </script>
 
 <template>
-  <section class="auth-page" aria-labelledby="password-title">
-    <div class="auth-card">
-      <h1 id="password-title">Rhenium 账户密码修改</h1>
+  <section
+    class="flex min-h-screen items-center justify-center p-4"
+    aria-labelledby="password-title"
+  >
+    <div class="w-full max-w-md rounded-lg bg-surface-50 p-6 shadow-md">
+      <h1
+        class="mb-6 text-center text-2xl font-bold leading-snug text-surface-900"
+        id="password-title"
+      >
+        Rhenium 账户密码修改
+      </h1>
       <Message v-if="auth.state.status === 'error'" severity="warn" :closable="false">
         无法确认登录状态。请重试；网络错误不会被当作已退出登录。
         <Button label="重试" severity="secondary" text @click="retrySession" />
       </Message>
-      <p v-if="firstChange" class="auth-password-note">
+      <p v-if="firstChange" class="-mt-2 mb-4 text-center text-surface-600">
         首次登录请设置新密码，设置后会保持当前登录状态。
       </p>
       <Message v-if="successMessage" severity="success" :closable="false" role="status">
@@ -74,8 +82,8 @@ async function submit() {
       <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
         {{ errorMessage }}
       </Message>
-      <form class="legacy-auth-form" @submit.prevent="submit">
-        <div v-if="!firstChange" class="legacy-auth-field">
+      <form class="block" @submit.prevent="submit">
+        <div v-if="!firstChange" class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-key" aria-hidden="true" /></InputGroupAddon>
             <Password
@@ -91,7 +99,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-key" aria-hidden="true" /></InputGroupAddon>
             <Password
@@ -107,7 +115,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field legacy-auth-confirm-field">
+        <div class="mb-8">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-check-circle" aria-hidden="true" /></InputGroupAddon>
             <Password
@@ -131,7 +139,7 @@ async function submit() {
           :disabled="submitting || auth.state.status === 'error'"
         />
       </form>
-      <p class="auth-links"><RouterLink to="/">返回首页</RouterLink></p>
+      <p class="mt-4 text-center text-surface-500"><RouterLink to="/">返回首页</RouterLink></p>
     </div>
   </section>
 </template>

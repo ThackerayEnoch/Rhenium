@@ -50,18 +50,26 @@ async function submit() {
 </script>
 
 <template>
-  <section class="auth-page auth-register-page" aria-labelledby="register-title">
-    <div class="auth-card auth-register-card">
-      <h1 id="register-title">创建 Rhenium 账户</h1>
-      <p class="auth-subtitle">注册以继续</p>
+  <section
+    class="flex min-h-screen items-center justify-center p-4"
+    aria-labelledby="register-title"
+  >
+    <div class="w-full max-w-lg rounded-lg bg-surface-50 p-6 shadow-md">
+      <h1
+        class="mb-6 text-center text-2xl font-bold leading-snug text-surface-900"
+        id="register-title"
+      >
+        创建 Rhenium 账户
+      </h1>
+      <p class="-mt-2 mb-6 text-center text-sm">注册以继续</p>
       <Message v-if="success" severity="success" :closable="false" role="status">
         注册成功。请使用新账户登录。
       </Message>
       <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
         {{ errorMessage }}
       </Message>
-      <form v-if="!success" class="legacy-auth-form" @submit.prevent="submit">
-        <div class="legacy-auth-field">
+      <form v-if="!success" class="block" @submit.prevent="submit">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-user" aria-hidden="true" /></InputGroupAddon>
             <InputText
@@ -75,7 +83,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-lock" aria-hidden="true" /></InputGroupAddon>
             <Password
@@ -91,7 +99,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-check-circle" aria-hidden="true" /></InputGroupAddon>
             <Password
@@ -107,7 +115,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-id-card" aria-hidden="true" /></InputGroupAddon>
             <InputText
@@ -120,7 +128,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-envelope" aria-hidden="true" /></InputGroupAddon>
             <InputText
@@ -134,7 +142,7 @@ async function submit() {
             />
           </InputGroup>
         </div>
-        <div class="legacy-auth-field">
+        <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-hashtag" aria-hidden="true" /></InputGroupAddon>
             <InputText
@@ -155,7 +163,7 @@ async function submit() {
         />
       </form>
       <Button v-else label="前往登录" class="w-full" @click="router.push('/login')" />
-      <p class="auth-links"><RouterLink to="/login">返回登录</RouterLink></p>
+      <p class="mt-4 text-center text-surface-500"><RouterLink to="/login">返回登录</RouterLink></p>
     </div>
   </section>
 </template>
