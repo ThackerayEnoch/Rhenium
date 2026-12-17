@@ -1,12 +1,11 @@
 import path from 'node:path';
 import { defineConfig, lazyPlugins } from 'vite-plus';
-import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
+import vue from '@vitejs/plugin-vue';
 
 const apiProxyTarget = process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
-  plugins: [lazyPlugins(() => [react()]), tailwindcss()],
+  plugins: [lazyPlugins(() => [vue()])],
 
   server: {
     port: 5173,
@@ -36,7 +35,7 @@ export default defineConfig({
 
   test: {
     environment: 'happy-dom',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.ts'],
     globals: true,
   },
 

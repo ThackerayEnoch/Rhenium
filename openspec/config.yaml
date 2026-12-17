@@ -1,7 +1,7 @@
 schema: spec-driven
 
 context: |
-  Rhenium is a Rust + React monorepo. Specifications define observable behavior,
+  Rhenium is a Rust + Vue 3 + TypeScript monorepo; PrimeVue is the selected primary UI library for the classic frontend theme. Specifications define observable behavior,
   not implementation details or unverified current-state assumptions. Preserve
   explicit security boundaries and distinguish implemented behavior from plans.
 

@@ -1,31 +1,11 @@
 # Rhenium 前端
 
-React 19、严格 TypeScript、Vite+、TanStack Query、Tailwind CSS 和 openapi-fetch。认证与会话已接入真实 API，见 [B02 报告](docs/b02.md)。首个主题 `classic` 以旧 Vue 站点为视觉参照。
+前端 V01 已实现：原 React 运行时代码已移除，现为 Vue 3 + TypeScript + PrimeVue classic 基础壳层。业务页面仍按 V02–V09 逐批迁移；当前首页明确标注未迁移业务，不使用模拟数据。旧 Distributed OnlineJudge Vue 项目只作为功能与视觉参照，Rhenium OpenAPI、后端路由和权限规格才是行为依据。
 
-从[重构文档](docs/README.md)进入，执行前先看[进度](docs/progress.md)和[分批方案](docs/roadmap.md)。
+从[重构手册](docs/README.md)进入，执行前查看[进度](docs/progress.md)、[分批方案](docs/roadmap.md)和当前 OpenSpec Change。V01 验收记录见 [v01.md](docs/v01.md)。
 
-## 本地开发
+## 开发与验证
 
-在 `Rhenium/frontend` 使用 CI 对应的 Node 和 [package.json](package.json) 锁定的 pnpm 12.23.0。
+继续使用本项目锁定的 Node/pnpm 和 Vite+ 命令。PrimeVue 4.5.5 / Aura 1.2.5 负责首期 UI；Vue 3.5.47、Vue Router 4.6.5 和 Vite Vue 插件版本见 [V01 报告](docs/v01.md)。
 
-```sh
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-开发服务默认端口为 5173。[Vite 配置](vite.config.ts)将 `/api` 和 `/health` 代理到 `http://127.0.0.1:8080`，可用 `VITE_PROXY_TARGET` 调整。真实业务联调需要另行启动 API 及对应依赖。
-
-```sh
-pnpm check
-pnpm exec tsc --noEmit
-pnpm test
-pnpm build
-```
-
-请求使用 [API 客户端](src/api/client.ts)与[生成类型](src/api/generated/schema.d.ts)，路径已经包含 `/api`。在 `Rhenium/` 运行 `make verify-contracts` 只读校验契约。不要手改生成文件。
-
-## 浏览器验收
-
-`/login`、`/register`、`/change-password` 在开发和生产模式均调用真实认证接口，联调请使用测试账号。需要启动 Rhenium API 及其依赖。注册受公开配置 `auth.policy` 控制。首页公告、题库和管理列表仍使用开发样例，访问后台预览需要对应权限。
-
-已安装 Chrome 的 Linux 主机可运行 `PLAYWRIGHT_CHANNEL=chrome pnpm run test:e2e`。使用 Playwright 自带 Chromium 时先执行 `pnpm exec playwright install chromium`，再运行 `pnpm run test:e2e`。测试自动启动或复用本机 5186 端口的开发服务。
+HTTP 请求使用 `src/api/` 中的 `openapi-fetch` 客户端及生成类型 `src/api/generated/schema.d.ts`。生成物只读；在仓库根目录使用 `make verify-contracts` 校验。

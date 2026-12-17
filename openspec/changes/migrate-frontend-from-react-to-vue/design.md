@@ -1,0 +1,51 @@
+# Design: React-to-Vue frontend replacement
+
+## Decisions
+
+- Replace the existing `frontend/` application in place; do not keep parallel React and Vue apps.
+- Vue 3 + TypeScript is the target UI framework. PrimeVue is the selected primary component library.
+- Keep Rhenium's current frontend root path (`/`) and current Rhenium routes. Do not add old-system URL compatibility.
+- Keep pnpm and Vite+ as the baseline toolchain unless V00 verifies that a required Vue plugin or command is incompatible. Remove React-only packages and integrations rather than leaving unused compatibility layers.
+- Use Rhenium's generated OpenAPI schema and existing API client boundary. The legacy Vue API modules, endpoint names, DTOs, and client-side permission checks are reference evidence only, not implementation contracts.
+- Deliver only the `classic` theme in this migration. Keep recognizable information hierarchy and interaction affordances while permitting layout/data-display improvements. Preserve clean module boundaries for possible future themes, but do not implement a second theme, theme switching/preview, or account theme-preference sync/API in this scope.
+
+## V00 discovery baseline
+
+Observed in the current workspace:
+
+- `frontend/` is React 19 + TypeScript + Vite+, with React Router, TanStack Query, Tailwind CSS, Base UI/shadcn, `openapi-fetch`, Vitest and Playwright.
+- Existing docs contain a B00 migration matrix, route map, API coverage, classic visual baseline, and acceptance checklist, but they were written for the React implementation plan and need a Vue-specific audit.
+- Existing React B01/B02 work is present and must be treated as behavior and workflow evidence to revalidate, not as Vue implementation to preserve.
+- The old source tree is available read-only at `/home/thackerayenoch/桌面/OJ/Distributed-OnlineJudge-master/Distributed-OnlineJudge-Vue-main` in this environment. Documentation should refer to it as an external reference checkout, not assume it is committed in this repository.
+- The old source has route families for home/notices, auth, problems/submissions, profile, homework/contests, issues, messaging, and administration; several are obsolete, unsupported, or have no direct one-to-one Rhenium equivalent.
+
+V00 reconciled the existing matrix against the checked-out source and current backend/OpenAPI evidence. It confirmed 71 path declarations/62 unique legacy paths, 58 target PageIds, and complete 110-operation OpenAPI coverage. User-confirmed scope: no legacy account/password/SSO migration; FPS whole-problem import excluded; only classic is delivered, with no second theme or account preference synchronization in this change. The absolute local source path is environment-specific; stable source-relative paths are used in the matrix.
+
+## Proposed implementation seams
+
+- `app/`: Vue application bootstrap, one router, global providers/error handling, and route-level access gates.
+- `api/`: existing generated OpenAPI contract, typed request client, and normalized error handling; no copied DTOs.
+- `features/`: business queries/actions/state organized by Rhenium domains, independent of presentation.
+- `theme/` and `themes/classic/`: keep a lightweight page identifier/view boundary and implement classic layouts/views. Do not introduce a theme-preference store or switching loader without an approved consumer. Views consume feature interfaces and do not redefine API or authorization rules.
+- Shared state that must survive route/view transitions stays outside disposable page components. If theme switching is proposed later, separately specify loading fallback and preservation of drafts, focus, selection, and reading anchors.
+
+Exact state/query libraries and component styling approach will be finalized in V01 based on existing code and compatibility checks; PrimeVue itself is decided.
+
+## Migration and compatibility
+
+- Root path is `/`; no legacy `/app` or old-system path redirects are required.
+- Preserve current Rhenium-supported URL behavior where it exists. Any change to a current Rhenium URL must be called out for explicit review.
+- Migrate by business workflow, not by copying the old directory structure wholesale.
+- Legacy features without a current Rhenium contract are either explicitly excluded or listed in an API gap with evidence and an owner/closure criterion.
+
+## Risks and mitigations
+
+- **Behavior loss in framework replacement:** capture old-to-new workflow matrix and current React behavior before removing React; test each migrated flow.
+- **Legacy API assumptions leaking in:** only generated Rhenium contracts and mounted handlers are authoritative; matrix records evidence and caveats.
+- **Dependency/tooling incompatibility:** prove Vue + PrimeVue works with locked pnpm/Vite+ in the first implementation batch before bulk migration; update lockfiles only with the approved package manager.
+- **Scope creep across backend:** separate any required API/spec/DB changes into reviewed cross-layer OpenSpec changes before implementing those behaviors.
+- **Outdated documentation:** mark React completion records as historical and update canonical instructions before V01 begins.
+
+## Verification strategy
+
+For V00, validate inventory/document links and verify every retained capability against its handler, router assembly, OpenAPI operation, and relevant spec. For implementation batches, run the repository's frontend check, type check, unit tests, build, contract verification, and focused browser acceptance; report baseline debt separately. Exact commands are listed in `tasks.md` and frontend acceptance documentation.
