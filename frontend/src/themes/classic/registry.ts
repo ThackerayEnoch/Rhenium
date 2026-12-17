@@ -6,6 +6,7 @@ export interface ClassicPageDefinition {
   component: () => Promise<{ default: Component }>;
   requiresAuth?: boolean;
   guestOnly?: boolean;
+  authLayout?: boolean;
 }
 
 export const classicPages = {
@@ -17,16 +18,19 @@ export const classicPages = {
     path: '/login',
     component: () => import('./pages/auth/LoginPage.vue'),
     guestOnly: true,
+    authLayout: true,
   },
   Register: {
     path: '/register',
     component: () => import('./pages/auth/RegisterPage.vue'),
     guestOnly: true,
+    authLayout: true,
   },
   ChangePassword: {
     path: '/change-password',
     component: () => import('./pages/auth/ChangePasswordPage.vue'),
     requiresAuth: true,
+    authLayout: true,
   },
   Forbidden: {
     path: '/forbidden',

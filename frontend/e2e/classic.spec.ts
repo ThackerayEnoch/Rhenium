@@ -51,6 +51,37 @@ for (const viewport of [
   });
 }
 
+test('auth pages follow the legacy topbar and centered card structure', async ({ page }) => {
+  await mockAnonymousSession(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/login');
+
+  const header = page.locator('.classic-auth-header');
+  const card = page.locator('.auth-card');
+  await expect(header).toBeVisible();
+  await expect(card).toBeVisible();
+  await expect(page.getByRole('heading', { name: '欢迎来到 Rhenium!' })).toBeVisible();
+  await expect(page.getByPlaceholder('用户名(学号)')).toBeVisible();
+  await expect(page.getByPlaceholder('密码')).toBeVisible();
+  await expect(page.getByRole('button', { name: '注册新账户' })).toBeVisible();
+
+  const headerBox = await header.boundingBox();
+  const cardBox = await card.boundingBox();
+  expect(headerBox?.height).toBe(56);
+  expect(cardBox?.width).toBeLessThanOrEqual(448);
+  expect(Math.abs((cardBox?.x ?? 0) + (cardBox?.width ?? 0) / 2 - 720)).toBeLessThanOrEqual(1);
+  expect(Math.abs((cardBox?.y ?? 0) + (cardBox?.height ?? 0) / 2 - 450)).toBeLessThanOrEqual(1);
+  expect(await page.locator('footer').count()).toBe(0);
+
+  await page.getByRole('button', { name: '切换深色模式' }).click();
+  await expect(page.locator('html')).toHaveClass(/app-dark/);
+  await page.getByRole('button', { name: '切换浅色模式' }).click();
+  await expect(page.locator('html')).not.toHaveClass(/app-dark/);
+
+  await page.getByRole('button', { name: '登录说明' }).click();
+  await expect(page.getByRole('dialog')).toContainText('旧系统账户、密码和登录状态不会迁移');
+});
+
 test('guest route is redirected and external return targets are rejected', async ({ page }) => {
   await mockAnonymousSession(page);
   await page.goto('/change-password');
@@ -66,7 +97,7 @@ test('guest route is redirected and external return targets are rejected', async
       body: JSON.stringify(loginSummary),
     }),
   );
-  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL('/');
   await expect(page.getByText('欢迎，Alice。')).toBeVisible();
   await expect(page.getByText('请先设置个人登录密码。')).toBeVisible();
@@ -84,7 +115,7 @@ test('invalid login and closed registration show safe messages', async ({ page }
   );
   await page.getByLabel('用户名').fill('alice');
   await page.getByLabel('密码').fill('wrong');
-  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('用户名或密码不正确');
 
   await page.goto('/register');
@@ -199,12 +230,14 @@ test('first password retains session, normal change signs out, and logout is ava
   await page.goto('/login');
   await page.getByLabel('用户名').fill('alice');
   await page.getByLabel('密码').fill('secret');
-  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   await page.getByRole('link', { name: '立即设置' }).click();
   await page.locator('#new-password').fill('new-strong');
   await page.locator('#confirm-new-password').fill('new-strong');
-  await page.getByRole('button', { name: '设置密码' }).click();
+  await page.getByRole('button', { name: '修改密码', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('当前登录状态保持有效');
+  await page.getByRole('link', { name: '返回首页' }).click();
+  await expect(page.getByText('欢迎，Alice。')).toBeVisible();
   await expect(page.getByRole('link', { name: '账户安全' })).toBeVisible();
 
   await page.route('**/api/users/me/password', (route) =>
@@ -218,7 +251,7 @@ test('first password retains session, normal change signs out, and logout is ava
   await page.getByLabel('当前密码').fill('new-strong');
   await page.locator('#new-password').fill('another-strong');
   await page.locator('#confirm-new-password').fill('another-strong');
-  await page.getByRole('button', { name: '更新密码' }).click();
+  await page.getByRole('button', { name: '修改密码', exact: true }).click();
   await expect(page).toHaveURL('/login?passwordChanged=1');
 
   await page.route('**/api/auth/logout', (route) =>
@@ -237,7 +270,7 @@ test('first password retains session, normal change signs out, and logout is ava
   );
   await page.getByLabel('用户名').fill('alice');
   await page.getByLabel('密码').fill('another-strong');
-  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   await page.getByRole('button', { name: '退出' }).click();
   await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
 });

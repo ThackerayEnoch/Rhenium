@@ -2,6 +2,8 @@
 import { ref } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import Button from 'primevue/button';
+import InputGroup from 'primevue/inputgroup';
+import InputGroupAddon from 'primevue/inputgroupaddon';
 import InputText from 'primevue/inputtext';
 import Message from 'primevue/message';
 import Password from 'primevue/password';
@@ -48,79 +50,111 @@ async function submit() {
 </script>
 
 <template>
-  <section class="auth-page" aria-labelledby="register-title">
-    <div class="auth-card">
-      <p class="eyebrow">RHENIUM ONLINE JUDGE</p>
-      <h1 id="register-title">创建账户</h1>
+  <section class="auth-page auth-register-page" aria-labelledby="register-title">
+    <div class="auth-card auth-register-card">
+      <h1 id="register-title">创建 Rhenium 账户</h1>
+      <p class="auth-subtitle">注册以继续</p>
       <Message v-if="success" severity="success" :closable="false" role="status">
         注册成功。请使用新账户登录。
       </Message>
       <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
         {{ errorMessage }}
       </Message>
-      <form v-if="!success" class="auth-form" @submit.prevent="submit">
-        <div class="auth-field">
-          <label for="register-username">用户名 <span aria-hidden="true">*</span></label>
-          <InputText
-            id="register-username"
-            v-model="username"
-            autocomplete="username"
-            required
-            :disabled="submitting"
-          />
+      <form v-if="!success" class="legacy-auth-form" @submit.prevent="submit">
+        <div class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-user" aria-hidden="true" /></InputGroupAddon>
+            <InputText
+              id="register-username"
+              v-model="username"
+              placeholder="用户名"
+              aria-label="用户名"
+              autocomplete="username"
+              required
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <div class="auth-field">
-          <label for="register-nickname">昵称</label>
-          <InputText
-            id="register-nickname"
-            v-model="nickname"
-            autocomplete="nickname"
-            :disabled="submitting"
-          />
+        <div class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-lock" aria-hidden="true" /></InputGroupAddon>
+            <Password
+              inputId="register-password"
+              v-model="password"
+              placeholder="密码"
+              aria-label="密码"
+              autocomplete="new-password"
+              :feedback="false"
+              toggleMask
+              required
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <div class="auth-field">
-          <label for="register-email">邮箱</label>
-          <InputText
-            id="register-email"
-            v-model="email"
-            type="email"
-            autocomplete="email"
-            :disabled="submitting"
-          />
+        <div class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-check-circle" aria-hidden="true" /></InputGroupAddon>
+            <Password
+              inputId="register-confirm-password"
+              v-model="confirmPassword"
+              placeholder="确认密码"
+              aria-label="确认密码"
+              autocomplete="new-password"
+              :feedback="false"
+              toggleMask
+              required
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <div class="auth-field">
-          <label for="register-student-no">学号（如需）</label>
-          <InputText id="register-student-no" v-model="studentNo" :disabled="submitting" />
+        <div class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-id-card" aria-hidden="true" /></InputGroupAddon>
+            <InputText
+              id="register-nickname"
+              v-model="nickname"
+              placeholder="昵称（选填）"
+              aria-label="昵称"
+              autocomplete="nickname"
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <div class="auth-field">
-          <label for="register-password">密码 <span aria-hidden="true">*</span></label>
-          <Password
-            inputId="register-password"
-            v-model="password"
-            autocomplete="new-password"
-            :feedback="false"
-            toggleMask
-            fluid
-            required
-            :disabled="submitting"
-          />
+        <div class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-envelope" aria-hidden="true" /></InputGroupAddon>
+            <InputText
+              id="register-email"
+              v-model="email"
+              type="email"
+              placeholder="邮箱（选填）"
+              aria-label="邮箱"
+              autocomplete="email"
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <div class="auth-field">
-          <label for="register-confirm-password">确认密码 <span aria-hidden="true">*</span></label>
-          <Password
-            inputId="register-confirm-password"
-            v-model="confirmPassword"
-            autocomplete="new-password"
-            :feedback="false"
-            toggleMask
-            fluid
-            required
-            :disabled="submitting"
-          />
+        <div class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-hashtag" aria-hidden="true" /></InputGroupAddon>
+            <InputText
+              id="register-student-no"
+              v-model="studentNo"
+              placeholder="学号（如需）"
+              aria-label="学号"
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <Button type="submit" label="注册" :loading="submitting" :disabled="submitting" />
+        <Button
+          type="submit"
+          label="注册"
+          class="w-full"
+          :loading="submitting"
+          :disabled="submitting"
+        />
       </form>
-      <Button v-else label="前往登录" @click="router.push('/login')" />
+      <Button v-else label="前往登录" class="w-full" @click="router.push('/login')" />
       <p class="auth-links"><RouterLink to="/login">返回登录</RouterLink></p>
     </div>
   </section>

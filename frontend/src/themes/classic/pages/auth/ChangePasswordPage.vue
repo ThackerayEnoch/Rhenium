@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import Button from 'primevue/button';
+import InputGroup from 'primevue/inputgroup';
+import InputGroupAddon from 'primevue/inputgroupaddon';
 import Message from 'primevue/message';
 import Password from 'primevue/password';
 import { authErrorMessage } from '@/features/auth/messages';
@@ -58,64 +60,73 @@ async function submit() {
 <template>
   <section class="auth-page" aria-labelledby="password-title">
     <div class="auth-card">
-      <p class="eyebrow">账户安全</p>
-      <h1 id="password-title">{{ firstChange ? '设置登录密码' : '修改密码' }}</h1>
+      <h1 id="password-title">Rhenium 账户密码修改</h1>
       <Message v-if="auth.state.status === 'error'" severity="warn" :closable="false">
         无法确认登录状态。请重试；网络错误不会被当作已退出登录。
         <Button label="重试" severity="secondary" text @click="retrySession" />
       </Message>
-      <Message v-if="firstChange" severity="info" :closable="false">
-        此账户尚未设置个人密码。设置后将保持当前登录状态。
-      </Message>
+      <p v-if="firstChange" class="auth-password-note">
+        首次登录请设置新密码，设置后会保持当前登录状态。
+      </p>
       <Message v-if="successMessage" severity="success" :closable="false" role="status">
         {{ successMessage }}
       </Message>
       <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
         {{ errorMessage }}
       </Message>
-      <form class="auth-form" @submit.prevent="submit">
-        <div v-if="!firstChange" class="auth-field">
-          <label for="old-password">当前密码</label>
-          <Password
-            inputId="old-password"
-            v-model="currentPassword"
-            autocomplete="current-password"
-            :feedback="false"
-            toggleMask
-            fluid
-            required
-            :disabled="submitting"
-          />
+      <form class="legacy-auth-form" @submit.prevent="submit">
+        <div v-if="!firstChange" class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-key" aria-hidden="true" /></InputGroupAddon>
+            <Password
+              inputId="old-password"
+              v-model="currentPassword"
+              placeholder="当前密码"
+              aria-label="当前密码"
+              autocomplete="current-password"
+              :feedback="false"
+              toggleMask
+              required
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <div class="auth-field">
-          <label for="new-password">新密码</label>
-          <Password
-            inputId="new-password"
-            v-model="newPassword"
-            autocomplete="new-password"
-            :feedback="false"
-            toggleMask
-            fluid
-            required
-            :disabled="submitting"
-          />
+        <div class="legacy-auth-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-key" aria-hidden="true" /></InputGroupAddon>
+            <Password
+              inputId="new-password"
+              v-model="newPassword"
+              placeholder="新密码"
+              aria-label="新密码"
+              autocomplete="new-password"
+              :feedback="false"
+              toggleMask
+              required
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
-        <div class="auth-field">
-          <label for="confirm-new-password">确认新密码</label>
-          <Password
-            inputId="confirm-new-password"
-            v-model="confirmPassword"
-            autocomplete="new-password"
-            :feedback="false"
-            toggleMask
-            fluid
-            required
-            :disabled="submitting"
-          />
+        <div class="legacy-auth-field legacy-auth-confirm-field">
+          <InputGroup>
+            <InputGroupAddon><i class="pi pi-check-circle" aria-hidden="true" /></InputGroupAddon>
+            <Password
+              inputId="confirm-new-password"
+              v-model="confirmPassword"
+              placeholder="确认新密码"
+              aria-label="确认新密码"
+              autocomplete="new-password"
+              :feedback="false"
+              toggleMask
+              required
+              :disabled="submitting"
+            />
+          </InputGroup>
         </div>
         <Button
           type="submit"
-          :label="firstChange ? '设置密码' : '更新密码'"
+          label="修改密码"
+          class="w-full"
           :loading="submitting"
           :disabled="submitting || auth.state.status === 'error'"
         />

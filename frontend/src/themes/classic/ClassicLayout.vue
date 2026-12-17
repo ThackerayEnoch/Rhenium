@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { onMounted, ref } from 'vue';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import { useAuthSession } from '@/features/auth/injection';
 
 const auth = useAuthSession();
+const route = useRoute();
 const router = useRouter();
 const signingOut = ref(false);
 const retryingSession = ref(false);
+const darkMode = ref(false);
+
+onMounted(() => {
+  darkMode.value = document.documentElement.classList.contains('app-dark');
+});
+
+function toggleDarkMode() {
+  darkMode.value = !darkMode.value;
+  document.documentElement.classList.toggle('app-dark', darkMode.value);
+}
 
 async function signOut() {
   if (signingOut.value) return;
@@ -31,8 +42,22 @@ async function retryLogout() {
 </script>
 
 <template>
-  <div class="classic-shell">
-    <header class="classic-header">
+  <div class="classic-shell" :class="{ 'classic-auth-shell': route.meta.authLayout }">
+    <header v-if="route.meta.authLayout" class="classic-auth-header">
+      <RouterLink class="classic-auth-brand" to="/" aria-label="Rhenium 首页">
+        <span class="classic-brand-mark" aria-hidden="true">R</span>
+        <span>Rhenium</span>
+      </RouterLink>
+      <button
+        type="button"
+        class="classic-auth-theme-toggle"
+        :aria-label="darkMode ? '切换浅色模式' : '切换深色模式'"
+        @click="toggleDarkMode"
+      >
+        <i :class="darkMode ? 'pi pi-sun' : 'pi pi-moon'" aria-hidden="true" />
+      </button>
+    </header>
+    <header v-else class="classic-header">
       <RouterLink class="classic-brand" to="/" aria-label="Rhenium 首页">
         <span class="classic-brand-mark" aria-hidden="true">R</span>
         <span>Rhenium OJ</span>
@@ -56,6 +81,14 @@ async function retryLogout() {
           {{ auth.state.status === 'error' ? '会话状态未确认' : '正在确认会话…' }}
         </span>
       </nav>
+      <button
+        type="button"
+        class="classic-auth-theme-toggle classic-global-theme-toggle"
+        :aria-label="darkMode ? '切换浅色模式' : '切换深色模式'"
+        @click="toggleDarkMode"
+      >
+        <i :class="darkMode ? 'pi pi-sun' : 'pi pi-moon'" aria-hidden="true" />
+      </button>
     </header>
 
     <div v-if="auth.state.status === 'error'" class="classic-auth-notice">
@@ -83,10 +116,10 @@ async function retryLogout() {
       </Message>
     </div>
 
-    <main id="main-content" class="classic-main">
+    <main id="main-content" :class="route.meta.authLayout ? 'classic-auth-main' : 'classic-main'">
       <slot />
     </main>
 
-    <footer class="classic-footer">Rhenium 在线评测系统</footer>
+    <footer v-if="!route.meta.authLayout" class="classic-footer">Rhenium 在线评测系统</footer>
   </div>
 </template>

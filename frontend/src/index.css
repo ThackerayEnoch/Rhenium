@@ -218,64 +218,216 @@ a {
   margin: 1rem auto 0;
 }
 
-.auth-page {
-  display: grid;
-  min-height: min(68vh, 46rem);
-  place-items: center;
+.classic-auth-shell {
+  background: #f1f5f9;
 }
 
-.auth-card {
-  display: grid;
-  width: min(100%, 30rem);
-  gap: 1rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 1rem;
-  background: #fff;
-  padding: clamp(1.25rem, 4vw, 2.25rem);
-  box-shadow: 0 16px 40px rgb(15 23 42 / 8%);
+.classic-auth-header {
+  position: fixed;
+  z-index: 997;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 100%;
+  height: 4rem;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafc;
+  padding: 0 2rem;
 }
 
-.auth-card h1,
-.auth-card p {
+.classic-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #1e293b;
+  font-size: 1.5rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.classic-auth-theme-toggle {
+  display: inline-flex;
+  width: 2.5rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #1e293b;
+  cursor: pointer;
+  font-size: 1.25rem;
+}
+
+.classic-auth-theme-toggle:hover {
+  background: #e2e8f0;
+}
+
+.classic-global-theme-toggle {
+  flex: 0 0 auto;
+}
+
+.classic-auth-main {
+  width: 100%;
+  flex: 1;
   margin: 0;
 }
 
+.auth-page {
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 28rem;
+  border-radius: 0.5rem;
+  background: #f8fafc;
+  padding: 1.5rem;
+  box-shadow: 0 4px 6px rgb(15 23 42 / 10%);
+}
+
 .auth-card h1 {
+  margin: 0 0 1.5rem;
   color: #1e293b;
-  font-size: 1.75rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
 }
 
-.auth-description {
-  color: #64748b;
+.auth-subtitle-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
 }
 
-.auth-form {
-  display: grid;
-  gap: 1rem;
+.auth-subtitle-row p,
+.auth-subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  text-align: center;
 }
 
-.auth-field {
-  display: grid;
-  gap: 0.4rem;
+.auth-subtitle {
+  margin: -0.5rem 0 1.5rem;
 }
 
-.auth-field label {
-  color: #334155;
-  font-weight: 600;
+.legacy-auth-form {
+  display: block;
+}
+
+.legacy-auth-field {
+  margin-bottom: 1rem;
+}
+
+.legacy-auth-field .p-inputtext,
+.legacy-auth-field .p-password,
+.legacy-auth-field .p-password-input {
+  width: 100%;
+}
+
+.legacy-auth-form > .p-button,
+.auth-card > .p-button {
+  width: 100%;
+}
+
+.legacy-secondary-action {
+  margin-top: 0.5rem;
+}
+
+.legacy-auth-confirm-field {
+  margin-bottom: 2rem;
+}
+
+.auth-password-note {
+  margin: -0.5rem 0 1rem;
+  color: #475569;
+  text-align: center;
 }
 
 .auth-links {
+  margin: 1rem 0 0;
   color: #64748b;
   text-align: center;
 }
 
-.auth-links a,
-.foundation-page a {
+.auth-links a {
   color: #047857;
   font-weight: 600;
 }
 
+.legacy-auth-dialog-body {
+  padding: 1rem;
+}
+
+.legacy-auth-dialog-body p {
+  margin: 0 0 0.5rem;
+  color: #475569;
+  font-size: 1.125rem;
+}
+
+.app-dark body,
+.app-dark .classic-shell {
+  background: #0f172a;
+}
+
+.app-dark .classic-header,
+.app-dark .classic-footer {
+  border-color: #334155;
+  background: #111827;
+  color: #cbd5e1;
+}
+
+.app-dark .classic-brand,
+.app-dark .classic-user,
+.app-dark .foundation-page h1,
+.app-dark .state-panel h1,
+.app-dark .state-panel h2 {
+  color: #e2e8f0;
+}
+
+.app-dark .foundation-page .lead,
+.app-dark .state-panel p {
+  color: #cbd5e1;
+}
+
+.app-dark .state-panel {
+  border-color: #334155;
+  background: #111827;
+}
+
+.app-dark .classic-auth-header,
+.app-dark .auth-card {
+  background: #111827;
+}
+
+.app-dark .classic-auth-brand,
+.app-dark .classic-auth-theme-toggle,
+.app-dark .auth-card h1 {
+  color: #e2e8f0;
+}
+
+.app-dark .classic-auth-theme-toggle:hover {
+  background: #334155;
+}
+
+.app-dark .auth-password-note,
+.app-dark .legacy-auth-dialog-body p {
+  color: #cbd5e1;
+}
+
 @media (max-width: 480px) {
+  .auth-card {
+    padding: 1.25rem;
+  }
+
   .classic-header-actions {
     gap: 0.35rem;
   }
