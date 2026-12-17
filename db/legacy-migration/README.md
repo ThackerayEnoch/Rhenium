@@ -5,8 +5,10 @@
 ## 文件说明
 
 - `database_structrue.sql`：旧库结构基线（MariaDB 10.11）。
-- `migrate_mysql_to_pg.py`：基于 `pymysql` 服务端流式游标（`SSCursor`）+ `psycopg` v3 `COPY FROM STDIN` + 多线程并行的无损迁移脚本。
-- `requirements.txt`：脚本依赖（`pymysql`、`psycopg[binary]`）。
+- `migrate_mysql_to_pg.py`：基于 `pymysql` 服务端流式游标（`SSCursor`）+ `psycopg` v3 `COPY FROM STDIN` + 多线程并行的无损数据库迁移脚本。
+- `migrate_data_dir.sh`：旧数据目录（测试点与图片文件夹）无损复制迁移脚本（优先 `rsync -a`，自动校验文件数）。
+- `rewrite_media_urls.py` / `rewrite_media_urls.sql`：PostgreSQL 图片 URL 批量改写脚本（支持 `--dry-run` 预览与 `--legacy-origin` 去旧域名）。
+- `requirements.txt`：Python 脚本依赖（`pymysql`、`psycopg[binary]`）。
 
 ## 快速使用
 
@@ -24,6 +26,30 @@
      --source-tz "+08:00" \
      --workers 4 \
      --truncate
+   ```
+4. 迁移测试点与图片文件目录（默认复制模式，不改动旧目录）：
+   ```bash
+   # 先 dry-run 预览
+   bash db/legacy-migration/migrate_data_dir.sh \
+     --source-dir "/home/thackerayenoch/桌面/OJ/Distributed-OnlineJudge-master/oj" \
+     --target-dir "/data/rhenium" \
+     --dry-run
+
+   # 确认后正式复制（如需容器权限可加 --chown 1000:1000）
+   bash db/legacy-migration/migrate_data_dir.sh \
+     --source-dir "/home/thackerayenoch/桌面/OJ/Distributed-OnlineJudge-master/oj" \
+     --target-dir "/data/rhenium"
+   ```
+5. 同步改写 PostgreSQL 中的旧图片 URL（`/api/p/problem/upload/`、`/api/c/contest/upload/`、`/api/u/issue/upload/` → `/api/uploads/{problem,contest,issue}/`）：
+   ```bash
+   # 先 dry-run 预览受影响行数（如有旧绝对域名前缀可加 --legacy-origin https://old.domain）
+   python3 db/legacy-migration/rewrite_media_urls.py \
+     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium" \
+     --dry-run
+
+   # 正式提交改写（或直接 psql -f db/legacy-migration/rewrite_media_urls.sql）
+   python3 db/legacy-migration/rewrite_media_urls.py \
+     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
    ```
 
 ## 无损迁移与性能优化要点
