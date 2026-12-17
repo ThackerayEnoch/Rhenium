@@ -1,4 +1,17 @@
 /** Page identifiers are shared by the router and the delivered classic-view registry. */
-export const pageIds = ['Home', 'Forbidden', 'NotFound'] as const;
+export const pageIds = [
+  'Home',
+  'Login',
+  'Register',
+  'ChangePassword',
+  'Notice',
+  'User',
+  'Profile',
+  'Ranking',
+  'Problems',
+  'Problem',
+  'Forbidden',
+  'NotFound',
+] as const;
 
 export type PageId = (typeof pageIds)[number];

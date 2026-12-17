@@ -4,27 +4,51 @@ import {
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router';
+import type { AuthSession } from '@/features/auth/session';
+import { safeReturnPath } from '@/features/auth/session';
 import type { PageId } from '@/theme/pages';
-import { classicPages } from '@/themes/classic/registry';
+import { classicPages, type ClassicPageDefinition } from '@/themes/classic/registry';
 
 declare module 'vue-router' {
   interface RouteMeta {
     pageId: PageId;
+    requiresAuth: boolean;
+    guestOnly: boolean;
+    authLayout: boolean;
+    portalLayout: boolean;
   }
 }
 
 export function createAppRouter(
+  auth: AuthSession,
   history: RouterHistory = createWebHistory(import.meta.env.BASE_URL),
 ) {
   const routes: RouteRecordRaw[] = (Object.keys(classicPages) as PageId[]).map((pageId) => {
-    const page = classicPages[pageId];
+    const page: ClassicPageDefinition = classicPages[pageId];
     return {
       path: page.path,
       name: pageId,
       component: page.component,
-      meta: { pageId },
+      meta: {
+        pageId,
+        requiresAuth: page.requiresAuth ?? false,
+        guestOnly: page.guestOnly ?? false,
+        authLayout: page.authLayout ?? false,
+        portalLayout: page.portalLayout ?? false,
+      },
     };
   });
 
-  return createRouter({ history, routes });
+  const router = createRouter({ history, routes });
+  router.beforeEach(async (to) => {
+    await auth.initialize();
+    if (auth.state.status === 'authenticated' && to.meta.guestOnly) {
+      return safeReturnPath(to.query.redirect) ?? '/';
+    }
+    if (to.meta.requiresAuth && auth.state.status !== 'authenticated') {
+      return { path: '/login', query: { redirect: to.fullPath } };
+    }
+    return true;
+  });
+  return router;
 }

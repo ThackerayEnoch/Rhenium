@@ -1,6 +1,6 @@
 # Rhenium 前端
 
-前端 V01 已实现：原 React 运行时代码已移除，现为 Vue 3 + TypeScript + PrimeVue classic 基础壳层。业务页面仍按 V02–V09 逐批迁移；当前首页明确标注未迁移业务，不使用模拟数据。旧 Distributed OnlineJudge Vue 项目只作为功能与视觉参照，Rhenium OpenAPI、后端路由和权限规格才是行为依据。
+当前 Vue 3 + TypeScript + PrimeVue 前端已接入 V01–V04 业务。Classic 界面按新 V00 直接迁入旧 Distributed OnlineJudge 实际挂载的视图与依赖，先对照导航和壳层，再逐页恢复。Rhenium OpenAPI、应用路由及权限规格继续定义业务。
 
 从[重构手册](docs/README.md)进入，执行前查看[进度](docs/progress.md)、[分批方案](docs/roadmap.md)和当前 OpenSpec Change。V01 验收记录见 [v01.md](docs/v01.md)。
 
