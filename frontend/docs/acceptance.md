@@ -1,4 +1,6 @@
-# 分批验收与 B00 检查记录
+> **V00 更新说明：** 本文中 2026-12-16 的 B00/B01 结果是 React 阶段历史记录。V00 的当前验证见文末；这些结果不代表 Vue + PrimeVue 已验收。
+
+# 分批验收与历史检查记录
 
 视觉基线见 [B01.4 实机校准和四组截图](b01-4.md)，样式约定与回归记录见 [B01.5 Tailwind 工程化](b01-5.md)。
 
@@ -42,3 +44,18 @@ B01 优先复核生成键和前端类型环境，再接入依赖这些操作的�
 [验收报告](b01.md)记录本批结果。B00 的类型问题已经修复。后续保留 `pnpm exec tsc --noEmit --skipLibCheck false` 和 `pnpm run test:e2e`，继续检查生成声明与浏览器流程。
 
 - [B02 登录、注册、会话与访问控制验收](b02.md)
+
+## V00 · Vue 迁移计划文档验证（2026-12-17）
+
+- `pnpm check`（`frontend/`）：通过，Oxfmt 51 个文件、Oxlint 30 个文件无格式/规则问题。首次运行提示 4 个 Markdown 格式问题，针对性格式化后复跑通过。
+- `pnpm exec tsc --noEmit`（`frontend/`）：通过；这只验证当前 React 基线代码，不是 Vue 编译验证。
+- `pnpm exec openspec validate --all --strict`（仓库根）：29 项通过，包括本 Change；本 Change 使用 `skip_specs: true`，因为计划范围是实现架构替换，不更改业务行为规范。
+- `make verify-contracts`（仓库根）：6 项通过，只读校验且未改写生成契约。
+- Markdown 相对链接检查：255 个链接，内部链接缺失 0；旧 Vue 源码链接按当前外部 checkout 根验证，缺失 0。此链接检查为本次临时只读扫描，尚未沉淀为专用仓库脚本。
+- 旧 Vue 十个路由模块已与迁移矩阵逐项对齐：71 条 `path` 声明、62 个唯一旧路径全部覆盖；58 个唯一目标 PageId 与 route-map 一致。OpenAPI 89 条路径/110 个操作与 API 覆盖表一致，所有 A 编号（含 `A34–A39` 区间）均有定义，handler 源码锚点存在。旧账号/密码/SSO 迁移与 FPS 整题导入已确认不做；群组、私信、远程判题按需求基线裁剪；本轮仅交付 classic，不做第二主题或账户偏好同步。当时尚未建立 Vue 应用，因此未运行 Vue 构建或浏览器验收；V01 的相关验证见 [V01 报告](v01.md)。
+
+正式批次验证命令以 Vue 工程接入后实际脚本为准；目标仍为 `pnpm check`、`pnpm exec tsc --noEmit`、`pnpm test`、`pnpm build`、`make verify-contracts` 及适用的 Playwright 流程。
+
+## V01 · Vue 工程基础与 classic 壳层（2026-12-17）
+
+详见 [V01 验收报告](v01.md)。`pnpm check`、`pnpm exec tsc --noEmit`、`pnpm test`（8 项）、`pnpm build`、`PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e`（6 项）和 `make verify-contracts`（6/6）通过。Playwright bundled Chromium 不在机器上，已使用系统 Chrome 完成本批浏览器验收。真实业务联调不属于 V01，尚未运行。

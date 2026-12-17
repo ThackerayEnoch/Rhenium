@@ -1,0 +1,32 @@
+# Tasks
+
+## V00 — Re-baseline and plan (documentation/discovery only)
+
+- [x] Inventory the old Vue source routes, route guards, nested views, menus, dialogs, bulk operations, APIs, assets, and role-sensitive workflows. Keep source read-only. (V00 findings document records the confirmed product boundaries.)
+- [x] Reconcile `frontend/docs/migration-matrix.md`, `route-map.md`, and `api-coverage.md` with the checked-out legacy source and current Rhenium handlers, `build_router` assembly, OpenAPI contract, requirements baseline, and relevant OpenSpec specs.
+- [x] Label each old capability as retained in a specific batch, adapted, excluded by product scope, or blocked by a verified API/authorization gap. Cite source-relative paths and Rhenium evidence; record user-confirmed exclusions: no old account migration and no FPS whole-problem import.
+- [x] Revise the roadmap for Vue 3 + PrimeVue; preserve the agreed root URL policy and workflow-based sequencing. Mark React B01/B02 records as historical evidence, not current completion.
+- [x] Update frontend standards, frontend README/docs index, progress, and OpenSpec project context to remove stale normative React assumptions and document Vue/PrimeVue constraints.
+- [x] Record the Vue architecture, dependency/tooling verification questions, migration risks, and exact acceptance gates. Do not modify application code in V00.
+- [x] Run documentation/link/inventory validation, `pnpm check`, `pnpm exec tsc --noEmit`, `make verify-contracts`, and `pnpm exec openspec validate --all --strict`; record results in `frontend/docs/acceptance.md`.
+- [x] Present V00 findings and the revised batch plan for human review. User reviewed and resolved V00 scope on 2026-12-17; V01 is not started by this task.
+
+## V01 — Vue foundation (after V00 review)
+
+- [x] Verify Vue 3 + PrimeVue integration with the pinned pnpm and Vite+ setup; record selected versions and styling/theme approach in `frontend/docs/v01.md`.
+- [x] Replace React bootstrap/tooling with Vue bootstrap, routing, typed route/page registry, shared error/loading/empty states, and browser test foundation.
+- [x] Keep typed `openapi-fetch` and generated schema; add Vue-appropriate tests without weakening TypeScript or contract checks.
+- [x] Remove React-only runtime, plugins, components, tests, and dependencies after replacement coverage exists.
+- [x] Verify `/`, V01 forbidden/404 route behavior, direct navigation, and responsive shell; add no old-system URL compatibility.
+
+## V02+ — Business workflow migrations
+
+- [ ] Migrate each approved workflow batch from the reviewed V00 roadmap, including normal, loading, empty, error, unauthenticated, and unauthorized cases as applicable.
+- [ ] Validate data/actions/permissions against the same Rhenium contracts and current behavior; redesign layout only without changing business outcomes.
+- [ ] Close each batch with documented tests, visual/keyboard review, uncovered cases, and human approval before the next batch.
+
+## Required checks
+
+- V00 documentation checks: `pnpm check` (frontend), documentation link/inventory checks documented in `frontend/docs/acceptance.md`, and `pnpm exec openspec validate --all --strict`.
+- Frontend batches: from `frontend/`, `pnpm check`, `pnpm exec tsc --noEmit`, `pnpm test`, `pnpm build`; from repository root, `make verify-contracts`; focused Playwright flows for each migrated workflow.
+- Final integration: run the repository's full checks as specified by `docs/standards/verification-commands.md`, including `make check`, and report environment limitations and known baseline debt.

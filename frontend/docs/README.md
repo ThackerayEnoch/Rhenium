@@ -1,30 +1,27 @@
 # 前端重构执行手册
 
-视觉基线见 [B01.4 实机校准和四组截图](b01-4.md)，样式约定与回归记录见 [B01.5 Tailwind 工程化](b01-5.md)。
+本次目标是原地将 React 前端替换为 Vue 3 + PrimeVue，具体决策和批次见[迁移方案](roadmap.md)。按[进度表](progress.md)推进。V00 范围已确认，V01 Vue 基础壳层已实现并待审核；结果见 [V01 报告](v01.md)，范围记录见 [V00 findings](v00-findings.md)。
 
-1. 从[进度表](progress.md)确认当前批次、待审核内容和已知阻塞。
-2. 按[总体方案](roadmap.md)确认依赖、交付边界与验收要求。
-3. 在本目录查阅 B00 的页面迁移矩阵、路由表、API 覆盖表、视觉基线和验收清单。业务变化时同步更新对应条目。
-4. 每批记录实测结果、未覆盖场景及下一步。审核通过后进入下一批，不把静态盘点记作功能交付。
+1. 从[进度表](progress.md)确认当前批次、审核状态和阻塞。
+2. 按[总体方案](roadmap.md)复核范围、依赖及验收门槛。
+3. 通过[迁移矩阵](migration-matrix.md)、[路由表](route-map.md)、[API 覆盖表](api-coverage.md)、[视觉基线](classic-design.md)和[验收清单](acceptance.md)追踪每个旧流程的决定与证据。
+4. 每批记录真实验证结果和差异；不能把旧系统存在页面或 API 方法认作 Rhenium 能力已经可用。
 
 ## 依据
 
-- [旧系统源码](../../../Distributed-OnlineJudge-Vue-main/src/)只读参考。该目录位于 Rhenium 仓库外，单独检出时需放回同级目录。
-- [前端标准](../../docs/standards/frontend.md)规定架构，[需求基线](../../docs/schema-and-requirements.md)决定一期取舍。
-- [OpenAPI](../../contracts/openapi.json)、[生成类型](../src/api/generated/schema.d.ts)和[路由装配入口](../../backend/apps/rhenium-api/src/main.rs)共同用于核对业务能力。
+- 旧 Vue 源码为仓库外只读参考。当前环境 checkout 位于 `/home/thackerayenoch/桌面/OJ/Distributed-OnlineJudge-master/Distributed-OnlineJudge-Vue-main`；矩阵使用源项目相对路径。其他开发环境需提供同一旧项目 checkout。
+- [前端标准](../../docs/standards/frontend.md)定义目标架构；[需求基线](../../docs/schema-and-requirements.md)定义产品取舍。
+- [OpenAPI](../../contracts/openapi.json)、生成类型、业务 handler、`build_router` 挂载及相关 OpenSpec 共同核对后端能力。
+- 当前 React B01/B02 验收文档是历史实现记录和行为证据，不是 Vue 版验收通过凭据。
 
-## B00 交付物
+## 迁移材料
 
-| 文档                                  | 使用方式                                           |
-| ------------------------------------- | -------------------------------------------------- |
-| [迁移矩阵](migration-matrix.md)       | 从旧路径定位 Vue 源文件、目标页面、操作与缺口      |
-| [路由表](route-map.md)                | 按 PageId 注册页面和核对访问范围                   |
-| [API 覆盖表](api-coverage.md)         | 按 A 编号核对方法、路径、类型键、Rust 路由及消费者 |
-| [经典主题视觉基线](classic-design.md) | 对照原始资源、布局和视觉审核点                     |
-| [验收清单](acceptance.md)             | 查看基线检查、回归要求及报告模板                   |
-
-## 批次验收
-
-- [B01 工程基础、经典主题与四组视觉对照](b01.md)
-
-- [B02 登录、注册、会话与访问控制验收](b02.md)
+| 文档                                  | 用途                                              |
+| ------------------------------------- | ------------------------------------------------- |
+| [迁移矩阵](migration-matrix.md)       | 对照旧文件、目标流程、Rhenium 能力与裁剪/缺口决定 |
+| [路由表](route-map.md)                | 追踪旧路由到 Rhenium 页面与权限                   |
+| [API 覆盖表](api-coverage.md)         | 对照 OpenAPI 操作、handler、挂载状态及消费者      |
+| [classic 视觉基线](classic-design.md) | 参考旧布局、资源和信息层级；允许可用性改进        |
+| [验收清单](acceptance.md)             | 每批测试场景、命令与报告模板                      |
+| [V01 验收](v01.md)                    | Vue 工程基础与 classic 壳层                       |
+| [React 历史验收](b01.md)              | 只作为历史记录，不视为 Vue 已完成                 |
