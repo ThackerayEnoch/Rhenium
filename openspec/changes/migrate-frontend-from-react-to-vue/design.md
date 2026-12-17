@@ -49,3 +49,7 @@ Exact state/query libraries and component styling approach will be finalized in 
 ## Verification strategy
 
 For V00, validate inventory/document links and verify every retained capability against its handler, router assembly, OpenAPI operation, and relevant spec. For implementation batches, run the repository's frontend check, type check, unit tests, build, contract verification, and focused browser acceptance; report baseline debt separately. Exact commands are listed in `tasks.md` and frontend acceptance documentation.
+
+## V02 authentication workflow review (pending user approval)
+
+V02's detailed implementation boundary, contract mapping, state model, security risks, legacy-source comparison, and acceptance matrix are recorded in `frontend/docs/v02-review.md`. Authentication is security-sensitive: do not implement this batch until the user explicitly reviews and approves that plan. The UI consumes only the existing OpenAPI and lifecycle/session specifications; it must not modify API, database, cookie, or authorization behavior. If implementation evidence conflicts with those sources or requires a new contract, stop and propose a separately reviewed change. The account portion in V02 is limited to current identity summary and security-flow entry points; profile/avatar editing remains V03.

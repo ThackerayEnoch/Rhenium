@@ -19,9 +19,17 @@
 - [x] Remove React-only runtime, plugins, components, tests, and dependencies after replacement coverage exists.
 - [x] Verify `/`, V01 forbidden/404 route behavior, direct navigation, and responsive shell; add no old-system URL compatibility.
 
-## V02+ — Business workflow migrations
+## V02 — Authentication, session, and account entry (plan pending review)
 
-- [ ] Migrate each approved workflow batch from the reviewed V00 roadmap, including normal, loading, empty, error, unauthenticated, and unauthorized cases as applicable.
+- [x] Obtain explicit human approval of `frontend/docs/v02-review.md` before implementation (Level 3 authentication/security review gate; approved 2026-12-17).
+- [x] Implement login, policy-gated registration, HttpOnly-cookie session restoration, logout, first-time password change, normal password change, and global identity summary using only existing generated contracts.
+- [x] Implement guest/authenticated routing, safe same-origin return targets, loading/anonymous/authenticated/error states, and retry/race handling without storing raw tokens or treating network failures as logout.
+- [x] Verify both password-change session outcomes, registration policy/error mapping, and all auth boundaries against `user-auth-lifecycle` and `auth-session`; stop on any contract/spec conflict.
+- [x] Run focused unit/component/Playwright coverage and the V02 gates; document results and residual risks before user acceptance.
+
+## V03+ — Business workflow migrations
+
+- [ ] Migrate each subsequently approved workflow batch from the reviewed V00 roadmap, including normal, loading, empty, error, unauthenticated, and unauthorized cases as applicable.
 - [ ] Validate data/actions/permissions against the same Rhenium contracts and current behavior; redesign layout only without changing business outcomes.
 - [ ] Close each batch with documented tests, visual/keyboard review, uncovered cases, and human approval before the next batch.
 

@@ -4,13 +4,29 @@ import type { PageId } from '@/theme/pages';
 export interface ClassicPageDefinition {
   path: string;
   component: () => Promise<{ default: Component }>;
+  requiresAuth?: boolean;
+  guestOnly?: boolean;
 }
 
-/** Only pages delivered in V01 are registered; later batches extend this typed map. */
 export const classicPages = {
   Home: {
     path: '/',
     component: () => import('./pages/HomePage.vue'),
+  },
+  Login: {
+    path: '/login',
+    component: () => import('./pages/auth/LoginPage.vue'),
+    guestOnly: true,
+  },
+  Register: {
+    path: '/register',
+    component: () => import('./pages/auth/RegisterPage.vue'),
+    guestOnly: true,
+  },
+  ChangePassword: {
+    path: '/change-password',
+    component: () => import('./pages/auth/ChangePasswordPage.vue'),
+    requiresAuth: true,
   },
   Forbidden: {
     path: '/forbidden',

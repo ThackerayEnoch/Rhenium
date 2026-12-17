@@ -5,11 +5,17 @@ import type { RouterHistory } from 'vue-router';
 import App from './App.vue';
 import { createAppRouter } from './routes';
 import { appError } from './errors';
+import { authApi } from '@/features/auth/api';
+import type { AuthApi } from '@/features/auth/session';
+import { createAuthSession } from '@/features/auth/session';
+import { authSessionKey } from '@/features/auth/injection';
 
-export function createRheniumApp(history?: RouterHistory) {
+export function createRheniumApp(history?: RouterHistory, api: AuthApi = authApi) {
   const app = createApp(App);
-  const router = createAppRouter(history);
+  const auth = createAuthSession(api);
+  const router = createAppRouter(auth, history);
 
+  app.provide(authSessionKey, auth);
   app.use(router);
   router.onError(() => {
     appError.value = true;
@@ -24,5 +30,5 @@ export function createRheniumApp(history?: RouterHistory) {
     },
   });
 
-  return { app, router };
+  return { app, router, auth };
 }

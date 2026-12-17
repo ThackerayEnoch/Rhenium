@@ -1,5 +1,33 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router';
+import { ref } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
+import Button from 'primevue/button';
+import Message from 'primevue/message';
+import { useAuthSession } from '@/features/auth/injection';
+
+const auth = useAuthSession();
+const router = useRouter();
+const signingOut = ref(false);
+const retryingSession = ref(false);
+
+async function signOut() {
+  if (signingOut.value) return;
+  signingOut.value = true;
+  await auth.logout();
+  await router.replace('/');
+  signingOut.value = false;
+}
+
+async function retrySession() {
+  if (retryingSession.value) return;
+  retryingSession.value = true;
+  await auth.initialize(true);
+  retryingSession.value = false;
+}
+
+async function retryLogout() {
+  await auth.logout();
+}
 </script>
 
 <template>
@@ -9,8 +37,51 @@ import { RouterLink } from 'vue-router';
         <span class="classic-brand-mark" aria-hidden="true">R</span>
         <span>Rhenium OJ</span>
       </RouterLink>
-      <span class="classic-header-label">Classic</span>
+      <nav class="classic-header-actions" aria-label="账户导航">
+        <template v-if="auth.state.status === 'authenticated' && auth.state.user">
+          <span class="classic-user" :title="auth.state.user.username">
+            {{ auth.state.user.nickname || auth.state.user.username }}
+          </span>
+          <RouterLink to="/change-password">账户安全</RouterLink>
+          <Button label="退出" severity="secondary" text :loading="signingOut" @click="signOut" />
+        </template>
+        <span v-else-if="auth.state.logoutPending" class="classic-header-label" aria-live="polite"
+          >正在退出…</span
+        >
+        <template v-else-if="auth.state.status === 'anonymous'">
+          <RouterLink to="/login">登录</RouterLink>
+          <RouterLink to="/register">注册</RouterLink>
+        </template>
+        <span v-else class="classic-header-label" aria-live="polite">
+          {{ auth.state.status === 'error' ? '会话状态未确认' : '正在确认会话…' }}
+        </span>
+      </nav>
     </header>
+
+    <div v-if="auth.state.status === 'error'" class="classic-auth-notice">
+      <Message severity="warn" :closable="false">
+        无法确认登录状态，暂不将其视为已退出。
+        <Button
+          label="重试"
+          severity="secondary"
+          text
+          :disabled="retryingSession"
+          @click="retrySession"
+        />
+      </Message>
+    </div>
+    <div v-if="auth.state.logoutUnconfirmed" class="classic-auth-notice">
+      <Message severity="warn" :closable="false">
+        本地已退出，但服务端会话撤销未确认。请重试退出；如果问题持续，请联系系统管理员。
+        <Button
+          label="重试退出"
+          severity="secondary"
+          text
+          :disabled="auth.state.logoutPending"
+          @click="retryLogout"
+        />
+      </Message>
+    </div>
 
     <main id="main-content" class="classic-main">
       <slot />

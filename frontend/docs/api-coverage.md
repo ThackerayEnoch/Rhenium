@@ -132,3 +132,7 @@
 | A87 | `PUT /api/users/me/password/first`                                | `first_password`              | [user · lib:110](../../backend/crates/rhenium-user/src/lib.rs#L110)                             | 登录         | V02  | 首次改密           |
 | A88 | `GET /api/users/rank`                                             | `user_rank` †                 | [user · lib:94](../../backend/crates/rhenium-user/src/lib.rs#L94)                               | 公开         | V03  | 用户排行           |
 | A89 | `GET /api/users/{id}`                                             | `get_public_profile`          | [user · lib:95](../../backend/crates/rhenium-user/src/lib.rs#L95)                               | 公开         | V03  | 公开资料           |
+
+## V02 前端消费状态
+
+V02 classic 已接入 `POST /api/auth/login`、`POST /api/auth/logout`、`POST /api/auth/register`、`GET /api/users/me`、`PUT /api/users/me/password` 和 `PUT /api/users/me/password/first`。所有请求使用生成 OpenAPI 类型、共享 `openapi-fetch` 客户端及 `credentials: include`；API 覆盖不代表前端获得授权，最终鉴权仍由服务端执行。当前用户读取只用于会话恢复/全局身份概要，资料编辑仍属 V03。
