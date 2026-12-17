@@ -1,80 +1,43 @@
+<script lang="ts">
+import { config } from 'md-editor-v3';
+import { renderNoticeMarkdown } from '@/features/portal/markdown';
+
+config({
+  markdownItConfig(parser, { editorId }) {
+    if (editorId !== 'notice-preview') return;
+    parser.set({ html: false });
+    parser.render = renderNoticeMarkdown;
+  },
+});
+</script>
+
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { RouterLink, useRoute } from 'vue-router';
+import { MdPreview } from 'md-editor-v3';
+import 'md-editor-v3/lib/preview.css';
 import Button from 'primevue/button';
-import { ApiError } from '@/api/errors';
 import EmptyState from '@/shared/EmptyState.vue';
 import ErrorState from '@/shared/ErrorState.vue';
 import LoadingState from '@/shared/LoadingState.vue';
-import { getNotice, listNotices, type Notice } from '@/features/portal/api';
-import { renderNoticeMarkdown } from '@/features/portal/markdown';
+import { RouterLink } from 'vue-router';
+import { formatNoticeDate, noticeAuthor, useNoticeDetails } from '@/features/portal/notices';
 
-const route = useRoute();
-const notice = ref<Notice | null>(null);
-const history = ref<Notice[]>([]);
-const historyLoading = ref(true);
-const loading = ref(true);
-const failed = ref(false);
-const notFound = ref(false);
-const historyFailed = ref(false);
-const noticeId = computed(() => {
-  const raw = route.params.noticeId;
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (!value || !/^\d+$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-});
-const renderedContent = computed(() =>
-  notice.value ? renderNoticeMarkdown(notice.value.content) : '',
-);
-
-async function loadHistory() {
-  historyLoading.value = true;
-  historyFailed.value = false;
-  try {
-    history.value = (await listNotices(1, 50)).items;
-  } catch {
-    historyFailed.value = true;
-  } finally {
-    historyLoading.value = false;
-  }
-}
-
-async function loadNotice() {
-  loading.value = true;
-  failed.value = false;
-  notFound.value = false;
-  notice.value = null;
-  if (noticeId.value === null) {
-    notFound.value = true;
-    loading.value = false;
-    return;
-  }
-  try {
-    notice.value = await getNotice(noticeId.value);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) notFound.value = true;
-    else failed.value = true;
-  } finally {
-    loading.value = false;
-  }
-}
-
-watch(noticeId, () => void loadNotice(), { immediate: true });
-void loadHistory();
-
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN');
-}
+const {
+  notice,
+  history,
+  historyLoading,
+  loading,
+  failed,
+  notFound,
+  historyFailed,
+  loadHistory,
+  loadNotice,
+} = useNoticeDetails();
 </script>
 
 <template>
-  <section
-    class="grid grid-cols-[minmax(0,1fr)_24rem] items-start gap-6 max-[991px]:grid-cols-1"
-    aria-label="公告详情"
-  >
-    <article class="min-h-[32rem] rounded-lg bg-surface-card p-8 shadow-sm">
+  <div class="w-full flex gap-6 p-0 max-[991px]:flex-col" aria-label="公告详情">
+    <!-- 主内容区 -->
+    <div class="flex-1 bg-white dark:bg-gray-900 rounded-lg shadow-sm p-8">
       <LoadingState v-if="loading" />
       <EmptyState
         v-else-if="notFound"
@@ -83,34 +46,44 @@ function formatDate(value: string) {
       />
       <ErrorState v-else-if="failed" />
       <template v-else-if="notice">
-        <header class="mb-6 border-b border-surface pb-4">
-          <h1 class="m-0 break-words text-3xl font-bold leading-snug text-surface-900">
+        <div class="mb-6 border-b pb-4">
+          <h1 class="text-3xl font-bold text-gray-800 dark:text-gray-300">
             {{ notice.title }}
           </h1>
-          <div class="mt-2 flex flex-wrap gap-4 text-surface-500">
-            <time :datetime="notice.created_at">
-              <i class="pi pi-clock" aria-hidden="true" />
-              {{ formatDate(notice.created_at) }}
-            </time>
+          <div class="mt-2 flex items-center gap-4 text-gray-500">
+            <span
+              class="flex items-center"
+              :class="{ invisible: !noticeAuthor(notice) }"
+              :aria-hidden="!noticeAuthor(notice)"
+            >
+              <i class="pi pi-user mr-2" aria-hidden="true"></i>
+              {{ noticeAuthor(notice) }}
+            </span>
+            <span class="flex items-center">
+              <i class="pi pi-clock mr-2" aria-hidden="true"></i>
+              {{ formatNoticeDate(notice.created_at) }}
+            </span>
           </div>
-        </header>
-        <div
-          class="prose prose-slate max-w-none text-[0.9375rem] leading-7 dark:prose-invert"
-          v-html="renderedContent"
+        </div>
+        <MdPreview
+          id="notice-preview"
+          :model-value="notice.content"
+          class="prose max-w-none text-gray-700"
+          no-mermaid
+          no-katex
+          no-highlight
         />
       </template>
       <Button v-if="failed" label="重试" severity="secondary" text @click="loadNotice" />
-    </article>
+    </div>
 
-    <aside
-      class="max-h-[70vh] overflow-y-auto rounded-lg bg-surface-card p-6 shadow-sm"
-      aria-labelledby="notice-history-title"
+    <!-- 历史公告栏 -->
+    <div
+      class="w-96 bg-white dark:bg-gray-900 rounded-lg shadow-sm p-6 overflow-y-auto max-[991px]:w-full"
     >
-      <h2
-        id="notice-history-title"
-        class="mb-4 flex items-center gap-2 border-b border-surface pb-3 text-xl font-semibold text-surface-700"
-      >
-        <i class="pi pi-history" aria-hidden="true" />历史公告
+      <h2 class="text-xl font-semibold mb-4 text-gray-700 dark:text-gray-300 border-b pb-2">
+        <i class="pi pi-history mr-2" aria-hidden="true"></i>
+        历史公告
       </h2>
       <LoadingState v-if="historyLoading" />
       <EmptyState
@@ -123,25 +96,28 @@ function formatDate(value: string) {
         title="暂无历史公告"
         description="目前没有可显示的系统公告。"
       />
-      <div v-else class="grid gap-2">
+      <template v-else>
         <RouterLink
           v-for="item in history"
           :key="item.id"
           :to="`/notices/${item.id}`"
-          class="block rounded-lg border border-transparent p-4 text-inherit no-underline hover:bg-surface-hover"
-          :class="
-            item.id === notice?.id
-              ? 'border-blue-200 bg-blue-50 dark:border-blue-700 dark:bg-blue-900'
-              : ''
-          "
+          class="block group p-4 mb-2 rounded-lg cursor-pointer transition-colors"
+          :class="{
+            'bg-blue-50 dark:bg-blue-900 border border-blue-200 dark:border-blue-700':
+              item.id === notice?.id,
+            'hover:bg-gray-50 dark:hover:bg-gray-700': item.id !== notice?.id,
+          }"
           :aria-current="item.id === notice?.id ? 'page' : undefined"
         >
-          <h3 class="mb-1 text-base font-medium text-surface-900">{{ item.title }}</h3>
-          <time class="text-sm text-surface-500" :datetime="item.created_at">{{
-            formatDate(item.created_at)
-          }}</time>
+          <div class="flex justify-between items-start">
+            <h3 class="font-medium text-gray-800 dark:text-gray-200 mb-1">{{ item.title }}</h3>
+          </div>
+          <p class="text-sm text-gray-700 dark:text-gray-300 truncate">
+            <template v-if="noticeAuthor(item)">{{ noticeAuthor(item) }} · </template>
+            {{ formatNoticeDate(item.created_at) }}
+          </p>
         </RouterLink>
-      </div>
+      </template>
       <Button
         v-if="historyFailed"
         label="重试历史公告"
@@ -149,6 +125,23 @@ function formatDate(value: string) {
         text
         @click="loadHistory"
       />
-    </aside>
-  </section>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+/* 配置Prose样式继承 */
+:deep(.prose) {
+  max-width: none !important;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+:deep(.prose h2) {
+  @apply text-2xl font-semibold mt-8 mb-4 text-gray-800;
+}
+
+:deep(.prose p) {
+  @apply mb-4 text-gray-700;
+}
+</style>

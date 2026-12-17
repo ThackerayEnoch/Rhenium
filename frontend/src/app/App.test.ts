@@ -70,8 +70,8 @@ describe('classic application foundation', () => {
     await mounted.router.isReady();
     await vi.waitFor(() => expect(root?.textContent).toContain('暂无公告'));
 
-    expect(root.querySelector('h1')?.textContent).toContain('系统公告');
-    expect(root.querySelector('.portal-home-image-frame')).not.toBeNull();
+    expect(root.querySelector('h2')?.textContent).toContain('系统公告');
+    expect(root.querySelector('img[alt="济南大学在线测评系统"]')).not.toBeNull();
     expect(root.textContent).toContain('暂无公告');
     expect(root.textContent).not.toContain('业务页面尚未迁移');
   });

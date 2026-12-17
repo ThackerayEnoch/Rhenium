@@ -55,8 +55,7 @@ for (const viewport of [
 
     await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
     await expect(page.getByText('暂无公告')).toBeVisible();
-    await expect(page.locator('.portal-home-image-frame')).toBeVisible();
-    await expect(page.locator('.portal-home-image-frame img')).toHaveCount(0);
+    await expect(page.getByRole('img', { name: '济南大学在线测评系统' })).toBeVisible();
     await page.getByRole('button', { name: '打开用户菜单' }).click();
     await expect(page.getByRole('link', { name: '登录', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -145,6 +144,27 @@ test('notice detail keeps the legacy two-column layout and safely renders markdo
   page,
 }) => {
   await mockAnonymousSession(page);
+  const date = '2026-12-17T10:00:00Z';
+  const author = { id: 1, username: 'author', nickname: '公告作者' };
+  const notices = [
+    { id: 42, title: '安全公告', author, created_at: date },
+    { id: 43, title: '历史公告样例', author: null, created_at: date },
+  ];
+  await page.route('**/api/notices?*', (route) =>
+    route.fulfill({
+      json: { code: 'OK', message: 'success', trace_id: 'e2e', data: { items: notices } },
+    }),
+  );
+  await page.route('**/api/notices/43', (route) =>
+    route.fulfill({
+      json: {
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: { ...notices[1], content: '没有作者的正文' },
+      },
+    }),
+  );
   await page.route('**/api/notices/42', (route) =>
     route.fulfill({
       status: 200,
@@ -156,6 +176,7 @@ test('notice detail keeps the legacy two-column layout and safely renders markdo
         data: {
           id: 42,
           author_id: 1,
+          author,
           title: '安全公告',
           content:
             '# 更新说明\n\n正文内容\n\n![站内图片](/api/uploads/site/notice.png)\n\n[xss](javascript:alert(1))\n\n<img src=x onerror=alert(1)>',
@@ -178,18 +199,36 @@ test('notice detail keeps the legacy two-column layout and safely renders markdo
       ),
     }),
   );
-  await page.goto('/notices/42');
-
-  await expect(page.getByRole('heading', { name: '安全公告' })).toBeVisible();
-  await expect(page.locator('.legacy-notice-layout')).toBeVisible();
-  await expect(page.locator('.legacy-notice-markdown h1')).toHaveText('更新说明');
-  await expect(page.locator('.legacy-notice-markdown img')).toHaveAttribute(
-    'src',
-    '/api/uploads/site/notice.png',
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('img', { name: '济南大学在线测评系统' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'go-judge' })).toBeVisible();
+  await page.getByRole('link', { name: '安全公告' }).press('Enter');
+  await expect(page).toHaveURL('/notices/42');
+  await expect(page.getByRole('heading', { name: '安全公告', level: 1 })).toBeVisible();
+  const preview = page.locator('.md-editor-preview');
+  await expect(preview.getByRole('heading', { name: '更新说明' })).toBeVisible();
+  await expect(preview.locator('img')).toHaveAttribute('src', '/api/uploads/site/notice.png');
+  await expect(preview.locator('a[href^="javascript:"], script, img[onerror]')).toHaveCount(0);
+  const history = page.getByRole('heading', { name: '历史公告', exact: true }).locator('..');
+  const main = page
+    .getByRole('heading', { name: '安全公告', exact: true, level: 1 })
+    .locator('../..');
+  await expect(main.getByText('公告作者')).toBeVisible();
+  await expect(history.getByRole('link', { name: /安全公告/ })).toHaveAttribute(
+    'aria-current',
+    'page',
   );
-  await expect(page.locator('.legacy-notice-markdown a[href^="javascript:"]')).toHaveCount(0);
-  await expect(page.locator('.legacy-notice-markdown script')).toHaveCount(0);
-  await expect(page.locator('.legacy-notice-history')).toBeVisible();
+  expect((await history.boundingBox())?.y).toBe((await main.boundingBox())?.y);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await history.boundingBox())?.y).toBeGreaterThan(
+    (await main.boundingBox())?.y ?? Infinity,
+  );
+  const other = history.getByRole('link', { name: /历史公告样例/ });
+  await other.press('Enter');
+  await expect(page).toHaveURL('/notices/43');
+  await expect(other).toHaveAttribute('aria-current', 'page');
+  await expect(other).not.toContainText('·');
 });
 
 test('public profile renders only the public view fields', async ({ page }) => {
@@ -225,13 +264,17 @@ test('public profile renders only the public view fields', async ({ page }) => {
   await page.goto('/users/7');
 
   await expect(page.getByRole('heading', { name: 'Alice' })).toBeVisible();
-  await expect(
-    page.locator('.legacy-profile-information dd').filter({ hasText: 'Example University' }),
-  ).toBeVisible();
+  const information = page.getByRole('region', { name: '基本信息' });
+  await expect(information.getByText('Example University')).toBeVisible();
+  await expect(information.getByText('电子邮箱')).toHaveCount(0);
+  await expect(page.getByText('安全设置')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '编辑资料' })).toHaveCount(0);
   await expect(page.getByText('private@example.test')).toHaveCount(0);
   await expect(page.getByText('private-student-number')).toHaveCount(0);
   await expect(page.getByText('12')).toBeVisible();
   await expect(page.getByText('41.7%')).toBeVisible();
+  await page.getByRole('button', { name: '返回排行榜' }).press('Enter');
+  await expect(page).toHaveURL('/ranking');
 });
 
 test('profile edits send only changed public profile fields and upload a valid avatar', async ({
@@ -332,6 +375,8 @@ test('profile edits send only changed public profile fields and upload a valid a
     'src',
     '/api/uploads/avatar/abc123.png',
   );
+  await page.getByRole('menuitem', { name: '安全设置' }).press('Enter');
+  await expect(page).toHaveURL('/change-password');
 });
 
 test('nickname editing is permission-gated and surfaces a server rejection', async ({ page }) => {
@@ -440,11 +485,11 @@ test('ranking preserves API order and paginates using query parameters', async (
   });
   await page.goto('/ranking');
 
-  const rows = page.locator('.legacy-ranking-table tbody tr');
+  const rows = page.getByRole('table').locator('tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('First');
   await expect(rows.nth(1)).toContainText('Second');
-  await page.getByRole('button', { name: '下一页' }).click();
+  await page.getByRole('button', { name: '下一页' }).press('Enter');
   await expect(page).toHaveURL('/ranking?page=2');
   await expect(rows).toHaveCount(1);
   await expect(rows.nth(0)).toContainText('Third');
