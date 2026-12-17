@@ -16,6 +16,18 @@ const loginSummary = {
 };
 
 async function mockAnonymousSession(page: import('@playwright/test').Page) {
+  await page.route('**/api/notices**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: { items: [], page: 1, page_size: 5, total: 0 },
+      }),
+    }),
+  );
   await page.route('**/api/users/me', (route) =>
     route.fulfill({
       status: 401,
@@ -32,7 +44,7 @@ for (const viewport of [
   { width: 768, height: 1024 },
   { width: 390, height: 844 },
 ]) {
-  test(`V02 classic shell renders without horizontal overflow at ${viewport.width}px`, async ({
+  test(`V03 legacy portal renders without horizontal overflow at ${viewport.width}px`, async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -41,8 +53,10 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { name: 'Rhenium 在线评测系统' })).toBeVisible();
-    await expect(page.getByText('业务页面尚未迁移')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
+    await expect(page.getByText('暂无公告')).toBeVisible();
+    await expect(page.locator('.portal-home-image-frame')).toBeVisible();
+    await expect(page.locator('.portal-home-image-frame img')).toHaveCount(0);
     await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       viewport.width,
@@ -82,6 +96,315 @@ test('auth pages follow the legacy topbar and centered card structure', async ({
   await expect(page.getByRole('dialog')).toContainText('旧系统账户、密码和登录状态不会迁移');
 });
 
+test('notice detail keeps the legacy two-column layout and safely renders markdown', async ({
+  page,
+}) => {
+  await mockAnonymousSession(page);
+  await page.route('**/api/notices/42', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: {
+          id: 42,
+          author_id: 1,
+          title: '安全公告',
+          content:
+            '# 更新说明\n\n正文内容\n\n![站内图片](/api/uploads/site/notice.png)\n\n[xss](javascript:alert(1))\n\n<img src=x onerror=alert(1)>',
+          created_at: '2026-12-17T10:00:00Z',
+          updated_at: '2026-12-17T10:00:00Z',
+          is_pinned: false,
+          is_visible: true,
+          pin_priority: 0,
+        },
+      }),
+    }),
+  );
+  await page.route('**/api/uploads/site/notice.png', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/XioAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    }),
+  );
+  await page.goto('/notices/42');
+
+  await expect(page.getByRole('heading', { name: '安全公告' })).toBeVisible();
+  await expect(page.locator('.legacy-notice-layout')).toBeVisible();
+  await expect(page.locator('.legacy-notice-markdown h1')).toHaveText('更新说明');
+  await expect(page.locator('.legacy-notice-markdown img')).toHaveAttribute(
+    'src',
+    '/api/uploads/site/notice.png',
+  );
+  await expect(page.locator('.legacy-notice-markdown a[href^="javascript:"]')).toHaveCount(0);
+  await expect(page.locator('.legacy-notice-markdown script')).toHaveCount(0);
+  await expect(page.locator('.legacy-notice-history')).toBeVisible();
+});
+
+test('public profile renders only the public view fields', async ({ page }) => {
+  await mockAnonymousSession(page);
+  await page.route('**/api/users/7', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: {
+          id: 7,
+          username: 'alice',
+          nickname: 'Alice',
+          avatar_url: null,
+          profile: {
+            school: 'Example University',
+            major: 'CS',
+            real_name: 'Alice',
+            signature: 'Hello',
+          },
+          roles: [{ code: 'user', name: '用户' }],
+          stats: { submission_count: 12, solved_count: 5, ac_count: 5, rank: 3 },
+          created_at: '2026-01-01T00:00:00Z',
+          email: 'private@example.test',
+          student_no: 'private-student-number',
+        },
+      }),
+    }),
+  );
+  await page.goto('/users/7');
+
+  await expect(page.getByRole('heading', { name: 'Alice' })).toBeVisible();
+  await expect(
+    page.locator('.legacy-profile-information dd').filter({ hasText: 'Example University' }),
+  ).toBeVisible();
+  await expect(page.getByText('private@example.test')).toHaveCount(0);
+  await expect(page.getByText('private-student-number')).toHaveCount(0);
+  await expect(page.getByText('12')).toBeVisible();
+  await expect(page.getByText('41.7%')).toBeVisible();
+});
+
+test('profile edits send only changed public profile fields and upload a valid avatar', async ({
+  page,
+}) => {
+  let currentUser = {
+    id: 7,
+    username: 'alice',
+    nickname: 'Alice',
+    email: 'alice@example.test',
+    student_no: 'private-student-number',
+    avatar_url: null,
+    profile: { school: 'Example University', major: 'CS', real_name: 'Alice', signature: 'Old' },
+    password_initialized: true,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    roles: [{ code: 'user', name: '用户' }],
+    perms: [],
+    stats: { submission_count: 12, solved_count: 5, ac_count: 5, rank: 3 },
+  };
+  let profileUpdate: Record<string, unknown> | undefined;
+  let avatarUploadContentType = '';
+  await page.route('**/api/users/me', async (route) => {
+    if (route.request().method() === 'PUT') {
+      profileUpdate = route.request().postDataJSON() as Record<string, unknown>;
+      const profile = profileUpdate.profile as Record<string, string> | undefined;
+      currentUser = {
+        ...currentUser,
+        profile: { ...currentUser.profile, ...profile },
+      };
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'OK', message: 'success', trace_id: 'e2e' }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: currentUser,
+      }),
+    });
+  });
+  await page.route('**/api/users/me/avatar', async (route) => {
+    avatarUploadContentType = route.request().headers()['content-type'] ?? '';
+    currentUser = { ...currentUser, avatar_url: '/api/uploads/avatar/abc123.png' };
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: { filename: 'abc123.png', size_bytes: 68, url: currentUser.avatar_url },
+      }),
+    });
+  });
+  await page.route('**/api/uploads/avatar/abc123.png', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/XioAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    }),
+  );
+  await page.goto('/settings/profile');
+
+  await page.getByRole('button', { name: '编辑资料' }).click();
+  await expect(page.getByLabel('昵称')).toBeDisabled();
+  await page.getByLabel('个人简介').fill('Updated');
+  await page.getByRole('button', { name: '保存更改' }).click();
+  await expect(page.getByRole('status')).toContainText('资料已保存');
+  expect(profileUpdate).toEqual({ profile: { signature: 'Updated' } });
+
+  const fileInput = page.locator('input[type="file"]');
+  await fileInput.setInputFiles({
+    name: 'not-image.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('x'),
+  });
+  await expect(page.getByRole('alert')).toContainText('仅支持 JPEG、PNG、GIF 或 WebP');
+
+  await fileInput.setInputFiles({
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('png'),
+  });
+  await page.getByRole('button', { name: '上传头像' }).click();
+  await expect(page.getByRole('status')).toContainText('头像已更新');
+  expect(avatarUploadContentType).toMatch(/^multipart\/form-data; boundary=/i);
+  await expect(page.locator('img[alt="头像预览"]')).toHaveAttribute(
+    'src',
+    '/api/uploads/avatar/abc123.png',
+  );
+});
+
+test('nickname editing is permission-gated and surfaces a server rejection', async ({ page }) => {
+  await page.route('**/api/users/me', (route) => {
+    if (route.request().method() === 'PUT')
+      return route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'PERM_FORBIDDEN',
+          message: 'private detail',
+          trace_id: 'e2e',
+        }),
+      });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: {
+          id: 7,
+          username: 'alice',
+          nickname: 'Alice',
+          email: 'alice@example.test',
+          profile: {},
+          password_initialized: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          roles: [{ code: 'user', name: '用户' }],
+          perms: ['user:update:nickname'],
+          stats: { submission_count: 0, solved_count: 0, ac_count: 0 },
+        },
+      }),
+    });
+  });
+  await page.goto('/settings/profile');
+  await page.getByRole('button', { name: '编辑资料' }).click();
+  const nickname = page.getByLabel('昵称');
+  await expect(nickname).toBeEnabled();
+  await nickname.fill('Alice Updated');
+  await page.getByRole('button', { name: '保存更改' }).click();
+  await expect(page.getByRole('alert')).toContainText('当前账号暂不能执行此操作');
+  await expect(nickname).toHaveValue('Alice Updated');
+  await expect(page.getByText('private detail')).toHaveCount(0);
+});
+
+test('ranking preserves API order and paginates using query parameters', async ({ page }) => {
+  await mockAnonymousSession(page);
+  await page.route('**/api/users/rank**', (route) => {
+    const url = new URL(route.request().url());
+    const pageNumber = Number(url.searchParams.get('page'));
+    const rows =
+      pageNumber === 1
+        ? [
+            {
+              id: 2,
+              rank: 1,
+              username: 'first',
+              nickname: 'First',
+              avatar_url: null,
+              roles: [],
+              solved_count: 8,
+              submission_count: 10,
+              ac_count: 8,
+              last_solved_at: null,
+            },
+            {
+              id: 1,
+              rank: 2,
+              username: 'second',
+              nickname: 'Second',
+              avatar_url: null,
+              roles: [],
+              solved_count: 7,
+              submission_count: 12,
+              ac_count: 7,
+              last_solved_at: null,
+            },
+          ]
+        : [
+            {
+              id: 3,
+              rank: 21,
+              username: 'third',
+              nickname: 'Third',
+              avatar_url: null,
+              roles: [],
+              solved_count: 1,
+              submission_count: 2,
+              ac_count: 1,
+              last_solved_at: null,
+            },
+          ];
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'e2e',
+        data: { items: rows, page: pageNumber, page_size: 20, total: 21 },
+      }),
+    });
+  });
+  await page.goto('/ranking');
+
+  const rows = page.locator('.legacy-ranking-table tbody tr');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('First');
+  await expect(rows.nth(1)).toContainText('Second');
+  await page.getByRole('button', { name: '下一页' }).click();
+  await expect(page).toHaveURL('/ranking?page=2');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0)).toContainText('Third');
+});
+
 test('guest route is redirected and external return targets are rejected', async ({ page }) => {
   await mockAnonymousSession(page);
   await page.goto('/change-password');
@@ -99,8 +422,9 @@ test('guest route is redirected and external return targets are rejected', async
   );
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL('/');
-  await expect(page.getByText('欢迎，Alice。')).toBeVisible();
-  await expect(page.getByText('请先设置个人登录密码。')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
+  await page.getByRole('button', { name: '打开用户菜单' }).click();
+  await expect(page.getByRole('link', { name: '账户安全' })).toBeVisible();
 });
 
 test('invalid login and closed registration show safe messages', async ({ page }) => {
@@ -186,6 +510,7 @@ test('registration success does not create a session and duplicate values are re
 test('session restoration failure is not treated as logout and can be retried', async ({
   page,
 }) => {
+  await mockAnonymousSession(page);
   let attempts = 0;
   await page.route('**/api/users/me', (route) => {
     attempts += 1;
@@ -204,7 +529,11 @@ test('session restoration failure is not treated as logout and can be retried', 
   await page.goto('/');
   await expect(page.getByRole('button', { name: '重试' })).toBeVisible();
   await expect(page.getByText('无法确认登录状态')).toBeVisible();
-  await page.getByRole('button', { name: '重试' }).click();
+  await page
+    .getByRole('alert')
+    .filter({ hasText: '无法确认登录状态' })
+    .getByRole('button', { name: '重试' })
+    .click();
   await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
   expect(attempts).toBe(2);
 });
@@ -231,13 +560,16 @@ test('first password retains session, normal change signs out, and logout is ava
   await page.getByLabel('用户名').fill('alice');
   await page.getByLabel('密码').fill('secret');
   await page.getByRole('button', { name: '登录', exact: true }).click();
-  await page.getByRole('link', { name: '立即设置' }).click();
+  await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
+  await page.getByRole('button', { name: '打开用户菜单' }).click();
+  await page.getByRole('link', { name: '账户安全' }).click();
   await page.locator('#new-password').fill('new-strong');
   await page.locator('#confirm-new-password').fill('new-strong');
   await page.getByRole('button', { name: '修改密码', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('当前登录状态保持有效');
   await page.getByRole('link', { name: '返回首页' }).click();
-  await expect(page.getByText('欢迎，Alice。')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
+  await page.getByRole('button', { name: '打开用户菜单' }).click();
   await expect(page.getByRole('link', { name: '账户安全' })).toBeVisible();
 
   await page.route('**/api/users/me/password', (route) =>
@@ -271,6 +603,7 @@ test('first password retains session, normal change signs out, and logout is ava
   await page.getByLabel('用户名').fill('alice');
   await page.getByLabel('密码').fill('another-strong');
   await page.getByRole('button', { name: '登录', exact: true }).click();
+  await page.getByRole('button', { name: '打开用户菜单' }).click();
   await page.getByRole('button', { name: '退出' }).click();
   await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
 });

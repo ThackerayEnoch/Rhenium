@@ -1,32 +1,70 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
-import Message from 'primevue/message';
+import Button from 'primevue/button';
 import EmptyState from '@/shared/EmptyState.vue';
-import { useAuthSession } from '@/features/auth/injection';
+import ErrorState from '@/shared/ErrorState.vue';
+import LoadingState from '@/shared/LoadingState.vue';
+import { listNotices, type Notice } from '@/features/portal/api';
 
-const auth = useAuthSession();
+const notices = ref<Notice[]>([]);
+const loading = ref(true);
+const failed = ref(false);
+
+async function loadNotices() {
+  loading.value = true;
+  failed.value = false;
+  try {
+    const result = await listNotices(1, 5);
+    notices.value = result.items;
+  } catch {
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(() => void loadNotices());
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('zh-CN');
+}
 </script>
 
 <template>
-  <section class="foundation-page" aria-labelledby="home-title">
-    <p class="eyebrow">CLASSIC</p>
-    <h1 id="home-title">Rhenium 在线评测系统</h1>
-    <template v-if="auth.state.status === 'authenticated' && auth.state.user">
-      <p class="lead">欢迎，{{ auth.state.user.nickname || auth.state.user.username }}。</p>
-      <Message v-if="!auth.state.user.password_initialized" severity="warn" :closable="false">
-        请先设置个人登录密码。 <RouterLink to="/change-password">立即设置</RouterLink>
-      </Message>
-      <Message severity="info" :closable="false">
-        当前迁移批次已接入账户会话；题目、公告和评测等业务页面将按计划接入。
-      </Message>
-    </template>
-    <template v-else>
-      <p class="lead">登录后使用 Rhenium 在线评测系统。</p>
-      <Message severity="info" :closable="false"> 此页面不展示模拟公告、题目或评测数据。 </Message>
-      <EmptyState
-        title="业务页面尚未迁移"
-        description="公告、题库和评测等流程将在后续批次中接入 Rhenium API。"
-      />
-    </template>
+  <section class="portal-home" aria-label="首页">
+    <div class="portal-home-container">
+      <div class="portal-home-image-card">
+        <div class="portal-home-image-frame" aria-hidden="true" />
+      </div>
+    </div>
+
+    <div class="portal-home-container">
+      <section class="portal-notice-card" aria-labelledby="home-notices-title">
+        <h1 id="home-notices-title">系统公告</h1>
+        <LoadingState v-if="loading" />
+        <ErrorState v-else-if="failed" />
+        <EmptyState
+          v-else-if="notices.length === 0"
+          title="暂无公告"
+          description="目前没有可显示的系统公告。"
+        />
+        <ul v-else class="portal-notice-list">
+          <li v-for="notice in notices" :key="notice.id">
+            <RouterLink :to="`/notices/${notice.id}`">{{ notice.title }}</RouterLink>
+            <time :datetime="notice.created_at">{{ formatDate(notice.created_at) }}</time>
+          </li>
+        </ul>
+        <Button v-if="failed" label="重试" severity="secondary" text @click="loadNotices" />
+      </section>
+    </div>
+
+    <div class="portal-home-container portal-home-footer-container">
+      <footer class="portal-home-footer">
+        <p>推荐浏览器：Chrome Edge Firefox</p>
+        <p>© {{ new Date().getFullYear() }} Rhenium 在线评测系统</p>
+      </footer>
+    </div>
   </section>
 </template>

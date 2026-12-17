@@ -7,12 +7,16 @@ export interface ClassicPageDefinition {
   requiresAuth?: boolean;
   guestOnly?: boolean;
   authLayout?: boolean;
+  hideFooter?: boolean;
+  portalLayout?: boolean;
 }
 
 export const classicPages = {
   Home: {
     path: '/',
     component: () => import('./pages/HomePage.vue'),
+    hideFooter: true,
+    portalLayout: true,
   },
   Login: {
     path: '/login',
@@ -31,6 +35,27 @@ export const classicPages = {
     component: () => import('./pages/auth/ChangePasswordPage.vue'),
     requiresAuth: true,
     authLayout: true,
+  },
+  Notice: {
+    path: '/notices/:noticeId',
+    component: () => import('./pages/portal/NoticePage.vue'),
+    portalLayout: true,
+  },
+  User: {
+    path: '/users/:userId',
+    component: () => import('./pages/portal/PublicProfilePage.vue'),
+    portalLayout: true,
+  },
+  Profile: {
+    path: '/settings/profile',
+    component: () => import('./pages/portal/ProfileSettingsPage.vue'),
+    requiresAuth: true,
+    portalLayout: true,
+  },
+  Ranking: {
+    path: '/ranking',
+    component: () => import('./pages/portal/RankingPage.vue'),
+    portalLayout: true,
   },
   Forbidden: {
     path: '/forbidden',

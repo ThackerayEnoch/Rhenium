@@ -27,7 +27,15 @@
 - [x] Verify both password-change session outcomes, registration policy/error mapping, and all auth boundaries against `user-auth-lifecycle` and `auth-session`; stop on any contract/spec conflict.
 - [x] Run focused unit/component/Playwright coverage and the V02 gates; document results and residual risks before user acceptance.
 
-## V03+ — Business workflow migrations
+## V03 — Portal, notices, profiles, and ranking (plan pending review)
+
+- [x] Obtain explicit user approval of `frontend/docs/v03-review.md` before implementation; review public/private DTO separation, nickname permission, upload validation boundary, and safe notice rendering (approved 2026-12-17).
+- [x] Reproduce legacy portal/notice/profile/ranking layout and data ordering 1:1, with responsive collapse preserving information order; map every displayed field to current Rhenium contracts.
+- [x] Implement home announcements, notice list/detail, public profile, current-user profile editing/avatar upload, and ranking/pagination without mock fields or legacy APIs.
+- [x] Verify loading/empty/not-found/error/retry, anonymous/private boundaries, nickname permission, upload outcomes, markdown/text safety, and responsive/keyboard layout.
+- [ ] Run focused tests and all V03 gates; document residual risks and await user acceptance before V04.
+
+## V04+ — Business workflow migrations
 
 - [ ] Migrate each subsequently approved workflow batch from the reviewed V00 roadmap, including normal, loading, empty, error, unauthenticated, and unauthorized cases as applicable.
 - [ ] Validate data/actions/permissions against the same Rhenium contracts and current behavior; redesign layout only without changing business outcomes.

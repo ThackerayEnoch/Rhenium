@@ -11,6 +11,7 @@ const router = useRouter();
 const signingOut = ref(false);
 const retryingSession = ref(false);
 const darkMode = ref(false);
+const accountMenuOpen = ref(false);
 
 onMounted(() => {
   darkMode.value = document.documentElement.classList.contains('app-dark');
@@ -62,14 +63,38 @@ async function retryLogout() {
         <span class="classic-brand-mark" aria-hidden="true">R</span>
         <span>Rhenium OJ</span>
       </RouterLink>
+      <nav class="classic-primary-navigation" aria-label="主导航">
+        <RouterLink to="/" exact-active-class="is-active">首页</RouterLink>
+        <RouterLink to="/ranking" active-class="is-active">排行榜</RouterLink>
+      </nav>
       <nav class="classic-header-actions" aria-label="账户导航">
-        <template v-if="auth.state.status === 'authenticated' && auth.state.user">
-          <span class="classic-user" :title="auth.state.user.username">
-            {{ auth.state.user.nickname || auth.state.user.username }}
-          </span>
-          <RouterLink to="/change-password">账户安全</RouterLink>
-          <Button label="退出" severity="secondary" text :loading="signingOut" @click="signOut" />
-        </template>
+        <div
+          v-if="auth.state.status === 'authenticated' && auth.state.user"
+          class="classic-account-menu"
+        >
+          <button
+            type="button"
+            class="classic-account-trigger"
+            :aria-expanded="accountMenuOpen"
+            aria-label="打开用户菜单"
+            @click="accountMenuOpen = !accountMenuOpen"
+          >
+            <i class="pi pi-user" aria-hidden="true" />
+          </button>
+          <div v-if="accountMenuOpen" class="classic-account-dropdown">
+            <span class="classic-account-name">{{
+              auth.state.user.nickname || auth.state.user.username
+            }}</span>
+            <RouterLink :to="`/users/${auth.state.user.id}`" @click="accountMenuOpen = false"
+              >个人主页</RouterLink
+            >
+            <RouterLink to="/settings/profile" @click="accountMenuOpen = false"
+              >个人资料</RouterLink
+            >
+            <RouterLink to="/change-password" @click="accountMenuOpen = false">账户安全</RouterLink>
+            <Button label="退出" severity="secondary" text :loading="signingOut" @click="signOut" />
+          </div>
+        </div>
         <span v-else-if="auth.state.logoutPending" class="classic-header-label" aria-live="polite"
           >正在退出…</span
         >
@@ -116,10 +141,18 @@ async function retryLogout() {
       </Message>
     </div>
 
-    <main id="main-content" :class="route.meta.authLayout ? 'classic-auth-main' : 'classic-main'">
+    <main
+      id="main-content"
+      :class="[
+        route.meta.authLayout ? 'classic-auth-main' : 'classic-main',
+        { 'classic-portal-main': route.meta.portalLayout },
+      ]"
+    >
       <slot />
     </main>
 
-    <footer v-if="!route.meta.authLayout" class="classic-footer">Rhenium 在线评测系统</footer>
+    <footer v-if="!route.meta.authLayout && !route.meta.hideFooter" class="classic-footer">
+      Rhenium 在线评测系统
+    </footer>
   </div>
 </template>

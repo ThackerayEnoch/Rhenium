@@ -2,7 +2,7 @@
 
 # V00 · 目标路由与页面注册清单
 
-以下为 Vue 重构的统一路由基线，共 58 个唯一 `PageId`；具体实现进度见 [progress.md](progress.md)，当前 V01/V02 已交付路由以 classic registry 为准。迁移矩阵中额外的「待补」「裁剪」为处理状态，不是页面。`PageId` 在所有主题中一致。`/admin` 跳转到有权访问的仪表盘或首个可访问管理页，无可用权限则进入 `/forbidden`。全局异常边界由主题提供回退视图，无独立 URL。`*` 最后匹配。静态的 `new` 优先于动态 ID。新站根路径部署，不注册历史别名。
+以下为 Vue 重构的统一路由基线，共 58 个唯一目标 `PageId`；具体实现进度见 [progress.md](progress.md)，当前已交付路由以 classic registry 为准。V03 已批准并正在实施。迁移矩阵中额外的「待补」「裁剪」为处理状态，不是页面。`PageId` 在所有主题中一致。`/admin` 跳转到有权访问的仪表盘或首个可访问管理页，无可用权限则进入 `/forbidden`。全局异常边界由主题提供回退视图，无独立 URL。`*` 最后匹配。静态的 `new` 优先于动态 ID。新站根路径部署，不注册历史别名。
 
 访问条件列是页面入口概览，不替代 API 的逐操作授权、资源可见性和竞赛阶段检查；按钮/数据必须服从服务端响应。列表筛选与分页写入查询串，使用契约字段名。题库和竞赛使用 `page`、`page_size`，提交与日志按各自 `cursor`、`size` 和 `next_cursor` 处理，变更筛选清空游标。竞赛 `seq` 对应 `display_seq`，字母只作展示。复制竞赛使用 `/admin/contests/new?copyFrom=…`，读取可见字段后按创建契约提交。登录回跳仅接受站内地址。登出是全局用户菜单动作（A57），不单独占用 PageId。V02 登录、注册和改密路由已由 classic 注册；访客访问受限页面时会跳转登录，状态未能确认时不会渲染受限页面。
 
@@ -17,8 +17,8 @@
 | V03  | `Notice`               | `/notices/:noticeId`                            | 公开                                                            | 公告正文、图片与返回                                  |
 | V03  | `User`                 | `/users/:userId`                                | 公开                                                            | 资料、统计与本人编辑入口，移除私信                    |
 | V03  | `Profile`              | `/settings/profile`                             | 本人                                                            | 资料、头像上传、昵称受权限限制                        |
-| V03  | `Security`             | `/settings/security`                            | 本人                                                            | 普通改密入口，复用改密业务                            |
-| V03  | `Appearance`           | `/settings/appearance`                          | 全部                                                            | classic 本地明暗选择，不含主题预览/账户同步，见G02    |
+| V03  | `Security`             | 复用 `/change-password`                         | 本人                                                            | 通过现有改密流程修改密码，不新增独立页面              |
+| V03  | `Appearance`           | 无独立路由（顶部栏开关）                        | 全部                                                            | 复用 classic 本地明暗开关，不新增设置页，见G02        |
 | V03  | `Ranking`              | `/ranking`                                      | 公开                                                            | 用户排名与分页                                        |
 | V04  | `Problems`             | `/problems`                                     | 可选登录                                                        | 搜索、标签、分页、随机题、通过率，见G04               |
 | V04  | `Problem`              | `/problems/:problemId`                          | 资源可见                                                        | 题面、限制、公式、样例、复制、统计，V05接入编辑和提交 |

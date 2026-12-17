@@ -8,6 +8,11 @@ import { appError } from './errors';
 import type { AuthApi } from '@/features/auth/session';
 import { ApiError } from '@/api/errors';
 
+vi.mock('@/features/portal/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/portal/api')>()),
+  listNotices: vi.fn(async () => ({ items: [], page: 1, page_size: 5, total: 0 })),
+}));
+
 let mounted: ReturnType<typeof createRheniumApp> | undefined;
 let root: HTMLDivElement | undefined;
 
@@ -38,6 +43,7 @@ afterEach(() => {
   root?.remove();
   mounted = undefined;
   root = undefined;
+  vi.restoreAllMocks();
 });
 
 describe('classic application foundation', () => {
@@ -45,16 +51,29 @@ describe('classic application foundation', () => {
     expect(Object.keys(classicPages).sort()).toEqual([...pageIds].sort());
   });
 
-  it('renders the application shell at the root route without mock business data', async () => {
+  it('renders the legacy portal structure at the root using API data without mock announcements', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: 'OK',
+          message: 'success',
+          trace_id: 'test',
+          data: { items: [], page: 1, page_size: 5, total: 0 },
+        }),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
     root = document.createElement('div');
     document.body.append(root);
     mounted = createRheniumApp(createMemoryHistory(), fakeAuthApi());
     mounted.app.mount(root);
     await mounted.router.isReady();
+    await vi.waitFor(() => expect(root?.textContent).toContain('暂无公告'));
 
-    expect(root.querySelector('h1')?.textContent).toContain('Rhenium 在线评测系统');
-    expect(root.textContent).toContain('业务页面尚未迁移');
-    expect(root.textContent).not.toContain('A + B Problem');
+    expect(root.querySelector('h1')?.textContent).toContain('系统公告');
+    expect(root.querySelector('.portal-home-image-frame')).not.toBeNull();
+    expect(root.textContent).toContain('暂无公告');
+    expect(root.textContent).not.toContain('业务页面尚未迁移');
   });
 
   it('guards private routes for guests and permits them after login', async () => {

@@ -59,3 +59,23 @@ B01 优先复核生成键和前端类型环境，再接入依赖这些操作的�
 ## V01 · Vue 工程基础与 classic 壳层（2026-12-17）
 
 详见 [V01 验收报告](v01.md)。`pnpm check`、`pnpm exec tsc --noEmit`、`pnpm test`（8 项）、`pnpm build`、`PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e`（6 项）和 `make verify-contracts`（6/6）通过。Playwright bundled Chromium 不在机器上，已使用系统 Chrome 完成本批浏览器验收。真实业务联调不属于 V01，尚未运行。
+
+## V03 · 门户、公告、资料与排行（2026-12-17）
+
+本批按同级旧 Vue 的页面区域、信息顺序、相对宽度和数据排列复刻 classic 页面。欢迎图片资源缺失时保留旧版尺寸的空白区域。公告正文使用禁用原始 HTML 的 Markdown 渲染，并通过 DOMPurify 白名单清理。Security 复用 `/change-password`，Appearance 复用顶部栏本地明暗开关，不注册重复设置页。
+
+| 检查                                                     | 结果                                                                |
+| -------------------------------------------------------- | ------------------------------------------------------------------- |
+| `pnpm fmt`（`frontend/`）                                | 通过，62 个文件                                                     |
+| `pnpm check`（`frontend/`）                              | 通过，格式与 lint 无问题                                            |
+| `pnpm exec tsc --noEmit`（`frontend/`）                  | 通过                                                                |
+| `pnpm test`（`frontend/`）                               | 通过，6 个测试文件、20 项测试                                       |
+| `pnpm build`（`frontend/`）                              | 通过，生产构建完成                                                  |
+| `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e`（`frontend/`） | 通过，17/17。使用系统 Chrome，Vite 服务因沙箱监听限制在授权环境启动 |
+| `make verify-contracts`（仓库根）                        | 通过，6/6，只读且未改写生成契约                                     |
+| `pnpm exec openspec validate --all --strict`（仓库根）   | 通过，29/29                                                         |
+| `git diff --check`                                       | 通过                                                                |
+
+浏览器覆盖首页 1920、1440、1366、768、390 像素无水平溢出、公告双栏与安全 Markdown、公开资料隐私字段、个人资料差异提交与头像 multipart 上传、昵称权限和服务端拒绝、排行服务端顺序与分页、认证回归及 403/404 状态。测试使用隔离 API mock，不代表真实服务、数据库、对象存储或生产图片资源已联调。
+
+未覆盖项包括真实后端联调、真实上传文件魔数校验、真实角色权限配置和生产图片资源。V03 已达到代码和自动化验收门槛，等待用户验收后再启动 V04。

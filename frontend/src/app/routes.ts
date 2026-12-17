@@ -15,6 +15,8 @@ declare module 'vue-router' {
     requiresAuth: boolean;
     guestOnly: boolean;
     authLayout: boolean;
+    hideFooter: boolean;
+    portalLayout: boolean;
   }
 }
 
@@ -33,6 +35,8 @@ export function createAppRouter(
         requiresAuth: page.requiresAuth ?? false,
         guestOnly: page.guestOnly ?? false,
         authLayout: page.authLayout ?? false,
+        hideFooter: page.hideFooter ?? false,
+        portalLayout: page.portalLayout ?? false,
       },
     };
   });

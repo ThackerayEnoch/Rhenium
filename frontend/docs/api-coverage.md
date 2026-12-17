@@ -135,4 +135,8 @@
 
 ## V02 前端消费状态
 
-V02 classic 已接入 `POST /api/auth/login`、`POST /api/auth/logout`、`POST /api/auth/register`、`GET /api/users/me`、`PUT /api/users/me/password` 和 `PUT /api/users/me/password/first`。所有请求使用生成 OpenAPI 类型、共享 `openapi-fetch` 客户端及 `credentials: include`；API 覆盖不代表前端获得授权，最终鉴权仍由服务端执行。当前用户读取只用于会话恢复/全局身份概要，资料编辑仍属 V03。
+V02 classic 已接入 `POST /api/auth/login`、`POST /api/auth/logout`、`POST /api/auth/register`、`GET /api/users/me`、`PUT /api/users/me/password` 和 `PUT /api/users/me/password/first`。所有请求使用生成 OpenAPI 类型、共享 `openapi-fetch` 客户端及 `credentials: include`；API 覆盖不代表前端获得授权，最终鉴权仍由服务端执行。
+
+## V03 前端消费状态
+
+V03 页面已接入 `GET /api/notices`、`GET /api/notices/{id}`、`GET /api/users/{id}`、`GET /api/users/rank`、`PUT /api/users/me`、`POST /api/users/me/avatar` 和 `GET /api/uploads/{category}/{filename}`。当前用户资料读取复用 V02 的 `GET /api/users/me`。调用使用生成契约与共享 `openapi-fetch` 客户端。公共配置 `GET /api/system/config` 的返回 schema 当前没有可展示字段，因此不请求、不渲染配置内容。公开资料只使用 `PublicUserProfileDto`，本人更新只提交变更字段。

@@ -4,6 +4,10 @@ export const pageIds = [
   'Login',
   'Register',
   'ChangePassword',
+  'Notice',
+  'User',
+  'Profile',
+  'Ranking',
   'Forbidden',
   'NotFound',
 ] as const;

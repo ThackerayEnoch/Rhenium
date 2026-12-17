@@ -7,7 +7,7 @@
 - Keep Rhenium's current frontend root path (`/`) and current Rhenium routes. Do not add old-system URL compatibility.
 - Keep pnpm and Vite+ as the baseline toolchain unless V00 verifies that a required Vue plugin or command is incompatible. Remove React-only packages and integrations rather than leaving unused compatibility layers.
 - Use Rhenium's generated OpenAPI schema and existing API client boundary. The legacy Vue API modules, endpoint names, DTOs, and client-side permission checks are reference evidence only, not implementation contracts.
-- Deliver only the `classic` theme in this migration. Keep recognizable information hierarchy and interaction affordances while permitting layout/data-display improvements. Preserve clean module boundaries for possible future themes, but do not implement a second theme, theme switching/preview, or account theme-preference sync/API in this scope.
+- Deliver only the `classic` theme in this migration. Reproduce the legacy page layout and data ordering 1:1, allowing narrow screens to collapse regions while preserving information order. Preserve clean module boundaries for possible future themes, but do not implement a second theme, theme switching/preview, or account theme-preference sync/API in this scope.
 
 ## V00 discovery baseline
 
@@ -53,3 +53,12 @@ For V00, validate inventory/document links and verify every retained capability 
 ## V02 authentication workflow review (pending user approval)
 
 V02's detailed implementation boundary, contract mapping, state model, security risks, legacy-source comparison, and acceptance matrix are recorded in `frontend/docs/v02-review.md`. Authentication is security-sensitive: do not implement this batch until the user explicitly reviews and approves that plan. The UI consumes only the existing OpenAPI and lifecycle/session specifications; it must not modify API, database, cookie, or authorization behavior. If implementation evidence conflicts with those sources or requires a new contract, stop and propose a separately reviewed change. The account portion in V02 is limited to current identity summary and security-flow entry points; profile/avatar editing remains V03.
+
+
+## Legacy layout fidelity (user decision)
+
+The user explicitly directed that page layouts and data arrangement match the legacy Distributed OnlineJudge Vue site 100%. Treat its page regions, ordering, field/table order, alignment, and relative sizing as the visual baseline; do not independently redesign. Responsive breakpoints may collapse regions only while preserving the original information order. Continue to use Rhenium OpenAPI, server authorization, current behavior specifications, and actual returned data as the sole behavioral/data contract; never reproduce unsupported legacy APIs, mock values, or privacy leaks. V02 authentication pages were adjusted to this baseline in commit `6159fe9`.
+
+## V03 scope approval
+
+The V03 pages and field-by-field mapping are proposed in `frontend/docs/v03-review.md`. V03 includes personal profile updates, permission-gated nickname editing, and image upload in addition to public portal/profile/ranking. The user approved the plan on 2026-12-17, including Markdown display with raw HTML disabled and sanitized, and a blank welcome-image region when no suitable asset exists. Implement the reviewed privacy, authorization, and file-handling boundaries only; pause if actual API behavior conflicts with the contract.

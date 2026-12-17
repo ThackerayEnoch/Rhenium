@@ -92,6 +92,14 @@ export function createAuthSession(api: AuthApi) {
     }
   }
 
+  function invalidateSession(): void {
+    ++requestVersion;
+    initialization = undefined;
+    state.status = 'anonymous';
+    state.user = null;
+    state.error = null;
+  }
+
   async function register(input: components['schemas']['RegisterRequest']): Promise<void> {
     await api.register(input);
   }
@@ -138,7 +146,16 @@ export function createAuthSession(api: AuthApi) {
     state.error = null;
   }
 
-  return { state, initialize, login, register, logout, firstPassword, changePassword };
+  return {
+    state,
+    initialize,
+    login,
+    register,
+    logout,
+    invalidateSession,
+    firstPassword,
+    changePassword,
+  };
 }
 
 export type AuthSession = ReturnType<typeof createAuthSession>;
