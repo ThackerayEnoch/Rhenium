@@ -112,7 +112,18 @@ pub struct RunResult {
     #[serde(default)]
     pub file_ids: HashMap<String, String>,
     #[serde(default)]
+    pub file_error: Vec<FileError>,
+    #[serde(default)]
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FileError {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

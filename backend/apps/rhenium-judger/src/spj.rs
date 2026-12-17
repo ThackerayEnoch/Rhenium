@@ -3,28 +3,30 @@ use crate::{
     sandbox::{
         files::RemoteFileGuard,
         protocol::{Cmd, File, RunRequest, SandboxStatus},
-        SandboxClient,
+        SandboxClient, SandboxError, SandboxErrorKind,
     },
 };
 use moka::future::{Cache, FutureExt};
+use moka::ops::compute::Op;
 use rhenium_core::{AppError, AppResult, ProblemId};
 use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
-struct CheckerKey(i64, i64, String, [u8; 32], String);
+pub struct CheckerKey(i64, i64, String, [u8; 32], String);
 #[derive(Clone)]
 pub struct CompiledChecker {
     artifact: Arc<RemoteFileGuard>,
+    key: CheckerKey,
 }
 impl CompiledChecker {
     pub fn file_id(&self) -> &str {
         self.artifact.id().unwrap_or_default()
     }
 }
-#[derive(Debug)]
-pub(crate) enum CompileFailure {
-    Sandbox(AppError),
+#[derive(Debug, Clone)]
+pub enum CompileFailure {
+    Sandbox(SandboxError),
     Rejected(String),
 }
 impl std::fmt::Display for CompileFailure {
@@ -45,7 +47,7 @@ impl CheckerCache {
     pub fn new(client: Arc<dyn SandboxClient>) -> Self {
         let cache = Cache::builder()
             .max_capacity(128)
-            .time_to_live(Duration::from_secs(3600))
+            .time_to_live(Duration::from_secs(3000))
             .async_eviction_listener(|_, value: CompiledChecker, _| cleanup_evicted(value).boxed())
             .build();
         Self { cache, client }
@@ -59,11 +61,13 @@ impl CheckerCache {
         code: &str,
         language_name: &str,
         languages: &LanguagesRegistry,
-    ) -> AppResult<CompiledChecker> {
+    ) -> Result<CompiledChecker, CompileFailure> {
         let language = languages
             .get(language_name)
             .filter(|language| language.is_spj)
-            .ok_or_else(|| AppError::internal("checker language is unsupported"))?;
+            .ok_or_else(|| {
+                CompileFailure::Rejected("checker language is unsupported".to_owned())
+            })?;
         let key = CheckerKey(
             problem_id.0.get(),
             judge_version,
@@ -74,15 +78,29 @@ impl CheckerCache {
         let client = self.client.clone();
         let language = language.clone();
         let code = code.to_owned();
+        let cache_key = key.clone();
         self.cache
             .try_get_with(key, async move {
                 let (artifact, _) = compile_source(client, &language, &code).await?;
                 Ok::<_, CompileFailure>(CompiledChecker {
                     artifact: Arc::new(artifact),
+                    key: cache_key,
                 })
             })
             .await
-            .map_err(|error| AppError::internal(error.to_string()))
+            .map_err(|error| error.as_ref().clone())
+    }
+
+    pub async fn invalidate(&self, checker: &CompiledChecker) {
+        let artifact = Arc::clone(&checker.artifact);
+        self.cache
+            .entry(checker.key.clone())
+            .and_compute_with(move |cached| {
+                let remove =
+                    cached.is_some_and(|entry| Arc::ptr_eq(&entry.value().artifact, &artifact));
+                std::future::ready(if remove { Op::Remove } else { Op::Nop })
+            })
+            .await;
     }
 
     pub async fn compile_checker_dry_run(
@@ -96,7 +114,7 @@ impl CheckerCache {
                 Ok(Ok(output))
             }
             Err(CompileFailure::Rejected(diagnostic)) => Ok(Err(diagnostic)),
-            Err(CompileFailure::Sandbox(error)) => Err(error),
+            Err(CompileFailure::Sandbox(error)) => Err(AppError::internal(error.to_string())),
         }
     }
 
@@ -135,18 +153,25 @@ pub(crate) async fn compile_source(
         .await
         .map_err(CompileFailure::Sandbox)?;
     let result = results.into_iter().next().ok_or_else(|| {
-        CompileFailure::Sandbox(AppError::internal("go-judge returned no compile result"))
+        CompileFailure::Sandbox(SandboxError::new(
+            SandboxErrorKind::InvalidResponse,
+            "go-judge returned no compile result",
+        ))
     })?;
     let output = diagnostics(result.files.get("stdout"), result.files.get("stderr"));
     let mut artifacts: Vec<_> = result
         .file_ids
         .into_iter()
-        .map(|(name, id)| (name, RemoteFileGuard::new(client.clone(), id)))
+        .filter_map(|(name, id)| {
+            crate::sandbox::valid_file_id(Some(&id))
+                .map(|id| (name, RemoteFileGuard::new(client.clone(), id)))
+        })
         .collect();
     match (SandboxStatus::parse(&result.status), result.exit_status) {
         (SandboxStatus::Accepted, 0) => {}
         (SandboxStatus::Internal | SandboxStatus::File | SandboxStatus::Unknown, _) => {
-            return Err(CompileFailure::Sandbox(AppError::internal(
+            return Err(CompileFailure::Sandbox(SandboxError::new(
+                SandboxErrorKind::InvalidResponse,
                 "sandbox compiler failed",
             )));
         }
@@ -161,7 +186,10 @@ pub(crate) async fn compile_source(
         })
         .map(|index| artifacts.swap_remove(index).1)
         .ok_or_else(|| {
-            CompileFailure::Sandbox(AppError::internal("compiler omitted executable fileId"))
+            CompileFailure::Sandbox(SandboxError::new(
+                SandboxErrorKind::InvalidResponse,
+                "compiler omitted executable fileId",
+            ))
         })?;
     Ok((artifact, (!output.is_empty()).then_some(output)))
 }

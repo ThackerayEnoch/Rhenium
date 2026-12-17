@@ -28,6 +28,37 @@ pub struct JudgeExecutor {
     sandbox_permits: Arc<Semaphore>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ExecuteOutcome {
+    pub result: rhenium_core::InternalJudgeResult,
+    pub retryable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FaultKind {
+    None,
+    Transient,
+    NonTransient,
+}
+
+impl FaultKind {
+    pub(crate) fn from_sandbox_error(error: &crate::sandbox::SandboxError) -> Self {
+        if error.is_transient() {
+            Self::Transient
+        } else {
+            Self::NonTransient
+        }
+    }
+
+    pub(crate) fn merge(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::NonTransient, _) | (_, Self::NonTransient) => Self::NonTransient,
+            (Self::Transient, _) | (_, Self::Transient) => Self::Transient,
+            _ => Self::None,
+        }
+    }
+}
+
 pub(super) struct ActiveTaskGuard(Arc<AtomicUsize>);
 impl ActiveTaskGuard {
     pub(super) fn new(active: Arc<AtomicUsize>) -> Self {

@@ -6,10 +6,20 @@ use crate::{
     sandbox::{
         files::RemoteFileCache,
         protocol::{Cmd, File, PipeIndex, PipeMap, RunRequest, SandboxStatus},
-        run_with_cached_input, SandboxClient,
+        recovery::{run_with_recovery, CheckerRecovery, RecoveryData},
+        SandboxClient, SandboxError, SandboxErrorKind, SandboxResult,
     },
 };
-use rhenium_core::{AppError, AppResult, JudgeStatus};
+use rhenium_core::JudgeStatus;
+
+pub struct InteractiveRequest<'a> {
+    pub user: Cmd,
+    pub interactor: Cmd,
+    pub input: File,
+    pub input_bytes: &'a [u8],
+    pub answer: File,
+    pub answer_bytes: Option<&'a [u8]>,
+}
 use std::sync::Arc;
 
 const PIPE_LIMIT: u64 = 33_554_432;
@@ -17,37 +27,60 @@ const PIPE_LIMIT: u64 = 33_554_432;
 pub async fn run_interactive(
     client: &Arc<dyn SandboxClient>,
     cache: &RemoteFileCache,
-    mut user: Cmd,
-    mut interactor: Cmd,
-    input: File,
-    input_bytes: &[u8],
-    answer: File,
-) -> AppResult<CaseOutcome> {
-    let cpu = user
+    request: InteractiveRequest<'_>,
+) -> SandboxResult<CaseOutcome> {
+    run_interactive_inner(client, cache, None, request).await
+}
+
+pub async fn run_interactive_with_recovery(
+    client: &Arc<dyn SandboxClient>,
+    cache: &RemoteFileCache,
+    checker_recovery: CheckerRecovery<'_>,
+    request: InteractiveRequest<'_>,
+) -> SandboxResult<CaseOutcome> {
+    run_interactive_inner(client, cache, Some(checker_recovery), request).await
+}
+
+async fn run_interactive_inner(
+    client: &Arc<dyn SandboxClient>,
+    cache: &RemoteFileCache,
+    checker_recovery: Option<CheckerRecovery<'_>>,
+    mut request: InteractiveRequest<'_>,
+) -> SandboxResult<CaseOutcome> {
+    let input_bytes = request.input_bytes;
+    let answer_bytes = request.answer_bytes;
+    let cpu = request
+        .user
         .cpu_limit
         .unwrap_or_default()
         .saturating_mul(2)
         .max(5_000_000_000);
-    user.files = vec![None, None, Some(File::collector("stderr", 4096))];
-    interactor.args = vec![
+    request.user.files = vec![None, None, Some(File::collector("stderr", 4096))];
+    request.interactor.args = vec![
         "./interactor".to_owned(),
         "in".to_owned(),
         "tout".to_owned(),
         "ans".to_owned(),
     ];
-    interactor.copy_in.insert("in".to_owned(), input);
-    interactor.copy_in.insert("ans".to_owned(), answer);
-    interactor.files = vec![None, None, Some(File::collector("stderr", 4096))];
-    interactor.copy_out = vec!["stderr?".to_owned()];
-    interactor.env = crate::languages::with_path(&[]);
-    interactor.cpu_limit = Some(cpu);
-    interactor.clock_limit = Some(cpu.saturating_mul(2).max(10_000_000_000));
-    interactor.memory_limit = Some(512 * 1024 * 1024);
-    interactor.stack_limit = Some(256 * 1024 * 1024);
-    interactor.proc_limit = Some(32);
-    interactor.copy_out_max = Some(1024 * 1024);
+    request
+        .interactor
+        .copy_in
+        .insert("in".to_owned(), request.input);
+    request
+        .interactor
+        .copy_in
+        .insert("ans".to_owned(), request.answer);
+    request.interactor.files = vec![None, None, Some(File::collector("stderr", 4096))];
+    request.interactor.copy_out = vec!["stderr?".to_owned()];
+    request.interactor.env = crate::languages::with_path(&[]);
+    request.interactor.cpu_limit = Some(cpu);
+    request.interactor.clock_limit = Some(cpu.saturating_mul(2).max(10_000_000_000));
+    request.interactor.memory_limit = Some(512 * 1024 * 1024);
+    request.interactor.stack_limit = Some(256 * 1024 * 1024);
+    request.interactor.proc_limit = Some(32);
+    request.interactor.copy_out_max = Some(1024 * 1024);
     let request = RunRequest {
-        cmd: vec![user, interactor],
+        cmd: vec![request.user, request.interactor],
         pipe_mapping: vec![
             PipeMap {
                 in_: PipeIndex { index: 0, fd: 1 },
@@ -65,9 +98,22 @@ pub async fn run_interactive(
             },
         ],
     };
-    let results = run_with_cached_input(client, cache, &request, input_bytes).await?;
+    let results = run_with_recovery(
+        client,
+        cache,
+        &request,
+        RecoveryData {
+            input_bytes: Some(input_bytes),
+            answer_bytes,
+            checker: checker_recovery,
+        },
+    )
+    .await?;
     if results.len() < 2 {
-        return Err(AppError::internal("go-judge omitted interactive result"));
+        return Err(SandboxError::new(
+            SandboxErrorKind::InvalidResponse,
+            "go-judge omitted interactive result",
+        ));
     }
     let user_result = &results[0];
     let interactor_result = &results[1];

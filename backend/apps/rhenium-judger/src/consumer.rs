@@ -1,7 +1,7 @@
 use crate::executor::JudgeExecutor;
 use rhenium_core::{InternalJudgeResult, InternalJudgeTask};
 use rhenium_infra::mq::{topology, MqClient};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 use tokio::{
     sync::{mpsc, watch, Semaphore},
     task::{Id, JoinSet},
@@ -31,6 +31,7 @@ pub async fn run_consumer(
                     Ok(task) if valid_task(&task) => task,
                     _ => { consumer.reject(delivery.delivery_tag, false).await?; continue; }
                 };
+                let task = Arc::new(task);
                 let tag = delivery.delivery_tag;
                 let delivery_tag = tag;
                 let executor = executor.clone();
@@ -47,16 +48,15 @@ pub async fn run_consumer(
                         }
                         Ok::<(), rhenium_core::AppError>(())
                     });
-                    let mut result = executor.execute(task.clone(), &node, updates_tx.clone()).await;
+                    let mut outcome = executor.execute_with_outcome(Arc::clone(&task), &node, updates_tx.clone()).await;
                     for retry in 0..2 {
-                        let transient = result.error_message.as_deref().is_some_and(|message| message.contains("go-judge transient"));
-                        if result.status != rhenium_core::JudgeStatus::SystemError || !transient { break; }
+                        if outcome.result.status != rhenium_core::JudgeStatus::SystemError || !outcome.retryable { break; }
                         tokio::time::sleep(std::time::Duration::from_millis(100_u64 << retry)).await;
-                        result = executor.execute(task.clone(), &node, updates_tx.clone()).await;
+                        outcome = executor.execute_with_outcome(Arc::clone(&task), &node, updates_tx.clone()).await;
                     }
                     drop(updates_tx);
                     if !matches!(update_task.await, Ok(Ok(()))) { return (tag, false); }
-                    let published = publisher.publish_json(topology::JUDGE_RESULT_QUEUE, &result).await.is_ok();
+                    let published = publisher.publish_json(topology::JUDGE_RESULT_QUEUE, &outcome.result).await.is_ok();
                     (tag, published)
                 });
                 worker_tags.insert(handle.id(), delivery_tag);

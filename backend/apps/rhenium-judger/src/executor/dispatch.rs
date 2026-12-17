@@ -2,11 +2,15 @@ use super::{
     cases::{case_result, run_command},
     JudgeExecutor,
 };
+use crate::sandbox::SandboxError;
 use crate::spj::{compile_source, CompileFailure};
 use rhenium_core::{
     InternalJudgeCaseResult, InternalJudgeResult, InternalJudgeTask, JudgeResultState, JudgeStatus,
 };
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::{mpsc, OwnedSemaphorePermit};
 
 impl JudgeExecutor {
@@ -16,20 +20,38 @@ impl JudgeExecutor {
         node_id: &str,
         updates: mpsc::Sender<InternalJudgeResult>,
     ) -> InternalJudgeResult {
+        self.execute_with_outcome(Arc::new(task), node_id, updates)
+            .await
+            .result
+    }
+
+    pub async fn execute_with_outcome(
+        &self,
+        task: Arc<InternalJudgeTask>,
+        node_id: &str,
+        updates: mpsc::Sender<InternalJudgeResult>,
+    ) -> super::ExecuteOutcome {
         let _permit: Option<OwnedSemaphorePermit> =
             self.sandbox_permits.clone().acquire_owned().await.ok();
         let _active = super::ActiveTaskGuard::new(self.active_tasks.clone());
-        self.execute_inner(task, node_id, updates).await
+        let outcome = self.execute_inner(task, node_id, updates).await;
+        super::ExecuteOutcome {
+            result: outcome.0,
+            retryable: outcome.1,
+        }
     }
 
     async fn execute_inner(
         &self,
-        task: InternalJudgeTask,
+        task: Arc<InternalJudgeTask>,
         node_id: &str,
         updates: mpsc::Sender<InternalJudgeResult>,
-    ) -> InternalJudgeResult {
+    ) -> (InternalJudgeResult, bool) {
         let Some(language) = self.languages.get(&task.language_name).cloned() else {
-            return self.finished(&task, node_id, JudgeStatus::SystemError, vec![], None, None);
+            return (
+                self.finished(&task, node_id, JudgeStatus::SystemError, vec![], None, None),
+                false,
+            );
         };
         let compile = language.compile.is_some();
         let initial = if compile {
@@ -55,24 +77,30 @@ impl JudgeExecutor {
                     (Some(artifact), output)
                 }
                 Err(CompileFailure::Rejected(output)) => {
-                    return self.finished(
-                        &task,
-                        node_id,
-                        JudgeStatus::CompileError,
-                        vec![],
-                        None,
-                        Some(output),
-                    )
+                    return (
+                        self.finished(
+                            &task,
+                            node_id,
+                            JudgeStatus::CompileError,
+                            vec![],
+                            None,
+                            Some(output),
+                        ),
+                        false,
+                    );
                 }
                 Err(CompileFailure::Sandbox(error)) => {
-                    return self.finished(
-                        &task,
-                        node_id,
-                        JudgeStatus::SystemError,
-                        vec![],
-                        Some(error.to_string()),
-                        None,
-                    )
+                    return (
+                        self.finished(
+                            &task,
+                            node_id,
+                            JudgeStatus::SystemError,
+                            vec![],
+                            Some(error.to_string()),
+                            None,
+                        ),
+                        error.is_transient(),
+                    );
                 }
             }
         } else {
@@ -80,7 +108,7 @@ impl JudgeExecutor {
         };
         let result = self
             .judge_cases(
-                &task,
+                Arc::clone(&task),
                 node_id,
                 &updates,
                 &language,
@@ -94,59 +122,63 @@ impl JudgeExecutor {
         if let Some(guard) = &mut executable_guard {
             guard.cleanup_best_effort().await;
         }
-        result
+        (result.0, result.1)
     }
 
     async fn judge_cases(
         &self,
-        task: &InternalJudgeTask,
+        task: Arc<InternalJudgeTask>,
         node_id: &str,
         updates: &mpsc::Sender<InternalJudgeResult>,
         language: &crate::languages::Language,
         executable: Option<String>,
         compile_output: Option<String>,
-    ) -> InternalJudgeResult {
-        let run_command = run_command(language, task, executable);
-        let checker = if matches!(task.judge_mode.as_str(), "spj" | "interactive") {
-            match (task.spj_code.as_deref(), task.spj_language.as_deref()) {
-                (Some(code), Some(name)) => match self
-                    .checkers
-                    .compile(
-                        task.problem_id,
-                        task.problem_judge_version,
-                        &task.judge_mode,
-                        code,
-                        name,
-                        &self.languages,
-                    )
-                    .await
-                {
-                    Ok(checker) => Some(checker),
-                    Err(error) => {
-                        return self.finished(
-                            task,
-                            node_id,
-                            JudgeStatus::SystemError,
-                            vec![],
-                            Some(error.to_string()),
-                            compile_output,
-                        );
-                    }
-                },
-                _ => None,
+    ) -> (InternalJudgeResult, bool) {
+        let run_command = run_command(language, &task, executable);
+        if matches!(task.judge_mode.as_str(), "spj" | "interactive") {
+            let (Some(code), Some(checker_language)) =
+                (task.spj_code.as_deref(), task.spj_language.as_deref())
+            else {
+                return (
+                    self.finished(
+                        &task,
+                        node_id,
+                        JudgeStatus::SystemError,
+                        vec![],
+                        None,
+                        compile_output,
+                    ),
+                    false,
+                );
+            };
+            if let Err(failure) = self
+                .checkers
+                .compile(
+                    task.problem_id,
+                    task.problem_judge_version,
+                    &task.judge_mode,
+                    code,
+                    checker_language,
+                    &self.languages,
+                )
+                .await
+            {
+                let (message, retryable) = match failure {
+                    CompileFailure::Sandbox(error) => (error.to_string(), error.is_transient()),
+                    CompileFailure::Rejected(message) => (message, false),
+                };
+                return (
+                    self.finished(
+                        &task,
+                        node_id,
+                        JudgeStatus::SystemError,
+                        vec![],
+                        Some(message),
+                        compile_output,
+                    ),
+                    retryable,
+                );
             }
-        } else {
-            None
-        };
-        if matches!(task.judge_mode.as_str(), "spj" | "interactive") && checker.is_none() {
-            return self.finished(
-                task,
-                node_id,
-                JudgeStatus::SystemError,
-                vec![],
-                None,
-                compile_output,
-            );
         }
         if task.judge_case_mode == rhenium_core::JudgeCaseMode::FailFast {
             let mut cases = Vec::new();
@@ -155,19 +187,22 @@ impl JudgeExecutor {
             case_specs.sort_by_key(|case| case.seq);
             for spec in case_specs {
                 let outcome = match self
-                    .run_case(task, run_command.clone(), spec.clone(), checker.clone())
+                    .run_case(&task, run_command.clone(), spec.clone())
                     .await
                 {
                     Ok(outcome) => outcome,
                     Err(error) => {
-                        return self.finished(
-                            task,
-                            node_id,
-                            JudgeStatus::SystemError,
-                            cases,
-                            Some(error.to_string()),
-                            compile_output,
-                        )
+                        return (
+                            self.finished(
+                                &task,
+                                node_id,
+                                JudgeStatus::SystemError,
+                                cases,
+                                Some(error.to_string()),
+                                compile_output,
+                            ),
+                            error.is_transient(),
+                        );
                     }
                 };
                 let case = case_result(spec, outcome);
@@ -178,7 +213,7 @@ impl JudgeExecutor {
                     progress_cases.sort_by_key(|case| case.seq);
                     let _ = updates
                         .send(self.event(
-                            task,
+                            &task,
                             node_id,
                             JudgeResultState::Progress,
                             JudgeStatus::Judging,
@@ -188,19 +223,25 @@ impl JudgeExecutor {
                     last_progress = Instant::now();
                 }
                 if status != JudgeStatus::Accepted {
-                    return self.finished(task, node_id, status, cases, None, compile_output);
+                    return (
+                        self.finished(&task, node_id, status, cases, None, compile_output),
+                        false,
+                    );
                 }
             }
-            return self.finished(
-                task,
-                node_id,
-                JudgeStatus::Accepted,
-                cases,
-                None,
-                compile_output,
+            return (
+                self.finished(
+                    &task,
+                    node_id,
+                    JudgeStatus::Accepted,
+                    cases,
+                    None,
+                    compile_output,
+                ),
+                false,
             );
         }
-        self.run_all_cases(task, node_id, updates, run_command, checker, compile_output)
+        self.run_all_cases(task, node_id, updates, run_command, compile_output)
             .await
     }
     pub(super) fn event(
@@ -267,5 +308,11 @@ impl JudgeExecutor {
                 .unwrap_or_default(),
         );
         result
+    }
+}
+
+impl From<SandboxError> for rhenium_core::AppError {
+    fn from(error: SandboxError) -> Self {
+        rhenium_core::AppError::internal(error.to_string())
     }
 }
