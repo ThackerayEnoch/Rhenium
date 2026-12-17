@@ -116,3 +116,39 @@ V04 尚未提交，待用户验收后再提交并进入 V05。
 | `git diff --check`                                     | 通过                            |
 
 `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e` 本次未能启动 Vite webServer，运行环境在 `/run/user/1000/fnm_multishells` 创建 symlink 时被只读文件系统阻断；未将该次结果记为通过。此前 V04 专项实现的 19/19 浏览器结果仍见上方记录，需在可启动 webServer 的环境复跑本次视觉回归。
+
+## V00 · Classic 源码直迁盘点复核（2026-12-17）
+
+本次交付 [源码、目标文件及差异清单](v00-findings.md)和[新旧对照规程](classic-design.md)。检查针对当前 V01–V04 实现，应用代码和测试文件未修改。Node v22.23.1、pnpm 12.23.0。
+
+| 命令或检查                                                                                           | 结果                                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markdown 链接、旧组件路径和目标路由只读扫描                                                          | 通过。12 个已注册路由有对应目标视图；19 个旧 Vue 文件引用及 14 个布局 SCSS 文件存在。核对 89 条 OpenAPI 路径、110 项操作，以及现有公告作者摘要。                                                   |
+| `pnpm check`、`pnpm exec tsc --noEmit`、`pnpm build`（`frontend/`）                                  | 通过。                                                                                                                                                                                             |
+| `pnpm test`（`frontend/`）                                                                           | 通过。8 个文件、24 项。                                                                                                                                                                            |
+| `make verify-contracts`                                                                              | 通过。6/6 项，生成物一致。                                                                                                                                                                         |
+| `pnpm exec openspec validate --all --strict`、`pnpm exec openspec validate --archived`               | 通过。29/29 项当前校验、13/13 项归档校验。                                                                                                                                                         |
+| `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e`（`frontend/`）                                             | 12 项通过、7 项失败。默认沙箱无法监听本机端口，授权环境实际跑完。认证壳、公告、公开资料、排行榜、题库、题目详情有 6 个用例依赖视图中已不存在的选择器。另一个会话重试用例的确认按钮被固定顶栏遮挡。 |
+| `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e -g 'session restoration failure' --trace on --timeout 8000` | 复现超时。动作追踪确认当前固定 `header` 拦截重试按钮的指针事件，待壳层恢复时随会话告警区域验证。                                                                                                   |
+| 旧站临时副本执行 `npm ci --offline --ignore-scripts --no-audit --no-fund`                            | 退出码 1，npm 以 `EALLOWGIT` 拒绝旧 lock 中通过 Git SSH 引用的 `@codemirror/theme-one-dark`。旧 checkout 保持只读，未启动旧站。                                                                    |
+| `git diff --check`                                                                                   | 通过。                                                                                                                                                                                             |
+
+**未验证**　旧版实际组件和样式渲染、两侧断点和手机菜单、新旧截图及交互对照、真实后端业务联调。本次 Chrome 用例使用隔离请求，只覆盖当前实现。历史验收和 V00 基线结果不能代替源码迁入后的逐页验收。
+
+## V01 · Classic 旧壳层迁入（2026-12-17）
+
+源码、接线、已批准差异和成对截图见 [V01 对照记录](v01.md)。使用 Node v22.23.1、pnpm 12.23.0 和系统 Chrome。双边浏览器对照以本地隔离请求提供等价数据。旧版副本使用同版本注册表包处理编辑器的 Git 依赖，Vite 预编译缓存移出临时目录以避免配额错误。
+
+| 命令或检查                                                                                                                                                                   | 结果                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile --offline`（`frontend/`）                                                                                                                    | 通过。锁文件一致。Sass 的预编译文件监听包保留，生命周期脚本禁用。                                                                                               |
+| `pnpm check`、`pnpm exec tsc --noEmit`（`frontend/`）                                                                                                                        | 通过。                                                                                                                                                          |
+| `pnpm test`、`pnpm build`（`frontend/`）                                                                                                                                     | 通过。8 个测试文件、24 项。原 SCSS 的 `@import` 有 Sass 弃用提示，按源码迁入边界保留。                                                                          |
+| `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e -g 'MegaMenu\|centered card\|legacy portal\|session restoration\|redirected\|first password\|forbidden and unknown'`（`frontend/`） | 11/11 通过，含移动菜单、键盘导航和已恢复可点击的会话重试。                                                                                                      |
+| `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e`（`frontend/`）                                                                                                                     | 15/20 通过。公告、公开资料、排行榜、题库和题目详情的 5 个既有测试仍因旧选择器失效而失败。页面级断言留待对应页面源码迁入时更新。                                 |
+| `make verify-contracts`                                                                                                                                                      | 6/6 通过，生成物一致。                                                                                                                                          |
+| `pnpm exec openspec validate --all --strict`、`pnpm exec openspec validate --archived`                                                                                       | 29/29 项、13/13 项通过。                                                                                                                                        |
+| `git diff --check`                                                                                                                                                           | 通过。                                                                                                                                                          |
+| 本地 Chrome 双边壳层对照                                                                                                                                                     | 保留桌面、手机、断点前后和认证壳及 Toast 截图。检查组件、位置、尺寸、菜单顺序、点击、点外关闭、导航、高亮、历史返回和键盘。获准补接旧版两项键盘行为及常驻重试。 |
+
+**未验证**　V02–V04 及已有状态页的逐页旧版模板对照、真实服务端会话与业务联调。403 和 404 的当前路由行为已在 Chrome 跑通。

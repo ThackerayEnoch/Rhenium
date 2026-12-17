@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { onErrorCaptured } from 'vue';
-import { RouterView } from 'vue-router';
-import ClassicLayout from '@/themes/classic/ClassicLayout.vue';
+import { RouterView, useRoute } from 'vue-router';
+import Toast from 'primevue/toast';
+import AppLayout from '@/themes/classic/layout/AppLayout.vue';
+import AuthIndex from '@/themes/classic/layout/AuthIndex.vue';
+import SessionAlerts from '@/themes/classic/layout/SessionAlerts.vue';
+import 'nprogress/nprogress.css';
 import ErrorState from '@/shared/ErrorState.vue';
 import LoadingState from '@/shared/LoadingState.vue';
 import { appError } from './errors';
+
+const route = useRoute();
 
 onErrorCaptured(() => {
   appError.value = true;
@@ -13,7 +19,10 @@ onErrorCaptured(() => {
 </script>
 
 <template>
-  <ClassicLayout>
+  <Toast />
+  <Toast position="bottom-right" group="bl" />
+  <SessionAlerts />
+  <component :is="route.meta.authLayout ? AuthIndex : AppLayout">
     <ErrorState v-if="appError" />
     <Suspense v-else>
       <RouterView />
@@ -21,5 +30,5 @@ onErrorCaptured(() => {
         <LoadingState />
       </template>
     </Suspense>
-  </ClassicLayout>
+  </component>
 </template>

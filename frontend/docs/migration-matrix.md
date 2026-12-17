@@ -93,7 +93,9 @@
 
 ## 非独立路由与角色核对
 
-- [前台导航](../../../Distributed-OnlineJudge-Vue-main/src/common/views/layout/AppTopBar.vue)保留首页、题目、评测、比赛、反馈、管理和用户菜单；旧版登出调用旧 `/api/a/doLogout`，新站全局用户菜单需用 Rhenium `POST /api/auth/logout`（A57）并清理本地会话。`AppConfigurator` 的明暗与外观入口归 Appearance，旧 PrimeVue 预设和调色面板不直接复制。移除 `TopBarMessage`、个人主页发送消息和会话入口。访客可浏览公开内容，本人可编辑资料、上传头像及改密。
+[V00 源码直迁清单](v00-findings.md)记录当前 V01–V04 的导航与页面取舍。本节同时追踪后续批次的目标能力。
+
+- [前台导航](../../../Distributed-OnlineJudge-Vue-main/src/common/views/layout/AppTopBar.vue)含首页、题目、评测、比赛、反馈、管理和用户菜单。首页与题目在当前范围，余下菜单分别归 V05–V08，消息和外观面板的呈现待逐项确认。全局登出复用 Rhenium A57 及现有会话流程。
 - [旧角色枚举](../../../Distributed-OnlineJudge-Vue-main/src/common/constant/Role.ts)包括系统管理员、管理员、出题人、教师、协作者、学生。旧导航、后台和作业答疑用角色编号比较。新站从 A84 读角色和权限，结合资源范围判断。首登改密优先。学生不自动获得赛场准入，协作者仅操作获授权的竞赛，教师与出题人也按实际权限显示入口。
 - [后台菜单](../../../Distributed-OnlineJudge-Vue-main/src/admin/components/AdminAside.vue)的 `/admin/settings`、`/admin/classes` 原为分组，`/admin/config` 有菜单但未挂载，改进 SystemSettings。考试菜单在注释中。题目列表采用 `admin/components/problem/ProblemList.vue`，不迁移同名 `admin/views` 占位页。新建和编辑共用 `ProblemEdit` 的业务行为。
 - V05 覆盖旧 `ProblemDetail` 的编辑、语言、提交和结果弹窗，含返回题目、记录和赛内榜单跳转（A72、A77–A79）。服务端 `can_view_code`、`can_view_cases`、`can_view_error` 分别控制展示。旧作业提交路由实际复用 `StatusIndex`，不为 `SubmissionsComponent` 新增重复页。

@@ -7,11 +7,11 @@
 - Keep Rhenium's current frontend root path (`/`) and current Rhenium routes. Do not add old-system URL compatibility.
 - Keep pnpm and Vite+ as the baseline toolchain unless V00 verifies that a required Vue plugin or command is incompatible. Remove React-only packages and integrations rather than leaving unused compatibility layers.
 - Use Rhenium's generated OpenAPI schema and existing API client boundary. The legacy Vue API modules, endpoint names, DTOs, and client-side permission checks are reference evidence only, not implementation contracts.
-- Deliver only the `classic` theme in this migration. Reproduce the legacy page layout and data ordering 1:1, allowing narrow screens to collapse regions while preserving information order. Preserve clean module boundaries for possible future themes, but do not implement a second theme, theme switching/preview, or account theme-preference sync/API in this scope.
+- Deliver only the `classic` theme. Directly migrate the old mounted Vue views, components, styles and assets. Preserve the old responsive behavior, along with DOM, slots, classes, dimensions, fonts and interaction. Any visual or interaction trade-off is listed by location and confirmed with the user before changing the affected area.
 
 ## V00 discovery baseline
 
-Observed in the current workspace:
+Original framework-migration baseline:
 
 - `frontend/` is React 19 + TypeScript + Vite+, with React Router, TanStack Query, Tailwind CSS, Base UI/shadcn, `openapi-fetch`, Vitest and Playwright.
 - Existing docs contain a B00 migration matrix, route map, API coverage, classic visual baseline, and acceptance checklist, but they were written for the React implementation plan and need a Vue-specific audit.
@@ -21,6 +21,8 @@ Observed in the current workspace:
 
 V00 reconciled the existing matrix against the checked-out source and current backend/OpenAPI evidence. It confirmed 71 path declarations/62 unique legacy paths, 58 target PageIds, and complete 110-operation OpenAPI coverage. User-confirmed scope: no legacy account/password/SSO migration; FPS whole-problem import excluded; only classic is delivered, with no second theme or account preference synchronization in this change. The absolute local source path is environment-specific; stable source-relative paths are used in the matrix.
 
+The refreshed V00 starts from the existing Vue registry with 12 routes. [V00 findings](../../../frontend/docs/v00-findings.md) record mounted views, shell dependencies, data and event connections, and pending exceptions including the later-batch menu items, legacy brand/version, messages and palette. Registration and global ranking have no mounted legacy equivalent. The legacy profile route combines public and self-editing views, while current Rhenium keeps separate URLs.
+
 ## Proposed implementation seams
 
 - `app/`: Vue application bootstrap, one router, global providers/error handling, and route-level access gates.
@@ -29,13 +31,13 @@ V00 reconciled the existing matrix against the checked-out source and current ba
 - `theme/` and `themes/classic/`: keep a lightweight page identifier/view boundary and implement classic layouts/views. Do not introduce a theme-preference store or switching loader without an approved consumer. Views consume feature interfaces and do not redefine API or authorization rules.
 - Shared state that must survive route/view transitions stays outside disposable page components. If theme switching is proposed later, separately specify loading fallback and preservation of drafts, focus, selection, and reading anchors.
 
-Exact state/query libraries and component styling approach will be finalized in V01 based on existing code and compatibility checks; PrimeVue itself is decided.
+Preserve the existing Vite+ and PrimeVue bootstrap. Verify the locked component/preset versions against legacy rendering. Import the legacy global SCSS, Tailwind entry and icon styles in their original order. Use the existing route registry and view outlet for the legacy main and auth shells. Vue state needed only to render a view stays in classic. Use the existing feature/session state for loading, retry, submission and permission-dependent controls.
 
 ## Migration and compatibility
 
 - Root path is `/`; no legacy `/app` or old-system path redirects are required.
 - Preserve current Rhenium-supported URL behavior where it exists. Any change to a current Rhenium URL must be called out for explicit review.
-- Migrate by business workflow, not by copying the old directory structure wholesale.
+- Migrate old view files into classic, then map their data and events to Rhenium features. Adopt old presentation dependencies only where consumed.
 - Legacy features without a current Rhenium contract are either explicitly excluded or listed in an API gap with evidence and an owner/closure criterion.
 
 ## Risks and mitigations
@@ -48,16 +50,12 @@ Exact state/query libraries and component styling approach will be finalized in 
 
 ## Verification strategy
 
-For V00, validate inventory/document links and verify every retained capability against its handler, router assembly, OpenAPI operation, and relevant spec. For implementation batches, run the repository's frontend check, type check, unit tests, build, contract verification, and focused browser acceptance; report baseline debt separately. Exact commands are listed in `tasks.md` and frontend acceptance documentation.
+For V00, validate source/target inventory, document links and the current contract boundary. For implementation, pass the shell comparison before changing individual pages. Capture both renders at matching viewport sizes, including both sides of the applicable original breakpoints, theme and role. Compare geometry, DOM/component boundaries, route selection, opening and closing, focus and keyboard actions. Record differences and user decisions per page, and mark missing browser evidence as unverified. Run the commands in `tasks.md`.
 
-## V02 authentication workflow review (pending user approval)
+## V02 authentication workflow review
 
-V02's detailed implementation boundary, contract mapping, state model, security risks, legacy-source comparison, and acceptance matrix are recorded in `frontend/docs/v02-review.md`. Authentication is security-sensitive: do not implement this batch until the user explicitly reviews and approves that plan. The UI consumes only the existing OpenAPI and lifecycle/session specifications; it must not modify API, database, cookie, or authorization behavior. If implementation evidence conflicts with those sources or requires a new contract, stop and propose a separately reviewed change. The account portion in V02 is limited to current identity summary and security-flow entry points; profile/avatar editing remains V03.
+V02's previously approved auth flow and review are recorded in `frontend/docs/v02-review.md`. The restored UI uses the existing OpenAPI and lifecycle/session implementation, including first and normal password change, server policy, safe return targets and session failure handling. Profile and avatar editing remain V03.
 
-
-## Legacy layout fidelity (user decision)
-
-The user explicitly directed that page layouts and data arrangement match the legacy Distributed OnlineJudge Vue site 100%. Treat its page regions, ordering, field/table order, alignment, and relative sizing as the visual baseline; do not independently redesign. Responsive breakpoints may collapse regions only while preserving the original information order. Continue to use Rhenium OpenAPI, server authorization, current behavior specifications, and actual returned data as the sole behavioral/data contract; never reproduce unsupported legacy APIs, mock values, or privacy leaks. V02 authentication pages were adjusted to this baseline in commit `6159fe9`.
 
 ## V03 scope approval
 

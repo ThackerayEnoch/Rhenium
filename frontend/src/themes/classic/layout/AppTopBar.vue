@@ -1,0 +1,227 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import MegaMenu from 'primevue/megamenu';
+import type { MegaMenuPassThroughOptions } from 'primevue/megamenu';
+import type { MenuItem } from 'primevue/menuitem';
+import StyleClass from 'primevue/styleclass';
+import { useAuthSession } from '@/features/auth/injection';
+import { useLayout } from './layout';
+
+const vStyleclass = StyleClass;
+const { toggleDarkMode, isDarkTheme } = useLayout();
+const auth = useAuthSession();
+const router = useRouter();
+const route = useRoute();
+
+const activeMenu = computed(() => {
+  switch (route.meta.pageId) {
+    case 'Home':
+      return 'home';
+    case 'Problems':
+    case 'Problem':
+      return 'problems';
+    case 'Ranking':
+      return 'ranking';
+  }
+});
+const items: MenuItem[] = [
+  { label: '首页', name: 'home', icon: 'pi pi-home', root: true, route: '/' },
+  { label: '题目', name: 'problems', icon: 'pi pi-book', root: true, route: '/problems' },
+  { label: '排行榜', name: 'ranking', root: true, route: '/ranking' },
+  ...Array.from({ length: 4 }, () => ({
+    disabled: true,
+    class: 'hidden lg:block',
+    reserved: true,
+  })),
+];
+const menuAttributes: MegaMenuPassThroughOptions = {
+  item: ({ context }) => (context?.item?.reserved ? { 'aria-hidden': 'true' } : {}),
+};
+
+const accountButton = ref<HTMLButtonElement>();
+const accountMenu = ref<HTMLDivElement>();
+const accountMenuOpen = ref(false);
+const signingOut = ref(false);
+const user = computed(() => (auth.state.status === 'authenticated' ? auth.state.user : null));
+const accountLinkClass =
+  'flex w-full items-center px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors';
+
+let accountObserver: MutationObserver | undefined;
+onMounted(() => {
+  if (!accountMenu.value) return;
+  accountObserver = new MutationObserver(() => {
+    accountMenuOpen.value = !accountMenu.value?.classList.contains('hidden');
+  });
+  accountObserver.observe(accountMenu.value, { attributes: true, attributeFilter: ['class'] });
+});
+onUnmounted(() => accountObserver?.disconnect());
+
+function closeAccountMenu(restoreFocus = false) {
+  if (!accountMenuOpen.value) return;
+  accountButton.value?.click();
+  if (restoreFocus) accountButton.value?.focus();
+}
+
+async function logout() {
+  if (signingOut.value) return;
+  closeAccountMenu();
+  signingOut.value = true;
+  try {
+    await auth.logout();
+    await router.replace('/');
+  } finally {
+    signingOut.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="fixed top-0 left-0 w-full z-50">
+    <MegaMenu
+      :model="items"
+      :pt="menuAttributes"
+      class="p-4 bg-surface-0 layout-topbar"
+      aria-label="主导航"
+    >
+      <template #start>
+        <div
+          class="layout-topbar-logo-container ml-3 relative flex items-center"
+          style="width: 13rem"
+        >
+          <RouterLink to="/" class="layout-topbar-logo flex items-center" aria-label="Rhenium 首页">
+            <img src="../assets/ujn.svg" alt="Logo" class="w-[21%] h-auto" />
+            <span class="ml-1">Rhenium</span>
+            <div
+              class="ml-0 h-4 w-[28.6px] text-xs whitespace-nowrap self-end"
+              aria-hidden="true"
+            ></div>
+          </RouterLink>
+        </div>
+      </template>
+
+      <template #item="{ item }">
+        <router-link v-if="item.root" :to="item.route" custom v-slot="{ href, navigate }">
+          <a
+            :href="href"
+            @click="navigate"
+            data-pc-section="itemlink"
+            :aria-current="activeMenu === item.name ? 'page' : undefined"
+            class="flex items-center w-[7rem] cursor-pointer px-4 py-2 overflow-hidden relative font-semibold text-lg uppercase"
+            :class="[
+              activeMenu === item.name
+                ? 'text-[var(--primary-color)]'
+                : 'text-gray-700 hover:text-[var(--primary-hover-color)]',
+            ]"
+          >
+            <span class="mx-auto flex items-center gap-2">
+              <i v-if="item.icon" :class="item.icon"></i>
+              <!-- 图标 -->
+              {{ item.label }}
+              <!-- 文本 -->
+            </span>
+          </a>
+        </router-link>
+        <span v-else-if="item.reserved" class="block h-11 w-[7rem]" aria-hidden="true"></span>
+      </template>
+
+      <template #end>
+        <div class="layout-topbar-actions">
+          <div class="layout-config-menu">
+            <button
+              type="button"
+              class="layout-topbar-action"
+              :aria-label="isDarkTheme ? '切换浅色模式' : '切换深色模式'"
+              @click="toggleDarkMode"
+            >
+              <i :class="['pi', { 'pi-moon': isDarkTheme, 'pi-sun': !isDarkTheme }]"></i>
+            </button>
+            <div class="relative hidden h-10 w-10 lg:block" aria-hidden="true"></div>
+          </div>
+
+          <div class="layout-topbar-menu hidden lg:block" aria-hidden="true">
+            <div class="layout-topbar-menu-content">
+              <div class="h-10 w-10"></div>
+            </div>
+          </div>
+          <div class="relative" @keydown.esc.stop="closeAccountMenu(true)">
+            <button
+              v-styleclass="{
+                selector: '@next',
+                enterFromClass: 'hidden',
+                enterActiveClass: 'animate-scalein',
+                leaveToClass: 'hidden',
+                leaveActiveClass: 'animate-fadeout',
+                hideOnOutsideClick: true,
+              }"
+              ref="accountButton"
+              type="button"
+              class="layout-topbar-action"
+              aria-label="打开用户菜单"
+              aria-controls="classic-account-menu"
+              :aria-expanded="accountMenuOpen"
+            >
+              <i class="pi pi-user"></i>
+            </button>
+            <div
+              id="classic-account-menu"
+              ref="accountMenu"
+              class="layout-topbar-menu hidden absolute right-0 top-full mt-2 w-48 bg-white dark:bg-gray-900 border rounded shadow-lg z-10"
+            >
+              <div class="layout-topbar-menu-content flex flex-col p-2">
+                <template v-if="user">
+                  <span class="px-4 text-sm">{{ user.nickname || user.username }}</span>
+                  <RouterLink
+                    :to="`/users/${user.id}`"
+                    :class="accountLinkClass"
+                    @click="closeAccountMenu()"
+                  >
+                    <i class="pi pi-user mr-2" aria-hidden="true"></i>
+                    <span>个人主页</span>
+                  </RouterLink>
+                  <RouterLink
+                    to="/settings/profile"
+                    :class="accountLinkClass"
+                    @click="closeAccountMenu()"
+                  >
+                    <span>个人资料</span>
+                  </RouterLink>
+                  <RouterLink
+                    to="/change-password"
+                    :class="accountLinkClass"
+                    @click="closeAccountMenu()"
+                  >
+                    <span>账户安全</span>
+                  </RouterLink>
+                  <button
+                    type="button"
+                    :class="accountLinkClass"
+                    :disabled="signingOut"
+                    @click="logout"
+                  >
+                    <i class="pi pi-sign-out mr-2" aria-hidden="true"></i>
+                    <span>登出</span>
+                  </button>
+                </template>
+                <span v-else-if="auth.state.logoutPending" class="px-4 py-2 text-sm" role="status"
+                  >正在退出…</span
+                >
+                <template v-else-if="auth.state.status === 'anonymous'">
+                  <RouterLink to="/login" :class="accountLinkClass" @click="closeAccountMenu()"
+                    >登录</RouterLink
+                  >
+                  <RouterLink to="/register" :class="accountLinkClass" @click="closeAccountMenu()"
+                    >注册</RouterLink
+                  >
+                </template>
+                <span v-else class="px-4 py-2 text-sm" role="status">
+                  {{ auth.state.status === 'error' ? '会话状态未确认' : '正在确认会话…' }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </MegaMenu>
+  </div>
+</template>

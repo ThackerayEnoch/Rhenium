@@ -7,7 +7,6 @@ export interface ClassicPageDefinition {
   requiresAuth?: boolean;
   guestOnly?: boolean;
   authLayout?: boolean;
-  hideFooter?: boolean;
   portalLayout?: boolean;
 }
 
@@ -15,7 +14,6 @@ export const classicPages = {
   Home: {
     path: '/',
     component: () => import('./pages/HomePage.vue'),
-    hideFooter: true,
     portalLayout: true,
   },
   Login: {

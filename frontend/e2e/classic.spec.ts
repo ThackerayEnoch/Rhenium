@@ -57,7 +57,8 @@ for (const viewport of [
     await expect(page.getByText('暂无公告')).toBeVisible();
     await expect(page.locator('.portal-home-image-frame')).toBeVisible();
     await expect(page.locator('.portal-home-image-frame img')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
+    await page.getByRole('button', { name: '打开用户菜单' }).click();
+    await expect(page.getByRole('link', { name: '登录', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       viewport.width,
     );
@@ -70,8 +71,8 @@ test('auth pages follow the legacy topbar and centered card structure', async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/login');
 
-  const header = page.locator('.classic-auth-header');
-  const card = page.locator('.auth-card');
+  const header = page.locator('.layout-topbar');
+  const card = page.getByRole('heading', { name: '欢迎来到 Rhenium!' }).locator('..');
   await expect(header).toBeVisible();
   await expect(card).toBeVisible();
   await expect(page.getByRole('heading', { name: '欢迎来到 Rhenium!' })).toBeVisible();
@@ -94,6 +95,43 @@ test('auth pages follow the legacy topbar and centered card structure', async ({
 
   await page.getByRole('button', { name: '登录说明' }).click();
   await expect(page.getByRole('dialog')).toContainText('旧系统账户、密码和登录状态不会迁移');
+});
+
+test('classic MegaMenu preserves route order, keyboard activation and mobile disclosure', async ({
+  page,
+}) => {
+  await mockAnonymousSession(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  const navigation = page.getByRole('menubar', { name: '主导航' });
+  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜']);
+  await navigation.focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/problems');
+  await expect(navigation.getByRole('link', { name: '题目' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const hamburger = page.locator('.p-megamenu-button');
+  await expect(navigation).toBeHidden();
+  await hamburger.press('Enter');
+  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜']);
+  await navigation.getByRole('link', { name: '排行榜' }).click();
+  await expect(page).toHaveURL('/ranking');
+  await expect(navigation).toBeHidden();
+
+  const account = page.getByRole('button', { name: '打开用户菜单' });
+  await account.press('Space');
+  await expect(account).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: '注册', exact: true })).toBeVisible();
+  await account.press('Escape');
+  await expect(account).toHaveAttribute('aria-expanded', 'false');
+  await expect(account).toBeFocused();
 });
 
 test('notice detail keeps the legacy two-column layout and safely renders markdown', async ({
@@ -534,6 +572,7 @@ test('session restoration failure is not treated as logout and can be retried', 
     .filter({ hasText: '无法确认登录状态' })
     .getByRole('button', { name: '重试' })
     .click();
+  await page.getByRole('button', { name: '打开用户菜单' }).click();
   await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
   expect(attempts).toBe(2);
 });
@@ -604,7 +643,8 @@ test('first password retains session, normal change signs out, and logout is ava
   await page.getByLabel('密码').fill('another-strong');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await page.getByRole('button', { name: '打开用户菜单' }).click();
-  await page.getByRole('button', { name: '退出' }).click();
+  await page.getByRole('button', { name: '登出', exact: true }).click();
+  await page.getByRole('button', { name: '打开用户菜单' }).click();
   await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
 });
 
