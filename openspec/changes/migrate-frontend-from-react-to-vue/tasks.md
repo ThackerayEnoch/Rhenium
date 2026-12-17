@@ -11,7 +11,7 @@
 
 - [x] 2.1 Restore `AppLayout.vue` and `AppTopBar.vue`, the separate auth shell, and their actual presentation dependencies. Confirm the three MegaMenu slots, stylesheet order, brand and menu geometry, and existing session events.
 - [x] 2.2 Compare both running shells in the agreed roles and themes at desktop, mobile, and both sides of the old breakpoints. Retain paired screenshots and results for expansion, click-away, navigation, highlighting, and keyboard behavior before moving to individual pages.
-- [ ] 2.3 Restore the V02 auth pages. Verify login and safe redirects, registration policy, and both password flows with focused browser regression and per-page comparison. Record source-free pages and approved decisions.
+- [x] 2.3 Restore the V02 auth pages. Verify login and safe redirects, registration policy, and both password flows with focused browser regression and per-page comparison. Record source-free pages and approved decisions.
 - [ ] 2.4 Restore the V03 portal and V04 problem views. Verify existing fetch/retry, pagination, filters, profiles, rendering, and samples with focused regression and per-page comparison. Retain screenshots and record decisions for differences.
 - [ ] 2.5 Restore the V01 status pages and compare their route behavior and presentation. Verify application loading and error fallback at the existing view outlet.
 - [ ] 2.6 Run the frontend and read-only contract checks below, record actual command results and unsupported comparisons in `frontend/docs/acceptance.md`, and review the scoped diff. The V05+ work stays in its planned batches.

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ref } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import InputGroup from 'primevue/inputgroup';
@@ -7,46 +6,21 @@ import InputGroupAddon from 'primevue/inputgroupaddon';
 import InputText from 'primevue/inputtext';
 import Message from 'primevue/message';
 import Password from 'primevue/password';
-import { authErrorMessage } from '@/features/auth/messages';
-import { useAuthSession } from '@/features/auth/injection';
+import { useRegisterForm } from '@/features/auth/forms';
 
-const auth = useAuthSession();
 const router = useRouter();
-const username = ref('');
-const nickname = ref('');
-const email = ref('');
-const studentNo = ref('');
-const password = ref('');
-const confirmPassword = ref('');
-const submitting = ref(false);
-const errorMessage = ref('');
-const success = ref(false);
-
-async function submit() {
-  if (submitting.value || success.value) return;
-  errorMessage.value = '';
-  if (password.value !== confirmPassword.value) {
-    errorMessage.value = '两次输入的密码不一致。';
-    return;
-  }
-  submitting.value = true;
-  try {
-    await auth.register({
-      username: username.value.trim(),
-      password: password.value,
-      ...(nickname.value.trim() ? { nickname: nickname.value.trim() } : {}),
-      ...(email.value.trim() ? { email: email.value.trim() } : {}),
-      ...(studentNo.value.trim() ? { student_no: studentNo.value.trim() } : {}),
-    });
-    password.value = '';
-    confirmPassword.value = '';
-    success.value = true;
-  } catch (error) {
-    errorMessage.value = authErrorMessage(error, 'register');
-  } finally {
-    submitting.value = false;
-  }
-}
+const {
+  username,
+  nickname,
+  email,
+  studentNo,
+  password,
+  confirmPassword,
+  submitting,
+  errorMessage,
+  success,
+  submit,
+} = useRegisterForm();
 </script>
 
 <template>

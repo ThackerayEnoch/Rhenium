@@ -79,11 +79,12 @@ test('auth pages follow the legacy topbar and centered card structure', async ({
   await expect(page.getByPlaceholder('用户名(学号)')).toBeVisible();
   await expect(page.getByPlaceholder('密码')).toBeVisible();
   await expect(page.getByRole('button', { name: '注册新账户' })).toBeVisible();
+  await expect(card.locator('.p-inputgroup')).toHaveCount(2);
 
   const headerBox = await header.boundingBox();
   const cardBox = await card.boundingBox();
   expect(headerBox?.height).toBe(56);
-  expect(cardBox?.width).toBeLessThanOrEqual(448);
+  expect(cardBox?.width).toBe(392);
   expect(Math.abs((cardBox?.x ?? 0) + (cardBox?.width ?? 0) / 2 - 720)).toBeLessThanOrEqual(1);
   expect(Math.abs((cardBox?.y ?? 0) + (cardBox?.height ?? 0) / 2 - 450)).toBeLessThanOrEqual(1);
   expect(await page.locator('footer').count()).toBe(0);
@@ -93,8 +94,14 @@ test('auth pages follow the legacy topbar and centered card structure', async ({
   await page.getByRole('button', { name: '切换浅色模式' }).click();
   await expect(page.locator('html')).not.toHaveClass(/app-dark/);
 
-  await page.getByRole('button', { name: '登录说明' }).click();
+  const help = page.getByRole('button', { name: '登录说明' });
+  await help.press('Enter');
   await expect(page.getByRole('dialog')).toContainText('旧系统账户、密码和登录状态不会迁移');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(help).toBeFocused();
+  await page.getByRole('button', { name: '注册新账户' }).click();
+  await expect(page).toHaveURL('/register');
 });
 
 test('classic MegaMenu preserves route order, keyboard activation and mobile disclosure', async ({
@@ -602,9 +609,11 @@ test('first password retains session, normal change signs out, and logout is ava
   await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
   await page.getByRole('button', { name: '打开用户菜单' }).click();
   await page.getByRole('link', { name: '账户安全' }).click();
+  await expect(page.locator('form .p-inputgroup')).toHaveCount(2);
+  await expect(page.getByLabel('当前密码')).toHaveCount(0);
   await page.locator('#new-password').fill('new-strong');
   await page.locator('#confirm-new-password').fill('new-strong');
-  await page.getByRole('button', { name: '修改密码', exact: true }).click();
+  await page.locator('#confirm-new-password').press('Enter');
   await expect(page.getByRole('status')).toContainText('当前登录状态保持有效');
   await page.getByRole('link', { name: '返回首页' }).click();
   await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
@@ -619,10 +628,14 @@ test('first password retains session, normal change signs out, and logout is ava
     }),
   );
   await page.getByRole('link', { name: '账户安全' }).click();
+  const security = page.locator('form > section.space-y-6');
+  await expect(security.locator('label')).toHaveText(['当前密码', '新密码', '确认新密码']);
+  await expect(security.getByRole('button', { name: '修改密码' })).toHaveClass(/p-button-warn/);
+  await expect(security.getByLabel('当前密码')).toHaveCSS('width', '228.5px');
   await page.getByLabel('当前密码').fill('new-strong');
   await page.locator('#new-password').fill('another-strong');
   await page.locator('#confirm-new-password').fill('another-strong');
-  await page.getByRole('button', { name: '修改密码', exact: true }).click();
+  await page.locator('#confirm-new-password').press('Enter');
   await expect(page).toHaveURL('/login?passwordChanged=1');
 
   await page.route('**/api/auth/logout', (route) =>
