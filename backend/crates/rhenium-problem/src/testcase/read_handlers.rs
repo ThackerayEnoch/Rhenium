@@ -1,4 +1,4 @@
-#[utoipa::path(get, path = "/api/admin/problems/{id}/testcases", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = ApiResponse<Vec<dto::TestcaseDto>>)))]
+#[utoipa::path(get, operation_id = "testcase_list", path = "/api/admin/problems/{id}/testcases", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = ApiResponse<Vec<dto::TestcaseDto>>)))]
 pub async fn list(
     State(pool): State<PgPool>,
     State(storage): State<StoragePaths>,

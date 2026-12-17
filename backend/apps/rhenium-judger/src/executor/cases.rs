@@ -1,12 +1,14 @@
 use super::JudgeExecutor;
 use crate::{
+    executor::FaultKind,
     executor::{
         default::{run_default, CaseOutcome},
-        interactive::run_interactive,
-        spj::run_spj,
+        interactive::{run_interactive_with_recovery, InteractiveRequest},
+        spj::{run_spj_with_recovery, SpjCase, SpjRecovery},
     },
     languages::Language,
     sandbox::protocol::{Cmd, File},
+    sandbox::{SandboxError, SandboxErrorKind},
     testcase,
 };
 use rhenium_core::{
@@ -18,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{
-    sync::{mpsc, Semaphore},
+    sync::mpsc,
     task::{Id, JoinSet},
 };
 
@@ -28,8 +30,7 @@ impl JudgeExecutor {
         task: &InternalJudgeTask,
         command: Cmd,
         spec: rhenium_core::InternalJudgeCaseSpec,
-        checker: Option<crate::spj::CompiledChecker>,
-    ) -> rhenium_core::AppResult<CaseOutcome> {
+    ) -> Result<CaseOutcome, SandboxError> {
         let testcase = testcase::load(
             &self.storage,
             task.problem_id,
@@ -40,14 +41,43 @@ impl JudgeExecutor {
         )
         .await?;
         let testcase::Testcase {
-            input,
-            input_guard,
+            mut input,
+            mut input_guard,
             answer_file,
-            answer_guard,
+            mut answer_guard,
             input_bytes,
             answer,
         } = testcase;
-        let _guards = (input_guard, answer_guard);
+        let checker = if matches!(task.judge_mode.as_str(), "spj" | "interactive") {
+            let (Some(code), Some(language)) =
+                (task.spj_code.as_deref(), task.spj_language.as_deref())
+            else {
+                return Err(SandboxError::new(
+                    SandboxErrorKind::InvalidInput,
+                    "checker source or language is missing",
+                ));
+            };
+            Some(
+                self.checkers
+                    .compile(
+                        task.problem_id,
+                        task.problem_judge_version,
+                        &task.judge_mode,
+                        code,
+                        language,
+                        &self.languages,
+                    )
+                    .await
+                    .map_err(|failure| match failure {
+                        crate::spj::CompileFailure::Sandbox(error) => error,
+                        crate::spj::CompileFailure::Rejected(message) => {
+                            SandboxError::new(SandboxErrorKind::InvalidResponse, message)
+                        }
+                    })?,
+            )
+        } else {
+            None
+        };
         let result = match task.judge_mode.as_str() {
             "default" => {
                 run_default(
@@ -62,43 +92,83 @@ impl JudgeExecutor {
                 .await?
             }
             "spj" => {
-                run_spj(
+                let mut answer_file = answer_file.ok_or_else(|| {
+                    SandboxError::new(SandboxErrorKind::InvalidInput, "missing sandbox answer")
+                })?;
+                run_spj_with_recovery(
                     &self.client,
                     &self.cache,
-                    command,
-                    checker
-                        .as_ref()
-                        .ok_or_else(|| rhenium_core::AppError::internal("missing checker"))?,
-                    input,
-                    &input_bytes,
-                    answer_file.ok_or_else(|| {
-                        rhenium_core::AppError::internal("missing sandbox answer")
-                    })?,
+                    SpjRecovery {
+                        checker_cache: &self.checkers,
+                        languages: &self.languages,
+                        problem_id: task.problem_id,
+                        judge_version: task.problem_judge_version,
+                        mode: &task.judge_mode,
+                        checker_code: task.spj_code.as_deref().unwrap_or_default(),
+                        checker_language: task.spj_language.as_deref().unwrap_or_default(),
+                        checker: checker.as_ref().ok_or_else(|| {
+                            SandboxError::new(SandboxErrorKind::InvalidInput, "missing checker")
+                        })?,
+                    },
+                    SpjCase {
+                        user: command,
+                        input: &mut input,
+                        input_guard: &mut input_guard,
+                        input_bytes: &input_bytes,
+                        answer: &mut answer_file,
+                        answer_guard: &mut answer_guard,
+                        answer_bytes: &answer,
+                    },
                 )
                 .await?
             }
             "interactive" => {
-                let interactor = checker
-                    .ok_or_else(|| rhenium_core::AppError::internal("missing interactor"))?;
-                run_interactive(
+                let interactor = checker.as_ref().ok_or_else(|| {
+                    SandboxError::new(SandboxErrorKind::InvalidInput, "missing interactor")
+                })?;
+                run_interactive_with_recovery(
                     &self.client,
                     &self.cache,
-                    command,
-                    Cmd {
-                        args: vec!["./interactor".to_owned()],
-                        copy_in: [("interactor".to_owned(), File::remote(interactor.file_id()))]
-                            .into(),
-                        ..Cmd::default()
+                    crate::sandbox::recovery::CheckerRecovery {
+                        cache: &self.checkers,
+                        checker: interactor,
+                        problem_id: task.problem_id,
+                        judge_version: task.problem_judge_version,
+                        mode: "interactive",
+                        code: task.spj_code.as_deref().unwrap_or_default(),
+                        language: task.spj_language.as_deref().unwrap_or_default(),
+                        languages: &self.languages,
                     },
-                    input,
-                    &input_bytes,
-                    answer_file.ok_or_else(|| {
-                        rhenium_core::AppError::internal("missing sandbox answer")
-                    })?,
+                    InteractiveRequest {
+                        user: command,
+                        interactor: Cmd {
+                            args: vec!["./interactor".to_owned()],
+                            copy_in: [(
+                                "interactor".to_owned(),
+                                File::remote(interactor.file_id()),
+                            )]
+                            .into(),
+                            ..Cmd::default()
+                        },
+                        input,
+                        input_bytes: &input_bytes,
+                        answer: answer_file.ok_or_else(|| {
+                            SandboxError::new(
+                                SandboxErrorKind::InvalidInput,
+                                "missing sandbox answer",
+                            )
+                        })?,
+                        answer_bytes: Some(&answer),
+                    },
                 )
                 .await?
             }
-            _ => return Err(rhenium_core::AppError::internal("unsupported judge mode")),
+            _ => {
+                return Err(SandboxError::new(
+                    SandboxErrorKind::InvalidInput,
+                    "unsupported judge mode",
+                ));
+            }
         };
         Ok(result)
     }
@@ -107,44 +177,48 @@ impl JudgeExecutor {
 impl JudgeExecutor {
     pub(super) async fn run_all_cases(
         &self,
-        task: &InternalJudgeTask,
+        task: Arc<InternalJudgeTask>,
         node_id: &str,
         updates: &mpsc::Sender<InternalJudgeResult>,
         run_command: Cmd,
-        checker: Option<crate::spj::CompiledChecker>,
         compile_output: Option<String>,
-    ) -> InternalJudgeResult {
-        let semaphore = Arc::new(Semaphore::new(4.min(self.max_concurrency)));
+    ) -> (InternalJudgeResult, bool) {
         let mut jobs = JoinSet::new();
         let mut task_by_job = HashMap::<Id, rhenium_core::InternalJudgeCaseSpec>::new();
         let mut case_specs = task.cases.clone();
         case_specs.sort_by_key(|case| case.seq);
+        let mut specs = case_specs.into_iter();
         let mut last_progress = Instant::now();
-        for spec in case_specs {
+        let concurrency = 4.min(self.max_concurrency).max(1);
+        let shared_task = Arc::clone(&task);
+        let spawn_case = |jobs: &mut JoinSet<_>,
+                          task_by_job: &mut HashMap<Id, rhenium_core::InternalJudgeCaseSpec>,
+                          spec: rhenium_core::InternalJudgeCaseSpec| {
             let executor = self.clone();
             let command = run_command.clone();
-            let task_copy = task.clone();
-            let checker = checker.clone();
+            let task_copy = Arc::clone(&shared_task);
             let case_spec = spec.clone();
-            let semaphore = semaphore.clone();
             let handle = jobs.spawn(async move {
-                let _permit = semaphore
-                    .acquire_owned()
-                    .await
-                    .map_err(rhenium_core::AppError::internal)?;
                 let result = executor
-                    .run_case(&task_copy, command, case_spec.clone(), checker)
+                    .run_case(&task_copy, command, case_spec.clone())
                     .await;
-                Ok::<_, rhenium_core::AppError>((case_spec, result))
+                (case_spec, result)
             });
             task_by_job.insert(handle.id(), spec);
+        };
+        for _ in 0..concurrency {
+            if let Some(spec) = specs.next() {
+                spawn_case(&mut jobs, &mut task_by_job, spec);
+            }
         }
         let mut cases = Vec::new();
-        let mut execution_error = None;
+        let mut execution_error: Option<String> = None;
+        let mut fault = FaultKind::None;
         while let Some(joined) = jobs.join_next_with_id().await {
             match joined {
-                Ok((id, Ok((spec, result)))) => {
+                Ok((id, (spec, result))) => {
                     task_by_job.remove(&id);
+                    fault = fault.merge(case_fault(&result));
                     let outcome = match result {
                         Ok(outcome) => outcome,
                         Err(error) => {
@@ -159,21 +233,8 @@ impl JudgeExecutor {
                     };
                     cases.push(case_result(spec, outcome));
                 }
-                Ok((id, Err(error))) => {
-                    execution_error.get_or_insert_with(|| error.to_string());
-                    if let Some(spec) = task_by_job.remove(&id) {
-                        cases.push(case_result(
-                            spec,
-                            CaseOutcome {
-                                status: JudgeStatus::SystemError,
-                                time_ms: 0,
-                                memory_kb: 0,
-                                checker_message: None,
-                            },
-                        ));
-                    }
-                }
                 Err(error) => {
+                    fault = fault.merge(FaultKind::NonTransient);
                     execution_error.get_or_insert_with(|| error.to_string());
                     if let Some(spec) = task_by_job.remove(&error.id()) {
                         cases.push(case_result(
@@ -188,12 +249,15 @@ impl JudgeExecutor {
                     }
                 }
             }
+            if let Some(spec) = specs.next() {
+                spawn_case(&mut jobs, &mut task_by_job, spec);
+            }
             if last_progress.elapsed() >= Duration::from_millis(500) {
                 let mut progress_cases = cases.clone();
                 progress_cases.sort_by_key(|case| case.seq);
                 let _ = updates
                     .send(self.event(
-                        task,
+                        &task,
                         node_id,
                         JudgeResultState::Progress,
                         JudgeStatus::Judging,
@@ -214,14 +278,25 @@ impl JudgeExecutor {
         } else {
             aggregate
         };
-        self.finished(
-            task,
-            node_id,
-            verdict,
-            cases,
-            execution_error,
-            compile_output,
+        (
+            self.finished(
+                &task,
+                node_id,
+                verdict,
+                cases,
+                execution_error.clone(),
+                compile_output,
+            ),
+            fault == FaultKind::Transient,
         )
+    }
+}
+
+fn case_fault(result: &Result<CaseOutcome, SandboxError>) -> FaultKind {
+    match result {
+        Ok(outcome) if outcome.status == JudgeStatus::SystemError => FaultKind::NonTransient,
+        Ok(_) => FaultKind::None,
+        Err(error) => FaultKind::from_sandbox_error(error),
     }
 }
 

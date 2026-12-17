@@ -103,30 +103,121 @@ fn read_config(path: &Path) -> AppResult<String> {
 }
 
 fn validate(language: &Language) -> AppResult<()> {
-    if language.name.trim().is_empty()
-        || language.src_name.is_empty()
-        || language.run.args.is_empty()
+    if language.name.trim().is_empty() {
+        return Err(profile_error(language, "name"));
+    }
+    if language.src_name.is_empty() {
+        return Err(profile_error(language, "src_name"));
+    }
+    match (&language.compile, &language.exe_name) {
+        (Some(_), Some(name)) if !name.trim().is_empty() => {}
+        (None, None) => {}
+        _ => return Err(profile_error(language, "exe_name")),
+    }
+    if language.run.args.is_empty() {
+        return Err(profile_error(language, "run.args"));
+    }
+    if !(1.0..=10.0).contains(&language.run.time_multiplier)
         || !language.run.time_multiplier.is_finite()
-        || language.run.time_multiplier < 1.0
-        || !language.run.memory_multiplier.is_finite()
-        || language.run.memory_multiplier < 1.0
-        || language.run.proc_limit == 0
-        || language
-            .compile
-            .as_ref()
-            .is_some_and(|profile| profile.args.is_empty() || profile.proc_limit == 0)
     {
-        return Err(AppError::internal("invalid language profile"));
+        return Err(profile_error(language, "run.time_multiplier"));
+    }
+    if !(1.0..=10.0).contains(&language.run.memory_multiplier)
+        || !language.run.memory_multiplier.is_finite()
+    {
+        return Err(profile_error(language, "run.memory_multiplier"));
+    }
+    if language.run.time_extra_ms > 60_000 {
+        return Err(profile_error(language, "run.time_extra_ms"));
+    }
+    if language.run.memory_extra_mb > 4096 {
+        return Err(profile_error(language, "run.memory_extra_mb"));
+    }
+    if language.run.proc_limit == 0 {
+        return Err(profile_error(language, "run.proc_limit"));
+    }
+    let effective_time = checked_profile_limit(
+        60_000,
+        language.run.time_multiplier,
+        language.run.time_extra_ms,
+    )
+    .ok_or_else(|| profile_error(language, "run effective time"))?;
+    checked_profile_limit(
+        4096,
+        language.run.memory_multiplier,
+        language.run.memory_extra_mb,
+    )
+    .and_then(|value| value.checked_mul(1024 * 1024))
+    .ok_or_else(|| profile_error(language, "run effective memory"))?;
+    effective_time
+        .checked_mul(2)
+        .filter(|clock| *clock <= u64::MAX / 1_000_000)
+        .ok_or_else(|| profile_error(language, "run effective clock_limit_ms"))?;
+    if let Some(profile) = &language.compile {
+        if profile.args.is_empty() {
+            return Err(profile_error(language, "compile.args"));
+        }
+        for (field, value) in [
+            ("compile.cpu_limit_ms", profile.cpu_limit_ms),
+            ("compile.clock_limit_ms", profile.clock_limit_ms),
+            ("compile.memory_limit_mb", profile.memory_limit_mb),
+            ("compile.proc_limit", profile.proc_limit),
+            (
+                "compile.output_limit_bytes",
+                profile.output_limit_bytes as u64,
+            ),
+        ] {
+            if value == 0 {
+                return Err(profile_error(language, field));
+            }
+        }
+        if profile.output_limit_bytes > i64::MAX as usize {
+            return Err(profile_error(language, "compile.output_limit_bytes"));
+        }
+        for (field, value, multiplier) in [
+            ("compile.cpu_limit_ms", profile.cpu_limit_ms, 1_000_000),
+            ("compile.clock_limit_ms", profile.clock_limit_ms, 1_000_000),
+            (
+                "compile.memory_limit_mb",
+                profile.memory_limit_mb,
+                1024 * 1024,
+            ),
+        ] {
+            if value > u64::MAX / multiplier {
+                return Err(profile_error(language, field));
+            }
+        }
+        if profile.clock_limit_ms < profile.cpu_limit_ms {
+            return Err(profile_error(language, "compile.clock_limit_ms"));
+        }
     }
     Ok(())
 }
 
+fn profile_error(language: &Language, field: &str) -> AppError {
+    AppError::internal(format!(
+        "invalid language profile {} field {field}",
+        language.name
+    ))
+}
+
+fn checked_profile_limit(base: u64, multiplier: f64, extra: u64) -> Option<u64> {
+    let scaled = ((base as f64) * multiplier).ceil();
+    (scaled.is_finite() && scaled <= u64::MAX as f64)
+        .then_some(scaled as u64)?
+        .checked_add(extra)
+}
+
 impl Language {
     pub fn effective_limits(&self, time_ms: u64, memory_mb: u64, stack_mb: u64) -> EffectiveLimits {
-        let time =
-            ((time_ms as f64) * self.run.time_multiplier).ceil() as u64 + self.run.time_extra_ms;
-        let memory = ((memory_mb as f64) * self.run.memory_multiplier).ceil() as u64
-            + self.run.memory_extra_mb;
+        let time = ((time_ms as f64) * self.run.time_multiplier)
+            .ceil()
+            .max(0.0) as u64;
+        let time = time.saturating_add(self.run.time_extra_ms);
+        let memory = ((memory_mb as f64) * self.run.memory_multiplier)
+            .ceil()
+            .max(0.0) as u64;
+        let memory = memory.saturating_add(self.run.memory_extra_mb);
         let memory_bytes = memory.saturating_mul(1024 * 1024);
         EffectiveLimits {
             time_ms: time,

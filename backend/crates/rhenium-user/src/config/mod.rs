@@ -39,7 +39,7 @@ where
     ))
 }
 
-#[utoipa::path(get, path = "/api/system/config", tag = "system_configuration", responses((status = 200, body = dto::PublicSystemConfigResponse)))]
+#[utoipa::path(get, operation_id = "config_list_public", path = "/api/system/config", tag = "system_configuration", responses((status = 200, body = dto::PublicSystemConfigResponse)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,
@@ -47,14 +47,14 @@ pub async fn list_public(
     Ok(ApiResponse::ok(service::list_public(pool, cache).await?))
 }
 
-#[utoipa::path(get, path = "/api/admin/system-configs", tag = "system_configuration", security(("bearer_auth" = []), ("cookie_auth" = [])), responses((status = 200, body = ApiResponse<Vec<dto::SystemConfigDto>>)))]
+#[utoipa::path(get, operation_id = "config_list_admin", path = "/api/admin/system-configs", tag = "system_configuration", security(("bearer_auth" = []), ("cookie_auth" = [])), responses((status = 200, body = ApiResponse<Vec<dto::SystemConfigDto>>)))]
 pub async fn list_admin(
     State(pool): State<PgPool>,
 ) -> AppResult<ApiResponse<Vec<dto::SystemConfigDto>>> {
     Ok(ApiResponse::ok(service::list_admin(pool).await?))
 }
 
-#[utoipa::path(put, path = "/api/admin/system-configs/{key}", tag = "system_configuration", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("key" = String, Path)), request_body = dto::UpdateSystemConfigRequest, responses((status = 200, body = ApiResponse<dto::SystemConfigDto>)))]
+#[utoipa::path(put, operation_id = "config_update", path = "/api/admin/system-configs/{key}", tag = "system_configuration", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("key" = String, Path)), request_body = dto::UpdateSystemConfigRequest, responses((status = 200, body = ApiResponse<dto::SystemConfigDto>)))]
 pub async fn update(
     State(pool): State<PgPool>,
     Path(key): Path<String>,

@@ -42,7 +42,7 @@ pub async fn admin_detail(
 }
 
 #[utoipa::path(
-    post, path = "/api/admin/contests", tag = "contest",
+    post, operation_id = "contest_create", path = "/api/admin/contests", tag = "contest",
     security(("bearer_auth" = []), ("cookie_auth" = [])),
     request_body = CreateContestRequest,
     responses((status = 201, body = ApiResponse<ContestCreatedDto>))
@@ -70,7 +70,7 @@ pub async fn create(
 }
 
 #[utoipa::path(
-    put, path = "/api/admin/contests/{id}", tag = "contest",
+    put, operation_id = "contest_update", path = "/api/admin/contests/{id}", tag = "contest",
     security(("bearer_auth" = []), ("cookie_auth" = [])),
     params(("id" = ContestId, Path)),
     request_body = SaveContestRequest,

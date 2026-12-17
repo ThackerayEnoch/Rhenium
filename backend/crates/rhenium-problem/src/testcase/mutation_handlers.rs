@@ -1,4 +1,4 @@
-#[utoipa::path(post, path = "/api/admin/problems/{id}/testcases", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), request_body = dto::TestcaseWrite, responses((status = 201, body = ApiResponse<dto::TestcaseDto>)))]
+#[utoipa::path(post, operation_id = "testcase_create", path = "/api/admin/problems/{id}/testcases", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), request_body = dto::TestcaseWrite, responses((status = 201, body = ApiResponse<dto::TestcaseDto>)))]
 pub async fn create(
     State(pool): State<PgPool>,
     State(storage): State<StoragePaths>,
@@ -103,7 +103,7 @@ pub async fn create(
         Err(error) => Err(error),
     }
 }
-#[utoipa::path(put, path = "/api/admin/problems/{id}/testcases/{case_id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path), ("case_id" = i64, Path)), request_body = dto::TestcaseUpdate, responses((status = 200, body = ApiResponse<dto::TestcaseDto>)))]
+#[utoipa::path(put, operation_id = "testcase_update", path = "/api/admin/problems/{id}/testcases/{case_id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path), ("case_id" = i64, Path)), request_body = dto::TestcaseUpdate, responses((status = 200, body = ApiResponse<dto::TestcaseDto>)))]
 pub async fn update(
     State(pool): State<PgPool>,
     State(storage): State<StoragePaths>,
@@ -191,7 +191,7 @@ pub async fn update(
     populate_file_sizes(&directory, &mut row).await?;
     Ok(Json(ApiResponse::ok(row)))
 }
-#[utoipa::path(delete, path = "/api/admin/problems/{id}/testcases/{case_id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path), ("case_id" = i64, Path)), responses((status = 200, body = crate::shared::EmptyResponse)))]
+#[utoipa::path(delete, operation_id = "testcase_remove", path = "/api/admin/problems/{id}/testcases/{case_id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path), ("case_id" = i64, Path)), responses((status = 200, body = crate::shared::EmptyResponse)))]
 pub async fn remove(
     State(pool): State<PgPool>,
     State(storage): State<StoragePaths>,

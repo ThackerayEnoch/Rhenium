@@ -9,8 +9,7 @@ use rhenium_judger::{
     compare::{compare, CompareVerdict},
     executor::{
         default::{map_result, run_default},
-        interactive::run_interactive,
-        spj::run_spj,
+        interactive::{run_interactive, InteractiveRequest},
         JudgeExecutor,
     },
     http::{compile_spj, metrics_system, router, CompileRequest, HttpState},
@@ -19,7 +18,8 @@ use rhenium_judger::{
         files::RemoteFileCache,
         parse_run_results,
         protocol::{Cmd, File, PipeIndex, PipeMap, RunRequest, RunResult},
-        run_with_cached_input, HttpGoJudgeClient, SandboxClient, SandboxFuture,
+        run_with_cached_input, HttpGoJudgeClient, SandboxClient, SandboxError, SandboxErrorKind,
+        SandboxFuture,
     },
     spj::CheckerCache,
     testcase,
@@ -34,97 +34,410 @@ use std::{
 };
 use tokio::sync::Mutex;
 
-#[tokio::test]
-async fn go_judge_sends_bearer_on_run_upload_and_delete_only_when_configured(
-) -> Result<(), Box<dyn std::error::Error>> {
-    use axum::{
-        http::{header, HeaderMap, Method, StatusCode, Uri},
-        routing::{delete, post},
-        Router,
-    };
+async fn read_complete_http_request(
+    stream: &mut tokio::net::TcpStream,
+) -> std::io::Result<Vec<u8>> {
+    use tokio::io::AsyncReadExt;
 
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let capture = Arc::clone(&requests);
-    let handler = move |method: Method, uri: Uri, headers: HeaderMap| {
-        let capture = Arc::clone(&capture);
-        async move {
-            let path = uri.path().to_owned();
-            let body = match path.as_str() {
-                "/run" => "[]",
-                "/file" => r#""mock-file""#,
-                _ => "",
-            };
-            capture.lock().await.push((method, path, headers));
-            (StatusCode::OK, body)
+    let mut request = Vec::new();
+    let mut buffer = [0; 2048];
+    let header_end = loop {
+        let count = stream.read(&mut buffer).await?;
+        if count == 0 {
+            return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+        }
+        request.extend_from_slice(&buffer[..count]);
+        if let Some(position) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+            break position + 4;
         }
     };
-    let mock = Router::new()
-        .route("/run", post(handler.clone()))
-        .route("/file", post(handler.clone()))
-        .route("/file/{id}", delete(handler));
+    let headers = String::from_utf8_lossy(&request[..header_end]);
+    let content_length = headers
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .unwrap_or_default();
+    while request.len() < header_end + content_length {
+        let count = stream.read(&mut buffer).await?;
+        if count == 0 {
+            return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+        }
+        request.extend_from_slice(&buffer[..count]);
+    }
+    Ok(request)
+}
+
+#[tokio::test]
+async fn go_judge_http_transport_limits_auth_and_classifies_errors(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use tokio::io::AsyncWriteExt;
+
+    fn response(status: &str, body: &[u8], extra_headers: &[(&str, &str)]) -> Vec<u8> {
+        let mut response = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
+            body.len()
+        )
+        .into_bytes();
+        for (name, value) in extra_headers {
+            response.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+        }
+        response.extend_from_slice(b"\r\n");
+        response.extend_from_slice(body);
+        response
+    }
+
+    let missing_body =
+        serde_json::to_vec("file does not exist with id \"missing-run-file\": file not found")?;
+    let unrelated_404 = response("404 Not Found", b"not a missing-file response", &[]);
+    let mut streamed_too_large =
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".to_vec();
+    streamed_too_large.extend_from_slice(b"3\r\nabc\r\n0\r\n\r\n");
+    let mut interrupted_stream =
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".to_vec();
+    interrupted_stream.extend_from_slice(b"3\r\nabc\r\n");
+    let invalid_upload_id = serde_json::to_vec("bad/id")?;
+    let responses = vec![
+        response("200 OK", &[0xff, 0x00, 0x80], &[]),
+        response("200 OK", b"plain bytes", &[]),
+        response("404 Not Found", b"", &[]),
+        response("404 Not Found", &missing_body, &[]),
+        unrelated_404,
+        response("200 OK", b"abc", &[]),
+        streamed_too_large,
+        interrupted_stream,
+        response("200 OK", &invalid_upload_id, &[]),
+    ];
+
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let base_url = format!("http://{}", listener.local_addr()?);
-    let server = tokio::spawn(async move { axum::serve(listener, mock).await });
-    let run = RunRequest {
-        cmd: Vec::new(),
-        pipe_mapping: Vec::new(),
-    };
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let server_capture = Arc::clone(&captured);
+    let server = tokio::spawn(async move {
+        for raw_response in responses {
+            let (mut stream, _) = listener.accept().await?;
+            server_capture
+                .lock()
+                .await
+                .push(read_complete_http_request(&mut stream).await?);
+            stream.write_all(&raw_response).await?;
+        }
+        Ok::<(), std::io::Error>(())
+    });
 
-    for token in ["sandbox-test-token", ""] {
+    let authenticated = HttpGoJudgeClient::new(
+        base_url.clone(),
+        "sandbox-test-token".to_owned(),
+        Duration::from_secs(2),
+        1,
+    )?;
+    assert_eq!(
+        authenticated.download_file("binary-id", 8).await?,
+        [0xff, 0x00, 0x80]
+    );
+    let unauthenticated =
+        HttpGoJudgeClient::new(base_url.clone(), String::new(), Duration::from_secs(2), 1)?;
+    assert_eq!(
+        unauthenticated.download_file("plain-id", 32).await?,
+        b"plain bytes"
+    );
+
+    for invalid_id in ["", ".", "..", "a/b", "a\\b", "bad\u{7f}id"] {
+        for result in [
+            authenticated.download_file(invalid_id, 8).await,
+            authenticated
+                .delete_file(invalid_id)
+                .await
+                .map(|()| Vec::new()),
+        ] {
+            assert_eq!(result.unwrap_err().kind, SandboxErrorKind::InvalidInput);
+        }
+    }
+
+    let missing_download = authenticated
+        .download_file("missing-id", 8)
+        .await
+        .unwrap_err();
+    assert_eq!(missing_download.kind, SandboxErrorKind::MissingFile);
+    assert_eq!(missing_download.file_id.as_deref(), Some("missing-id"));
+    let missing_run = authenticated.run(&RunRequest::default()).await.unwrap_err();
+    assert_eq!(missing_run.kind, SandboxErrorKind::MissingFile);
+    assert_eq!(missing_run.file_id.as_deref(), Some("missing-run-file"));
+    assert_eq!(
+        authenticated
+            .run(&RunRequest::default())
+            .await
+            .unwrap_err()
+            .kind,
+        SandboxErrorKind::ClientRejected
+    );
+
+    let content_length_error = authenticated
+        .download_file("large-content-length", 2)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        content_length_error.kind,
+        SandboxErrorKind::ResponseTooLarge
+    );
+    assert!(!content_length_error.is_transient());
+    let streamed_size_error = authenticated
+        .download_file("large-stream", 2)
+        .await
+        .unwrap_err();
+    assert_eq!(streamed_size_error.kind, SandboxErrorKind::ResponseTooLarge);
+    assert!(!streamed_size_error.is_transient());
+    let interrupted_error = authenticated
+        .download_file("interrupted-stream", 8)
+        .await
+        .unwrap_err();
+    assert_eq!(interrupted_error.kind, SandboxErrorKind::Transient);
+    assert!(interrupted_error.is_transient());
+    let upload_error = authenticated.upload_file(b"input").await.unwrap_err();
+    assert_eq!(upload_error.kind, SandboxErrorKind::InvalidResponse);
+
+    server.await??;
+    let requests = captured.lock().await;
+    assert_eq!(requests.len(), 9);
+    let request_headers = requests
+        .iter()
+        .map(|request| String::from_utf8_lossy(request).to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    assert!(request_headers[0].contains("authorization: bearer sandbox-test-token"));
+    assert!(!request_headers[1].contains("authorization:"));
+    assert!(request_headers[2].contains("authorization: bearer sandbox-test-token"));
+    assert!(request_headers[3].starts_with("post /run "));
+    assert!(request_headers[4].starts_with("post /run "));
+    assert!(request_headers[8].starts_with("post /file "));
+    drop(requests);
+    Ok(())
+}
+
+#[tokio::test]
+async fn go_judge_auth_matrix_covers_run_upload_download_and_delete(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let base_url = format!("http://{}", listener.local_addr()?);
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let server_capture = Arc::clone(&captured);
+    let server = tokio::spawn(async move {
+        for operation in 0..8 {
+            let (mut stream, _) = listener.accept().await?;
+            let request = read_complete_http_request(&mut stream).await?;
+            server_capture.lock().await.push(request);
+            let body: &[u8] = match operation % 4 {
+                0 => b"[]",
+                1 => b"\"uploaded-id\"",
+                2 => b"data",
+                _ => b"",
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await?;
+            stream.write_all(body).await?;
+        }
+        Ok::<(), std::io::Error>(())
+    });
+
+    for token in ["matrix-secret", ""] {
         let client = HttpGoJudgeClient::new(
             base_url.clone(),
             token.to_owned(),
             Duration::from_secs(2),
             1,
         )?;
-        let run_result = client.run(&run).await?;
-        assert!(run_result.is_empty());
-        let file_id = client.upload_file(b"mock input").await?;
-        assert_eq!(file_id, "mock-file");
-        client.delete_file(&file_id).await?;
+        client.run(&RunRequest::default()).await?;
+        client.upload_file(b"content").await?;
+        client.download_file("file-id", 16).await?;
+        client.delete_file("file-id").await?;
     }
-    server.abort();
-    let requests = requests.lock().await;
-    assert_eq!(requests.len(), 6);
-    for (index, (method, path, headers)) in requests.iter().enumerate() {
-        let (expected_method, expected_path) = [
-            (Method::POST, "/run"),
-            (Method::POST, "/file"),
-            (Method::DELETE, "/file/mock-file"),
-        ][index % 3]
-            .clone();
-        assert_eq!(method, expected_method);
-        assert_eq!(path, expected_path);
-        assert!(!headers.contains_key("x-auth-token"));
-        if index < 3 {
-            assert_eq!(
-                headers.get(header::AUTHORIZATION),
-                Some(&axum::http::HeaderValue::from_static(
-                    "Bearer sandbox-test-token"
-                ))
-            );
+    server.await??;
+    let requests = captured.lock().await;
+    assert_eq!(requests.len(), 8);
+    for (index, (method, path)) in [
+        ("POST", "/run"),
+        ("POST", "/file"),
+        ("GET", "/file/file-id"),
+        ("DELETE", "/file/file-id"),
+        ("POST", "/run"),
+        ("POST", "/file"),
+        ("GET", "/file/file-id"),
+        ("DELETE", "/file/file-id"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let request = String::from_utf8_lossy(&requests[index]).to_ascii_lowercase();
+        assert!(request.starts_with(&format!("{} {} ", method.to_ascii_lowercase(), path)));
+        assert!(!request.contains("x-auth-token:"));
+        let authorization = if index < 4 {
+            "authorization: bearer matrix-secret"
         } else {
-            assert!(!headers.contains_key(header::AUTHORIZATION));
-        }
+            "authorization:"
+        };
+        assert_eq!(request.contains(authorization), index < 4, "{request}");
     }
     Ok(())
 }
 
 #[derive(Default)]
 struct MockSandbox {
-    responses: Mutex<VecDeque<Vec<RunResult>>>,
-    failures: Mutex<VecDeque<String>>,
+    run_scripts: Mutex<VecDeque<MockRunScript>>,
+    upload_failures: Mutex<VecDeque<SandboxError>>,
     requests: Mutex<Vec<RunRequest>>,
     uploads: Mutex<Vec<usize>>,
     deleted: Mutex<Vec<String>>,
+    downloads: Mutex<HashMap<String, Vec<u8>>>,
     next_id: AtomicUsize,
+    active_runs: AtomicUsize,
+    max_active_runs: AtomicUsize,
+    run_delay_ms: AtomicUsize,
+    run_delays_ms: Mutex<VecDeque<usize>>,
 }
+
+struct MockRunScript {
+    delay_ms: usize,
+    target_file_id: Option<String>,
+    target_command_arg: Option<String>,
+    action: MockRunAction,
+}
+
+enum MockRunAction {
+    Results(Vec<RunResult>),
+    Failure(SandboxError),
+}
+
 impl MockSandbox {
     async fn respond(&self, responses: Vec<RunResult>) {
-        self.responses.lock().await.push_back(responses);
+        let mut downloads = self.downloads.lock().await;
+        for response in &responses {
+            let bytes = response
+                .files
+                .get("stdout")
+                .map(String::as_bytes)
+                .unwrap_or_default()
+                .to_vec();
+            for id in response.file_ids.values() {
+                downloads.insert(id.clone(), bytes.clone());
+            }
+        }
+        drop(downloads);
+        self.push_run_script(None, None, MockRunAction::Results(responses))
+            .await;
     }
     async fn fail_next(&self, message: &str) {
-        self.failures.lock().await.push_back(message.to_owned());
+        self.push_run_script(
+            None,
+            None,
+            MockRunAction::Failure(SandboxError::new(SandboxErrorKind::Transient, message)),
+        )
+        .await;
+    }
+    async fn fail_nontransient_next(&self, message: &str) {
+        self.push_run_script(
+            None,
+            None,
+            MockRunAction::Failure(SandboxError::new(
+                SandboxErrorKind::InvalidResponse,
+                message,
+            )),
+        )
+        .await;
+    }
+    async fn fail_response_too_large_next(&self) {
+        self.push_run_script(
+            None,
+            None,
+            MockRunAction::Failure(SandboxError::new(
+                SandboxErrorKind::ResponseTooLarge,
+                "mock response exceeded limit",
+            )),
+        )
+        .await;
+    }
+    async fn fail_upload_next(&self) {
+        self.upload_failures
+            .lock()
+            .await
+            .push_back(SandboxError::new(
+                SandboxErrorKind::InvalidInput,
+                "mock upload failed",
+            ));
+    }
+    async fn missing_next(&self, id: &str) {
+        self.push_run_script(
+            None,
+            None,
+            MockRunAction::Failure(SandboxError::missing_file(id, "missing remote file")),
+        )
+        .await;
+    }
+    async fn targeted_missing_next(&self, id: &str) {
+        self.push_run_script(
+            Some(id.to_owned()),
+            None,
+            MockRunAction::Failure(SandboxError::missing_file(id, "missing remote file")),
+        )
+        .await;
+    }
+    async fn set_download(&self, id: &str, bytes: &[u8]) {
+        self.downloads
+            .lock()
+            .await
+            .insert(id.to_owned(), bytes.to_vec());
+    }
+    fn set_run_delay(&self, millis: usize) {
+        self.run_delay_ms.store(millis, Ordering::Relaxed);
+    }
+    async fn set_run_delays<const N: usize>(&self, delays: [usize; N]) {
+        *self.run_delays_ms.lock().await = delays.into_iter().collect();
+    }
+    async fn respond_to_command(&self, command_arg: &str, response: Vec<RunResult>) {
+        let mut downloads = self.downloads.lock().await;
+        for item in &response {
+            let bytes = item
+                .files
+                .get("stdout")
+                .map(String::as_bytes)
+                .unwrap_or_default()
+                .to_vec();
+            for id in item.file_ids.values() {
+                downloads.insert(id.clone(), bytes.clone());
+            }
+        }
+        drop(downloads);
+        self.push_run_script(
+            None,
+            Some(command_arg.to_owned()),
+            MockRunAction::Results(response),
+        )
+        .await;
+    }
+    async fn push_run_script(
+        &self,
+        target_file_id: Option<String>,
+        target_command_arg: Option<String>,
+        action: MockRunAction,
+    ) {
+        let delay_ms = self
+            .run_delays_ms
+            .lock()
+            .await
+            .pop_front()
+            .unwrap_or_else(|| self.run_delay_ms.load(Ordering::Relaxed));
+        self.run_scripts.lock().await.push_back(MockRunScript {
+            delay_ms,
+            target_file_id,
+            target_command_arg,
+            action,
+        });
     }
     async fn requests(&self) -> Vec<RunRequest> {
         self.requests.lock().await.clone()
@@ -133,25 +446,78 @@ impl MockSandbox {
         format!("remote-{}", self.next_id.fetch_add(1, Ordering::Relaxed))
     }
 }
+
+fn request_references_file_id(request: &RunRequest, id: &str) -> bool {
+    request.cmd.iter().any(|command| {
+        command
+            .files
+            .iter()
+            .flatten()
+            .chain(command.copy_in.values())
+            .any(|file| file.file_id() == Some(id))
+    })
+}
+
+fn mock_script_matches(script: &MockRunScript, request: &RunRequest) -> bool {
+    script
+        .target_file_id
+        .as_deref()
+        .is_none_or(|id| request_references_file_id(request, id))
+        && script.target_command_arg.as_deref().is_none_or(|arg| {
+            request.cmd.iter().any(|command| {
+                command
+                    .args
+                    .first()
+                    .is_some_and(|candidate| candidate == arg)
+            })
+        })
+}
+
 impl SandboxClient for MockSandbox {
     fn run<'a>(&'a self, request: &'a RunRequest) -> SandboxFuture<'a, Vec<RunResult>> {
         Box::pin(async move {
             self.requests.lock().await.push(request.clone());
-            if let Some(message) = self.failures.lock().await.pop_front() {
-                return Err(rhenium_core::AppError::internal(format!(
-                    "go-judge transient: {message}"
-                )));
+            let active = self.active_runs.fetch_add(1, Ordering::Relaxed) + 1;
+            self.max_active_runs.fetch_max(active, Ordering::Relaxed);
+            let script = {
+                let mut scripts = self.run_scripts.lock().await;
+                let targeted = scripts.iter().position(|script| {
+                    (script.target_file_id.is_some() || script.target_command_arg.is_some())
+                        && mock_script_matches(script, request)
+                });
+                let applicable = match targeted {
+                    Some(index) => Some(index),
+                    None => scripts.iter().position(|script| {
+                        script.target_file_id.is_none() && script.target_command_arg.is_none()
+                    }),
+                };
+                applicable.and_then(|index| scripts.remove(index))
             }
-            Ok(self
-                .responses
-                .lock()
-                .await
-                .pop_front()
-                .unwrap_or_else(|| vec![result("Accepted", 0, Some(""), None)]))
+            .unwrap_or_else(|| MockRunScript {
+                delay_ms: self.run_delay_ms.load(Ordering::Relaxed),
+                target_file_id: None,
+                target_command_arg: None,
+                action: MockRunAction::Results(vec![result("Accepted", 0, Some(""), None)]),
+            });
+            let MockRunScript {
+                delay_ms, action, ..
+            } = script;
+            if delay_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(delay_ms as u64)).await;
+            }
+            let response = match action {
+                MockRunAction::Results(responses) => Ok(responses),
+                MockRunAction::Failure(error) => Err(error),
+            };
+            self.active_runs.fetch_sub(1, Ordering::Relaxed);
+            response
         })
     }
     fn upload_file<'a>(&'a self, bytes: &'a [u8]) -> SandboxFuture<'a, String> {
         Box::pin(async move {
+            if let Some(error) = self.upload_failures.lock().await.pop_front() {
+                return Err(error);
+            }
             self.uploads.lock().await.push(bytes.len());
             Ok(self.file_id())
         })
@@ -160,6 +526,17 @@ impl SandboxClient for MockSandbox {
         Box::pin(async move {
             self.deleted.lock().await.push(id.to_owned());
             Ok(())
+        })
+    }
+    fn download_file<'a>(&'a self, id: &'a str, _max_bytes: usize) -> SandboxFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            Ok(self
+                .downloads
+                .lock()
+                .await
+                .get(id)
+                .cloned()
+                .unwrap_or_default())
         })
     }
     fn ping_version<'a>(&'a self) -> SandboxFuture<'a, bool> {
@@ -284,6 +661,84 @@ fn language_limits_and_path_environment_match_all_seven_profiles() {
 }
 
 #[test]
+fn language_registry_rejects_invalid_compile_and_run_profiles_with_field_context() {
+    let original = include_str!("../../../../config/languages.toml");
+    let oversized_output_limit = format!(
+        "output_limit_bytes = {}",
+        (i64::MAX as usize).saturating_add(1)
+    );
+    let cases = [
+        ("clock_limit_ms = 0", "clock_limit_ms"),
+        ("clock_limit_ms = 9999", "clock_limit_ms"),
+        ("cpu_limit_ms = 0", "cpu_limit_ms"),
+        ("memory_limit_mb = 0", "memory_limit_mb"),
+        ("output_limit_bytes = 0", "output_limit_bytes"),
+        (oversized_output_limit.as_str(), "output_limit_bytes"),
+        ("proc_limit = 0", "run.proc_limit"),
+        ("proc_limit = 0", "compile.proc_limit"),
+        ("time_multiplier = 11.0", "time_multiplier"),
+        ("memory_multiplier = 11.0", "memory_multiplier"),
+        ("time_extra_ms = 60001", "time_extra_ms"),
+        ("memory_extra_mb = 4097", "memory_extra_mb"),
+    ];
+    let path = std::env::temp_dir().join(format!(
+        "rhenium-languages-{}-{}.toml",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("test")
+    ));
+    for (replacement, field) in cases {
+        let mut modified = original.to_owned();
+        let marker = match field {
+            "clock_limit_ms" | "cpu_limit_ms" | "memory_limit_mb" | "output_limit_bytes"
+            | "compile.proc_limit" => "[languages.compile]",
+            _ => "[languages.run]",
+        };
+        let start = modified.find(marker).expect("profile table exists");
+        let end = modified[start..]
+            .find("\n[")
+            .map(|offset| start + offset)
+            .unwrap_or(modified.len());
+        let section = modified[start..end].to_owned();
+        let key = replacement.split(" = ").next().unwrap_or_default();
+        let line = section
+            .lines()
+            .find(|line| line.trim_start().starts_with(key))
+            .expect("profile field exists")
+            .to_owned();
+        modified.replace_range(start..end, &section.replacen(&line, replacement, 1));
+        std::fs::write(&path, &modified).unwrap();
+        let custom = JudgerConfig::from_lookup(|key| {
+            (key == "RHENIUM_LANGUAGES_CONFIG").then(|| path.to_string_lossy().into_owned())
+        })
+        .unwrap();
+        let error = LanguagesRegistry::load(&custom).unwrap_err().to_string();
+        assert!(error.contains("C++ 17"), "{error}");
+        assert!(error.contains(field), "{error}");
+    }
+    let mismatched = original.replacen("exe_name = \"main\"", "exe_name = \"\"", 1);
+    std::fs::write(&path, &mismatched).unwrap();
+    let custom = JudgerConfig::from_lookup(|key| {
+        (key == "RHENIUM_LANGUAGES_CONFIG").then(|| path.to_string_lossy().into_owned())
+    })
+    .unwrap();
+    let error = LanguagesRegistry::load(&custom).unwrap_err().to_string();
+    assert!(error.contains("exe_name"), "{error}");
+    let missing_executable = original.replacen(
+        "src_name = \"main.py\"",
+        "src_name = \"main.py\"\nexe_name = \"main\"",
+        1,
+    );
+    std::fs::write(&path, &missing_executable).unwrap();
+    let custom = JudgerConfig::from_lookup(|key| {
+        (key == "RHENIUM_LANGUAGES_CONFIG").then(|| path.to_string_lossy().into_owned())
+    })
+    .unwrap();
+    let error = LanguagesRegistry::load(&custom).unwrap_err().to_string();
+    assert!(error.contains("exe_name"), "{error}");
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn default_comparator_and_sandbox_statuses_cover_verdict_boundaries() {
     assert_eq!(
         compare(b"1 2\r\n\r\n", b"1 2\n", true),
@@ -348,6 +803,15 @@ fn run_endpoint_parses_top_level_array_and_cmd_files_match_go_judge_shape() {
         serde_json::to_value(File::collector("stdout", 99)).unwrap(),
         serde_json::json!({"name":"stdout", "max":99})
     );
+}
+
+#[test]
+fn file_error_deserializes_when_message_is_omitted() {
+    let parsed: rhenium_judger::sandbox::protocol::FileError =
+        serde_json::from_str(r#"{"name":"ans","type":"MissingFile"}"#).unwrap();
+    assert_eq!(parsed.name, "ans");
+    assert_eq!(parsed.kind, "MissingFile");
+    assert!(parsed.message.is_empty());
 }
 
 #[tokio::test]
@@ -440,6 +904,39 @@ async fn checker_cache_cleanup_deletes_shared_artifacts_before_returning() {
 }
 
 #[tokio::test]
+async fn invalidating_stale_checker_preserves_newer_cached_artifact() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(client);
+    let languages = registry(&config(None));
+    for id in ["checker-old", "checker-new"] {
+        let mut compiled = result("Accepted", 0, None, None);
+        compiled.file_ids.insert("main".to_owned(), id.to_owned());
+        mock.respond(vec![compiled]).await;
+    }
+    let problem_id = ProblemId::new(7).unwrap();
+    let stale = checkers
+        .compile(problem_id, 9, "spj", "same source", "C++ 17", &languages)
+        .await
+        .unwrap();
+    checkers.invalidate(&stale).await;
+    let replacement = checkers
+        .compile(problem_id, 9, "spj", "same source", "C++ 17", &languages)
+        .await
+        .unwrap();
+    assert_eq!(replacement.file_id(), "checker-new");
+
+    checkers.invalidate(&stale).await;
+    let cached = checkers
+        .compile(problem_id, 9, "spj", "same source", "C++ 17", &languages)
+        .await
+        .unwrap();
+    assert_eq!(cached.file_id(), "checker-new");
+    assert_eq!(mock.requests().await.len(), 2);
+    checkers.cleanup().await;
+}
+
+#[tokio::test]
 async fn checker_eviction_preserves_artifact_while_clone_is_held() {
     let mock = Arc::new(MockSandbox::default());
     let client: Arc<dyn SandboxClient> = mock.clone();
@@ -523,8 +1020,13 @@ async fn default_run_distinguishes_ac_pe_wa_and_spj_uses_testlib_exit_codes() {
         ("o  k", b"o k".as_slice(), CompareVerdict::PresentationError),
         ("bad", b"ok".as_slice(), CompareVerdict::WrongAnswer),
     ] {
-        mock.respond(vec![result("Accepted", 0, Some(stdout), None)])
-            .await;
+        mock.respond(vec![result(
+            "Accepted",
+            0,
+            Some(stdout),
+            Some("default-output"),
+        )])
+        .await;
         let outcome = run_default(
             &client,
             &cache,
@@ -542,8 +1044,8 @@ async fn default_run_distinguishes_ac_pe_wa_and_spj_uses_testlib_exit_codes() {
             serde_json::to_value(&request.cmd[0].files[0]).unwrap(),
             serde_json::json!({"content":""})
         );
-        assert_eq!(request.cmd[0].copy_out, ["stdout?"]);
-        assert!(request.cmd[0].copy_out_cached.is_empty());
+        assert!(request.cmd[0].copy_out.is_empty());
+        assert_eq!(request.cmd[0].copy_out_cached, ["stdout?"]);
         assert_eq!(
             outcome.status,
             match expected {
@@ -584,14 +1086,32 @@ async fn default_run_distinguishes_ac_pe_wa_and_spj_uses_testlib_exit_codes() {
         checker_result.time = 90_000_000_000;
         checker_result.memory = 900_000_000;
         mock.respond(vec![checker_result]).await;
-        let outcome = run_spj(
+        let mut input = File::inline("stdin", "x");
+        let mut input_guard = None;
+        let mut answer = File::inline("ans", "x");
+        let mut answer_guard = None;
+        let outcome = rhenium_judger::executor::spj::run_spj_with_recovery(
             &client,
             &cache,
-            Cmd::default(),
-            &checker,
-            File::inline("stdin", "x"),
-            b"x",
-            File::inline("ans", "x"),
+            rhenium_judger::executor::spj::SpjRecovery {
+                checker_cache: &checkers,
+                languages: &registry(&config(None)),
+                problem_id: ProblemId::new(7).unwrap(),
+                judge_version: 1,
+                mode: "spj",
+                checker_code: "source",
+                checker_language: "C++ 17",
+                checker: &checker,
+            },
+            rhenium_judger::executor::spj::SpjCase {
+                user: Cmd::default(),
+                input: &mut input,
+                input_guard: &mut input_guard,
+                input_bytes: b"x",
+                answer: &mut answer,
+                answer_guard: &mut answer_guard,
+                answer_bytes: b"x",
+            },
         )
         .await
         .unwrap();
@@ -626,11 +1146,14 @@ async fn interactive_interactor_wa_overrides_sigpipe_and_uses_dual_pipes() {
     let outcome = run_interactive(
         &client,
         &cache,
-        Cmd::default(),
-        Cmd::default(),
-        File::inline("stdin", "i"),
-        b"i",
-        File::inline("ans", "a"),
+        InteractiveRequest {
+            user: Cmd::default(),
+            interactor: Cmd::default(),
+            input: File::inline("stdin", "i"),
+            input_bytes: b"i",
+            answer: File::inline("ans", "a"),
+            answer_bytes: Some(b"a"),
+        },
     )
     .await
     .unwrap();
@@ -676,11 +1199,14 @@ async fn interactive_interactor_wa_overrides_sigpipe_and_uses_dual_pipes() {
     let accepted = run_interactive(
         &client,
         &cache,
-        Cmd::default(),
-        Cmd::default(),
-        File::inline("in", "i"),
-        b"i",
-        File::inline("ans", "a"),
+        InteractiveRequest {
+            user: Cmd::default(),
+            interactor: Cmd::default(),
+            input: File::inline("in", "i"),
+            input_bytes: b"i",
+            answer: File::inline("ans", "a"),
+            answer_bytes: Some(b"a"),
+        },
     )
     .await
     .unwrap();
@@ -693,11 +1219,14 @@ async fn interactive_interactor_wa_overrides_sigpipe_and_uses_dual_pipes() {
     let ole = run_interactive(
         &client,
         &cache,
-        Cmd::default(),
-        Cmd::default(),
-        File::inline("in", "i"),
-        b"i",
-        File::inline("ans", "a"),
+        InteractiveRequest {
+            user: Cmd::default(),
+            interactor: Cmd::default(),
+            input: File::inline("in", "i"),
+            input_bytes: b"i",
+            answer: File::inline("ans", "a"),
+            answer_bytes: Some(b"a"),
+        },
     )
     .await
     .unwrap();
@@ -706,6 +1235,66 @@ async fn interactive_interactor_wa_overrides_sigpipe_and_uses_dual_pipes() {
         ole.checker_message.as_deref(),
         Some("Output limit exceeded")
     );
+}
+
+#[tokio::test]
+async fn interactive_missing_answer_bytes_do_not_fabricate_an_empty_reupload() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    mock.missing_next("unknown-answer").await;
+    let error = run_interactive(
+        &client,
+        &cache,
+        InteractiveRequest {
+            user: Cmd::default(),
+            interactor: Cmd::default(),
+            input: File::inline("in", "input"),
+            input_bytes: b"input",
+            answer: File::remote("unknown-answer"),
+            answer_bytes: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, SandboxErrorKind::MissingFile);
+    assert!(mock.uploads.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn interactive_present_empty_and_nonempty_answers_restore_the_original_bytes() {
+    for answer_bytes in [b"".as_slice(), b"answer".as_slice()] {
+        let mock = Arc::new(MockSandbox::default());
+        let client: Arc<dyn SandboxClient> = mock.clone();
+        let cache = RemoteFileCache::new(client.clone());
+        mock.targeted_missing_next("expired-answer").await;
+        mock.respond(vec![
+            result("Accepted", 0, None, None),
+            result("Accepted", 0, None, None),
+        ])
+        .await;
+        let outcome = run_interactive(
+            &client,
+            &cache,
+            InteractiveRequest {
+                user: Cmd::default(),
+                interactor: Cmd::default(),
+                input: File::inline("in", "input"),
+                input_bytes: b"input",
+                answer: File::remote("expired-answer"),
+                answer_bytes: Some(answer_bytes),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.status, JudgeStatus::Accepted);
+        assert_eq!(mock.uploads.lock().await.as_slice(), [answer_bytes.len()]);
+        let requests = mock.requests().await;
+        assert_eq!(
+            requests[1].cmd[1].copy_in["ans"].file_id(),
+            Some("remote-0")
+        );
+    }
 }
 
 #[tokio::test]
@@ -788,7 +1377,7 @@ async fn interpreted_execution_starts_judging_and_fail_fast_short_circuits() {
     )
     .unwrap();
     let mock = Arc::new(MockSandbox::default());
-    mock.respond(vec![result("Accepted", 0, Some("wrong"), None)])
+    mock.respond(vec![result("Accepted", 0, Some("wrong"), Some("run-1"))])
         .await;
     let client: Arc<dyn SandboxClient> = mock.clone();
     let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
@@ -804,10 +1393,10 @@ async fn interpreted_execution_starts_judging_and_fail_fast_short_circuits() {
     assert_eq!(rx.recv().await.unwrap().status, JudgeStatus::Judging);
     let all_mock = Arc::new(MockSandbox::default());
     all_mock
-        .respond(vec![result("Accepted", 0, Some("bad"), None)])
+        .respond(vec![result("Accepted", 0, Some("bad"), Some("run-2"))])
         .await;
     all_mock
-        .respond(vec![result("Accepted", 0, Some("o  k"), None)])
+        .respond(vec![result("Accepted", 0, Some("o  k"), Some("run-3"))])
         .await;
     let all_client: Arc<dyn SandboxClient> = all_mock.clone();
     let all_executor = JudgeExecutor::new(&config, all_client, registry(&config)).unwrap();
@@ -859,7 +1448,7 @@ async fn compiled_execution_orders_lifecycle_and_cleans_compiled_file_guard() {
         .file_ids
         .insert("main?".to_owned(), "compiled-main".to_owned());
     mock.respond(vec![compiled]).await;
-    mock.respond(vec![result("Accepted", 0, Some("ok"), None)])
+    mock.respond(vec![result("Accepted", 0, Some("ok"), Some("run-4"))])
         .await;
     let client: Arc<dyn SandboxClient> = mock.clone();
     let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
@@ -1190,4 +1779,1997 @@ fn authorized_headers() -> axum::http::HeaderMap {
     let mut headers = axum::http::HeaderMap::new();
     headers.insert("X-Internal-Token", "secret-token".parse().unwrap());
     headers
+}
+
+#[test]
+fn run_timeout_includes_default_and_command_clock_margin() {
+    use rhenium_judger::sandbox::run_request_timeout;
+
+    let baseline = RunRequest::default();
+    assert_eq!(
+        run_request_timeout(Duration::from_secs(180), &baseline),
+        Duration::from_secs(180)
+    );
+    for clock in [60_u64, 120] {
+        let short_clock = RunRequest {
+            cmd: vec![Cmd {
+                clock_limit: Some(clock * 1_000_000_000),
+                ..Cmd::default()
+            }],
+            ..RunRequest::default()
+        };
+        assert_eq!(
+            run_request_timeout(Duration::from_secs(180), &short_clock),
+            Duration::from_secs(180)
+        );
+    }
+    let python = RunRequest {
+        cmd: vec![Cmd {
+            clock_limit: Some(180_000_000_000),
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    assert_eq!(
+        run_request_timeout(Duration::from_secs(180), &python),
+        Duration::from_secs(210)
+    );
+    let spj = RunRequest {
+        cmd: vec![Cmd {
+            clock_limit: Some(360_000_000_000),
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    assert_eq!(
+        run_request_timeout(Duration::from_secs(180), &spj),
+        Duration::from_secs(390)
+    );
+    let multiple_commands = RunRequest {
+        cmd: vec![
+            Cmd {
+                clock_limit: Some(180_000_000_000),
+                ..Cmd::default()
+            },
+            Cmd {
+                clock_limit: Some(360_000_000_000),
+                ..Cmd::default()
+            },
+        ],
+        ..RunRequest::default()
+    };
+    assert_eq!(
+        run_request_timeout(Duration::from_secs(180), &multiple_commands),
+        Duration::from_secs(390)
+    );
+    assert!(HttpGoJudgeClient::new(
+        "http://localhost".to_owned(),
+        String::new(),
+        Duration::ZERO,
+        1
+    )
+    .is_err());
+}
+
+#[tokio::test]
+async fn remote_file_cache_defers_delete_for_held_guard_and_cleans_synchronously() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let held = cache
+        .get_or_upload(&vec![b'x'; 1024 * 1024 + 1])
+        .await
+        .unwrap();
+    let id = held.id().unwrap().to_owned();
+    cache.invalidate(&id).await;
+    assert!(!mock
+        .deleted
+        .lock()
+        .await
+        .iter()
+        .any(|deleted| deleted == &id));
+    drop(held);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if mock
+                .deleted
+                .lock()
+                .await
+                .iter()
+                .any(|deleted| deleted == &id)
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let lru_cache = RemoteFileCache::new(client.clone());
+    let held_lru = lru_cache
+        .get_or_upload(&vec![255_u8; testcase::INLINE_LIMIT + 1])
+        .await
+        .unwrap();
+    let lru_id = held_lru.id().unwrap().to_owned();
+    for index in 0..256_u16 {
+        let guard = lru_cache.get_or_upload(&index.to_le_bytes()).await.unwrap();
+        drop(guard);
+    }
+    assert!(!mock
+        .deleted
+        .lock()
+        .await
+        .iter()
+        .any(|deleted| deleted == &lru_id));
+    drop(held_lru);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if mock
+                .deleted
+                .lock()
+                .await
+                .iter()
+                .any(|deleted| deleted == &lru_id)
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let held_during_cleanup = cache
+        .get_or_upload(&vec![b'y'; 1024 * 1024 + 1])
+        .await
+        .unwrap();
+    let cleanup_id = held_during_cleanup.id().unwrap().to_owned();
+    cache.cleanup().await;
+    assert!(mock
+        .deleted
+        .lock()
+        .await
+        .iter()
+        .any(|deleted| deleted == &cleanup_id));
+}
+
+#[tokio::test]
+async fn accepted_default_run_without_stdout_file_id_fails_closed() {
+    let mock = Arc::new(MockSandbox::default());
+    mock.respond(vec![result("Accepted", 0, Some(""), None)])
+        .await;
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let error = run_default(
+        &client,
+        &cache,
+        Cmd::default(),
+        File::inline("stdin", ""),
+        b"",
+        b"",
+        true,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, SandboxErrorKind::InvalidResponse);
+    assert_eq!(mock.requests().await[0].cmd[0].copy_out_cached, ["stdout?"]);
+}
+
+#[tokio::test]
+async fn accepted_default_run_rejects_empty_and_traversal_stdout_ids_before_download() {
+    for invalid_id in ["", "../bad"] {
+        let mock = Arc::new(MockSandbox::default());
+        let mut accepted = result("Accepted", 0, Some(""), None);
+        accepted
+            .file_ids
+            .insert("stdout?".to_owned(), invalid_id.to_owned());
+        mock.respond(vec![accepted]).await;
+        let client: Arc<dyn SandboxClient> = mock.clone();
+        let cache = RemoteFileCache::new(client.clone());
+        let error = run_default(
+            &client,
+            &cache,
+            Cmd::default(),
+            File::inline("stdin", ""),
+            b"",
+            b"",
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind, SandboxErrorKind::InvalidResponse);
+        assert!(mock.deleted.lock().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn nonaccepted_default_verdict_survives_invalid_stdout_id_without_cleanup_request() {
+    let mock = Arc::new(MockSandbox::default());
+    let mut timed_out = result("Time Limit Exceeded", 1, None, None);
+    timed_out
+        .file_ids
+        .insert("stdout?".to_owned(), "../bad".to_owned());
+    mock.respond(vec![timed_out]).await;
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let outcome = run_default(
+        &client,
+        &cache,
+        Cmd::default(),
+        File::inline("stdin", ""),
+        b"",
+        b"",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.status, JudgeStatus::TimeLimitExceeded);
+    assert!(mock.deleted.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn answer_file_missing_id_recovers_once_and_rewrites_request() {
+    let mock = Arc::new(MockSandbox::default());
+    mock.missing_next("old-answer").await;
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_in: [("ans".to_owned(), File::remote("old-answer"))].into(),
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let answer_bytes = vec![b'a'; testcase::INLINE_LIMIT + 1];
+    let results = rhenium_judger::sandbox::recovery::run_with_recovery(
+        &client,
+        &cache,
+        &request,
+        rhenium_judger::sandbox::recovery::RecoveryData {
+            input_bytes: None,
+            answer_bytes: Some(&answer_bytes),
+            checker: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(results[0].status, "Accepted");
+    let requests = mock.requests().await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[0].cmd[0].copy_in["ans"].file_id(),
+        Some("old-answer")
+    );
+    assert_ne!(
+        requests[1].cmd[0].copy_in["ans"].file_id(),
+        Some("old-answer")
+    );
+}
+
+#[tokio::test]
+async fn spj_recovery_reuses_refreshed_input_when_answer_also_expires() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(client.clone());
+    let mut compilation = result("Accepted", 0, None, None);
+    compilation
+        .file_ids
+        .insert("main".to_owned(), "checker-0".to_owned());
+    mock.respond(vec![compilation]).await;
+    let languages = registry(&config(None));
+    let checker = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            1,
+            "spj",
+            "code",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+
+    mock.targeted_missing_next("input-old").await;
+    mock.targeted_missing_next("answer-old").await;
+    mock.respond(vec![result("Accepted", 0, None, Some("user-out"))])
+        .await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let cache = RemoteFileCache::new(client.clone());
+    let mut input = File::remote("input-old");
+    let mut input_guard = None;
+    let mut answer = File::remote("answer-old");
+    let mut answer_guard = None;
+    let outcome = rhenium_judger::executor::spj::run_spj_with_recovery(
+        &client,
+        &cache,
+        rhenium_judger::executor::spj::SpjRecovery {
+            checker_cache: &checkers,
+            languages: &languages,
+            problem_id: ProblemId::new(7).unwrap(),
+            judge_version: 1,
+            mode: "spj",
+            checker_code: "code",
+            checker_language: "C++ 17",
+            checker: &checker,
+        },
+        rhenium_judger::executor::spj::SpjCase {
+            user: Cmd::default(),
+            input: &mut input,
+            input_guard: &mut input_guard,
+            input_bytes: b"input",
+            answer: &mut answer,
+            answer_guard: &mut answer_guard,
+            answer_bytes: b"answer",
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.status, JudgeStatus::Accepted);
+    let requests = mock.requests().await;
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[3].cmd[0].copy_in["in"].file_id(), Some("remote-0"));
+    assert_eq!(
+        requests[3].cmd[0].copy_in["ans"].file_id(),
+        Some("answer-old")
+    );
+    assert_eq!(requests[4].cmd[0].copy_in["in"].file_id(), Some("remote-0"));
+    assert_eq!(
+        requests[4].cmd[0].copy_in["ans"].file_id(),
+        Some("remote-1")
+    );
+    let refreshed_input_id = input_guard.as_ref().and_then(|guard| guard.id()).unwrap();
+    assert_eq!(input.file_id(), Some(refreshed_input_id));
+    assert!(answer_guard.is_some());
+    for index in 0..=u8::MAX {
+        let guard = cache
+            .get_or_upload(&[index, index.wrapping_add(1)])
+            .await
+            .unwrap();
+        drop(guard);
+    }
+    assert!(!mock
+        .deleted
+        .lock()
+        .await
+        .contains(&refreshed_input_id.to_owned()));
+}
+
+#[tokio::test]
+async fn spj_phase1_without_recovery_keeps_input_and_answer_guards_during_lru_pressure() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let large_input = vec![b'i'; testcase::INLINE_LIMIT + 1];
+    let large_answer = vec![b'a'; testcase::INLINE_LIMIT + 2];
+    let input_guard = cache.get_or_upload(&large_input).await.unwrap();
+    let answer_guard = cache.get_or_upload(&large_answer).await.unwrap();
+    let input_id = input_guard.id().unwrap().to_owned();
+    let answer_id = answer_guard.id().unwrap().to_owned();
+    let mut compilation = result("Accepted", 0, None, None);
+    compilation
+        .file_ids
+        .insert("main".to_owned(), "checker-keep".to_owned());
+    mock.respond(vec![compilation]).await;
+    let checkers = CheckerCache::new(client.clone());
+    let languages = registry(&config(None));
+    let checker = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            5,
+            "spj",
+            "source",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+    mock.respond(vec![result("Accepted", 0, None, Some("user-out"))])
+        .await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let mut input = File::remote(input_id.clone());
+    let mut answer = File::remote(answer_id.clone());
+    let mut input_guard_slot = Some(input_guard);
+    let mut answer_guard_slot = Some(answer_guard);
+    let outcome = rhenium_judger::executor::spj::run_spj_with_recovery(
+        &client,
+        &cache,
+        rhenium_judger::executor::spj::SpjRecovery {
+            checker_cache: &checkers,
+            languages: &languages,
+            problem_id: ProblemId::new(7).unwrap(),
+            judge_version: 5,
+            mode: "spj",
+            checker_code: "source",
+            checker_language: "C++ 17",
+            checker: &checker,
+        },
+        rhenium_judger::executor::spj::SpjCase {
+            user: Cmd::default(),
+            input: &mut input,
+            input_guard: &mut input_guard_slot,
+            input_bytes: &large_input,
+            answer: &mut answer,
+            answer_guard: &mut answer_guard_slot,
+            answer_bytes: &large_answer,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.status, JudgeStatus::Accepted);
+    assert_eq!(input.file_id(), Some(input_id.as_str()));
+    assert_eq!(answer.file_id(), Some(answer_id.as_str()));
+    assert_eq!(
+        input_guard_slot.as_ref().and_then(|guard| guard.id()),
+        Some(input_id.as_str())
+    );
+    assert_eq!(
+        answer_guard_slot.as_ref().and_then(|guard| guard.id()),
+        Some(answer_id.as_str())
+    );
+    for index in 0..=u8::MAX {
+        let guard = cache
+            .get_or_upload(&[index, index.wrapping_add(7)])
+            .await
+            .unwrap();
+        drop(guard);
+    }
+    let deleted = mock.deleted.lock().await.clone();
+    assert!(!deleted.contains(&input_id));
+    assert!(!deleted.contains(&answer_id));
+}
+
+#[tokio::test]
+async fn spj_phase1_shared_input_answer_id_updates_both_checker_files_and_guards() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let shared_bytes = vec![b's'; testcase::INLINE_LIMIT + 1];
+    let original_guard = cache.get_or_upload(&shared_bytes).await.unwrap();
+    let original_id = original_guard.id().unwrap().to_owned();
+    drop(original_guard);
+    let mut compilation = result("Accepted", 0, None, None);
+    compilation
+        .file_ids
+        .insert("main".to_owned(), "checker-shared".to_owned());
+    mock.respond(vec![compilation]).await;
+    let checkers = CheckerCache::new(client.clone());
+    let languages = registry(&config(None));
+    let checker = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            2,
+            "spj",
+            "source",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+    mock.targeted_missing_next(&original_id).await;
+    mock.respond(vec![result("Accepted", 0, None, Some("user-shared"))])
+        .await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let mut input = File::remote(original_id.clone());
+    let mut answer = File::remote(original_id.clone());
+    let mut input_guard_slot = None;
+    let mut answer_guard_slot = None;
+    let outcome = rhenium_judger::executor::spj::run_spj_with_recovery(
+        &client,
+        &cache,
+        rhenium_judger::executor::spj::SpjRecovery {
+            checker_cache: &checkers,
+            languages: &languages,
+            problem_id: ProblemId::new(7).unwrap(),
+            judge_version: 2,
+            mode: "spj",
+            checker_code: "source",
+            checker_language: "C++ 17",
+            checker: &checker,
+        },
+        rhenium_judger::executor::spj::SpjCase {
+            user: Cmd::default(),
+            input: &mut input,
+            input_guard: &mut input_guard_slot,
+            input_bytes: &shared_bytes,
+            answer: &mut answer,
+            answer_guard: &mut answer_guard_slot,
+            answer_bytes: &shared_bytes,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.status, JudgeStatus::Accepted);
+    assert_eq!(input.file_id(), answer.file_id());
+    assert_eq!(
+        input_guard_slot.as_ref().and_then(|guard| guard.id()),
+        answer_guard_slot.as_ref().and_then(|guard| guard.id())
+    );
+    let requests = mock.requests().await;
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests[3].cmd[0].copy_in["in"].file_id(),
+        requests[3].cmd[0].copy_in["ans"].file_id()
+    );
+    assert_ne!(
+        requests[3].cmd[0].copy_in["in"].file_id(),
+        Some(original_id.as_str())
+    );
+}
+
+#[tokio::test]
+async fn spj_answer_only_recovery_preserves_unchanged_input_guard() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let input_bytes = vec![b'i'; testcase::INLINE_LIMIT + 1];
+    let answer_bytes = vec![b'a'; testcase::INLINE_LIMIT + 2];
+    let input_guard = cache.get_or_upload(&input_bytes).await.unwrap();
+    let answer_guard = cache.get_or_upload(&answer_bytes).await.unwrap();
+    let input_id = input_guard.id().unwrap().to_owned();
+    let answer_id = answer_guard.id().unwrap().to_owned();
+    let mut compilation = result("Accepted", 0, None, None);
+    compilation
+        .file_ids
+        .insert("main".to_owned(), "checker-answer-only".to_owned());
+    mock.respond(vec![compilation]).await;
+    let checkers = CheckerCache::new(client.clone());
+    let languages = registry(&config(None));
+    let checker = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            6,
+            "spj",
+            "source",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+    mock.respond(vec![result("Accepted", 0, None, Some("user-answer-only"))])
+        .await;
+    let mut file_error = result("File Error", 1, None, None);
+    file_error
+        .file_error
+        .push(rhenium_judger::sandbox::protocol::FileError {
+            name: "ans".to_owned(),
+            kind: "MissingFile".to_owned(),
+            message: String::new(),
+        });
+    mock.respond(vec![file_error]).await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let mut input = File::remote(input_id.clone());
+    let mut answer = File::remote(answer_id);
+    let mut input_guard_slot = Some(input_guard);
+    let mut answer_guard_slot = Some(answer_guard);
+    let outcome = rhenium_judger::executor::spj::run_spj_with_recovery(
+        &client,
+        &cache,
+        rhenium_judger::executor::spj::SpjRecovery {
+            checker_cache: &checkers,
+            languages: &languages,
+            problem_id: ProblemId::new(7).unwrap(),
+            judge_version: 6,
+            mode: "spj",
+            checker_code: "source",
+            checker_language: "C++ 17",
+            checker: &checker,
+        },
+        rhenium_judger::executor::spj::SpjCase {
+            user: Cmd::default(),
+            input: &mut input,
+            input_guard: &mut input_guard_slot,
+            input_bytes: &input_bytes,
+            answer: &mut answer,
+            answer_guard: &mut answer_guard_slot,
+            answer_bytes: &answer_bytes,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.status, JudgeStatus::Accepted);
+    assert_eq!(input.file_id(), Some(input_id.as_str()));
+    assert_eq!(
+        input_guard_slot.as_ref().and_then(|guard| guard.id()),
+        Some(input_id.as_str())
+    );
+    assert!(answer_guard_slot
+        .as_ref()
+        .and_then(|guard| guard.id())
+        .is_some());
+    let requests = mock.requests().await;
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests[2].cmd[0].copy_in["in"].file_id(),
+        Some(input_id.as_str())
+    );
+    assert_eq!(
+        requests[3].cmd[0].copy_in["in"].file_id(),
+        Some(input_id.as_str())
+    );
+    assert_ne!(
+        requests[3].cmd[0].copy_in["ans"].file_id(),
+        requests[2].cmd[0].copy_in["ans"].file_id()
+    );
+}
+
+#[tokio::test]
+async fn checker_recovery_is_reused_by_the_next_spj_and_interactive_case() {
+    let root =
+        std::env::temp_dir().join(format!("rhenium-checker-refresh-{}", uuid::Uuid::new_v4()));
+    let config = config(Some(root.to_string_lossy().into_owned()));
+    let problem_dir = rhenium_infra::storage::StoragePaths::with_config(&config.storage)
+        .unwrap()
+        .problem_testcase_dir(ProblemId::new(7).unwrap());
+    std::fs::create_dir_all(&problem_dir).unwrap();
+    for index in 0..2 {
+        std::fs::write(problem_dir.join(format!("{index}.in")), b"").unwrap();
+        std::fs::write(problem_dir.join(format!("{index}.out")), b"").unwrap();
+    }
+
+    for mode in ["spj", "interactive"] {
+        let mock = Arc::new(MockSandbox::default());
+        let mut initial_compile = result("Accepted", 0, None, None);
+        initial_compile
+            .file_ids
+            .insert("main".to_owned(), "checker-stale".to_owned());
+        mock.respond_to_command("/usr/bin/g++", vec![initial_compile])
+            .await;
+        mock.targeted_missing_next("checker-stale").await;
+        let mut refreshed_compile = result("Accepted", 0, None, None);
+        refreshed_compile
+            .file_ids
+            .insert("main".to_owned(), "checker-fresh".to_owned());
+
+        if mode == "spj" {
+            mock.respond(vec![result("Accepted", 0, Some(""), Some("user-one"))])
+                .await;
+            mock.respond(vec![refreshed_compile]).await;
+            mock.respond(vec![result("Accepted", 0, None, None)]).await;
+            mock.respond(vec![result("Accepted", 0, Some(""), Some("user-two"))])
+                .await;
+            mock.respond(vec![result("Accepted", 0, None, None)]).await;
+        } else {
+            mock.respond(vec![refreshed_compile]).await;
+            mock.respond(vec![
+                result("Accepted", 0, None, None),
+                result("Accepted", 0, None, None),
+            ])
+            .await;
+            mock.respond(vec![
+                result("Accepted", 0, None, None),
+                result("Accepted", 0, None, None),
+            ])
+            .await;
+        }
+
+        let client: Arc<dyn SandboxClient> = mock.clone();
+        let mut judge_task = task(mode, JudgeCaseMode::FailFast, 2);
+        judge_task.spj_code = Some("checker source".to_owned());
+        judge_task.spj_language = Some("C++ 17".to_owned());
+        let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
+        let outcome = executor
+            .execute_with_outcome(
+                Arc::new(judge_task),
+                "node",
+                tokio::sync::mpsc::channel(8).0,
+            )
+            .await;
+        assert_eq!(
+            outcome.result.status,
+            JudgeStatus::Accepted,
+            "mode {mode}: {:?}, requests {:?}",
+            outcome.result.error_message,
+            mock.requests()
+                .await
+                .iter()
+                .map(|request| request
+                    .cmd
+                    .iter()
+                    .map(|cmd| (
+                        cmd.args.first().cloned(),
+                        cmd.copy_in
+                            .iter()
+                            .map(|(name, file)| (name.clone(), file.file_id().map(str::to_owned)))
+                            .collect::<Vec<_>>()
+                    ))
+                    .collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        );
+        let requests = mock.requests().await;
+        if mode == "spj" {
+            assert_eq!(requests.len(), 7);
+            assert_eq!(
+                requests[6].cmd[0].copy_in["checker"].file_id(),
+                Some("checker-fresh")
+            );
+        } else {
+            assert_eq!(requests.len(), 5);
+            assert_eq!(
+                requests[4].cmd[1].copy_in["interactor"].file_id(),
+                Some("checker-fresh")
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn concurrent_stale_checker_holders_singleflight_refresh_for_spj_and_interactive() {
+    let root = std::env::temp_dir().join(format!("rhenium-checker-race-{}", uuid::Uuid::new_v4()));
+    let config = config(Some(root.to_string_lossy().into_owned()));
+    let problem_dir = rhenium_infra::storage::StoragePaths::with_config(&config.storage)
+        .unwrap()
+        .problem_testcase_dir(ProblemId::new(7).unwrap());
+    std::fs::create_dir_all(&problem_dir).unwrap();
+    for index in 0..2 {
+        std::fs::write(problem_dir.join(format!("{index}.in")), b"").unwrap();
+        std::fs::write(problem_dir.join(format!("{index}.out")), b"").unwrap();
+    }
+
+    for (mode, checker_id, fresh_id) in [
+        ("spj", "checker-stale-race", "checker-fresh-race"),
+        (
+            "interactive",
+            "interactor-stale-race",
+            "interactor-fresh-race",
+        ),
+    ] {
+        let mock = Arc::new(MockSandbox::default());
+        let mut initial_compile = result("Accepted", 0, None, None);
+        initial_compile
+            .file_ids
+            .insert("main".to_owned(), checker_id.to_owned());
+        mock.respond_to_command("/usr/bin/g++", vec![initial_compile])
+            .await;
+        mock.set_run_delays([40, 0, 0, 0, 0, 0]).await;
+        mock.targeted_missing_next(checker_id).await;
+        mock.targeted_missing_next(checker_id).await;
+        if mode == "spj" {
+            mock.respond_to_command(
+                "/usr/bin/python3",
+                vec![result("Accepted", 0, Some(""), Some("user-a"))],
+            )
+            .await;
+            mock.respond_to_command(
+                "/usr/bin/python3",
+                vec![result("Accepted", 0, Some(""), Some("user-b"))],
+            )
+            .await;
+        } else {
+            for _ in 0..2 {
+                mock.respond_to_command(
+                    "./interactor",
+                    vec![
+                        result("Accepted", 0, None, None),
+                        result("Accepted", 0, None, None),
+                    ],
+                )
+                .await;
+            }
+        }
+        let mut refreshed_compile = result("Accepted", 0, None, None);
+        refreshed_compile
+            .file_ids
+            .insert("main".to_owned(), fresh_id.to_owned());
+        mock.respond_to_command("/usr/bin/g++", vec![refreshed_compile])
+            .await;
+        for _ in 0..2 {
+            if mode == "spj" {
+                mock.respond_to_command("./checker", vec![result("Accepted", 0, None, None)])
+                    .await;
+            } else {
+                mock.respond_to_command(
+                    "./interactor",
+                    vec![
+                        result("Accepted", 0, None, None),
+                        result("Accepted", 0, None, None),
+                    ],
+                )
+                .await;
+            }
+        }
+
+        let client: Arc<dyn SandboxClient> = mock.clone();
+        let mut judge_task = task(mode, JudgeCaseMode::AllCases, 2);
+        judge_task.spj_code = Some("shared checker source".to_owned());
+        judge_task.spj_language = Some("C++ 17".to_owned());
+        let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
+        let outcome = executor
+            .execute_with_outcome(
+                Arc::new(judge_task),
+                "node",
+                tokio::sync::mpsc::channel(8).0,
+            )
+            .await;
+        assert_eq!(
+            outcome.result.status,
+            JudgeStatus::Accepted,
+            "mode {mode}: error={:?}, requests={}",
+            outcome.result.error_message,
+            mock.requests().await.len()
+        );
+        assert!(!outcome.retryable, "mode {mode}");
+        let requests = mock.requests().await;
+        let compile_requests = requests
+            .iter()
+            .filter(|request| {
+                request.cmd.len() == 1
+                    && request.cmd[0]
+                        .args
+                        .first()
+                        .is_some_and(|arg| arg.ends_with("g++"))
+            })
+            .count();
+        assert_eq!(compile_requests, 2, "mode {mode}");
+        if mode == "spj" {
+            let checker_runs = requests
+                .iter()
+                .filter(|request| {
+                    request
+                        .cmd
+                        .first()
+                        .is_some_and(|cmd| cmd.args.first().is_some_and(|arg| arg == "./checker"))
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(checker_runs.len(), 4);
+            assert!(checker_runs
+                .iter()
+                .any(|request| request.cmd[0].copy_in["checker"].file_id() == Some(fresh_id)));
+        } else {
+            let interactor_runs = requests
+                .iter()
+                .filter(|request| {
+                    request
+                        .cmd
+                        .get(1)
+                        .and_then(|cmd| cmd.args.first())
+                        .is_some_and(|arg| arg == "./interactor")
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(interactor_runs.len(), 4);
+            assert!(interactor_runs
+                .iter()
+                .any(|request| request.cmd[1].copy_in["interactor"].file_id() == Some(fresh_id)));
+        }
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn repeated_missing_file_and_file_error_retry_only_once() {
+    use rhenium_judger::sandbox::recovery::{run_with_recovery, RecoveryData};
+
+    for trigger in ["missing-id", "file-error"] {
+        let mock = Arc::new(MockSandbox::default());
+        if trigger == "missing-id" {
+            mock.missing_next("old-answer").await;
+            mock.missing_next("old-answer").await;
+        } else {
+            for _ in 0..2 {
+                let mut file_error = result("File Error", 1, None, None);
+                file_error
+                    .file_error
+                    .push(rhenium_judger::sandbox::protocol::FileError {
+                        name: "ans".to_owned(),
+                        kind: "MissingFile".to_owned(),
+                        message: String::new(),
+                    });
+                mock.respond(vec![file_error]).await;
+            }
+        }
+        let client: Arc<dyn SandboxClient> = mock.clone();
+        let cache = RemoteFileCache::new(client.clone());
+        let request = RunRequest {
+            cmd: vec![Cmd {
+                copy_in: [("ans".to_owned(), File::remote("old-answer"))].into(),
+                ..Cmd::default()
+            }],
+            ..RunRequest::default()
+        };
+        let result = run_with_recovery(
+            &client,
+            &cache,
+            &request,
+            RecoveryData {
+                input_bytes: None,
+                answer_bytes: Some(b"answer"),
+                checker: None,
+            },
+        )
+        .await;
+        assert_eq!(mock.requests().await.len(), 2, "trigger {trigger}");
+        if trigger == "missing-id" {
+            assert_eq!(result.unwrap_err().kind, SandboxErrorKind::MissingFile);
+        } else {
+            assert_eq!(result.unwrap()[0].status, "File Error");
+        }
+    }
+}
+
+#[tokio::test]
+async fn recovery_deletes_cached_outputs_from_both_attempts_and_preserves_inputs() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let mut first = result("File Error", 1, Some("first"), Some("first-output"));
+    first
+        .file_error
+        .push(rhenium_judger::sandbox::protocol::FileError {
+            name: "in".to_owned(),
+            kind: "file does not exist".to_owned(),
+            message: "expired".to_owned(),
+        });
+    mock.respond(vec![first]).await;
+    mock.respond(vec![result(
+        "Accepted",
+        0,
+        Some("second"),
+        Some("second-output"),
+    )])
+    .await;
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            files: vec![
+                Some(File::remote("live-input")),
+                Some(File::collector("stdout", 1024)),
+            ],
+            copy_out_cached: vec!["stdout?".to_owned()],
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    run_default(
+        &client,
+        &cache,
+        request.cmd[0].clone(),
+        File::remote("live-input"),
+        b"input",
+        b"second",
+        true,
+    )
+    .await
+    .unwrap();
+    let deleted = mock.deleted.lock().await.clone();
+    assert!(deleted.contains(&"first-output".to_owned()));
+    assert!(deleted.contains(&"second-output".to_owned()));
+    assert!(!deleted.contains(&"live-input".to_owned()));
+}
+
+#[tokio::test]
+async fn recovery_upload_failure_still_cleans_first_output_and_preserves_dependencies() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let mut first = result("File Error", 1, Some("temporary"), Some("first-output"));
+    first
+        .file_error
+        .push(rhenium_judger::sandbox::protocol::FileError {
+            name: "in".to_owned(),
+            kind: "MissingFile".to_owned(),
+            message: String::new(),
+        });
+    mock.respond(vec![first]).await;
+    mock.fail_upload_next().await;
+    let error = run_default(
+        &client,
+        &cache,
+        Cmd::default(),
+        File::remote("live-input"),
+        b"input",
+        b"",
+        true,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, SandboxErrorKind::InvalidInput);
+    let deleted = mock.deleted.lock().await.clone();
+    assert!(deleted.contains(&"first-output".to_owned()));
+    assert!(!deleted.contains(&"live-input".to_owned()));
+}
+
+#[tokio::test]
+async fn recovery_without_a_selected_dependency_leaves_output_cleanup_to_caller() {
+    use rhenium_judger::sandbox::recovery::{run_with_recovery_owned, RecoveryData};
+
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(Arc::clone(&client));
+    mock.respond(vec![result("File Error", 1, None, Some("caller-output"))])
+        .await;
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_out_cached: vec!["stdout?".to_owned()],
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let recovered = run_with_recovery_owned(
+        &client,
+        &cache,
+        &request,
+        RecoveryData {
+            input_bytes: None,
+            answer_bytes: None,
+            checker: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(recovered.results[0].status, "File Error");
+    assert!(mock.deleted.lock().await.is_empty());
+    mock.delete_file("caller-output").await.unwrap();
+    assert_eq!(mock.deleted.lock().await.as_slice(), ["caller-output"]);
+}
+
+#[tokio::test]
+async fn checker_compile_rejects_invalid_executable_file_id_without_caching() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(Arc::clone(&client));
+    let languages = registry(&config(None));
+    let mut invalid = result("Accepted", 0, None, None);
+    invalid
+        .file_ids
+        .insert("main".to_owned(), "../outside".to_owned());
+    mock.respond(vec![invalid]).await;
+    let failure = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            11,
+            "spj",
+            "checker source",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        matches!(failure, rhenium_judger::spj::CompileFailure::Sandbox(error) if error.kind == SandboxErrorKind::InvalidResponse)
+    );
+
+    let mut valid = result("Accepted", 0, None, None);
+    valid
+        .file_ids
+        .insert("main".to_owned(), "checker-valid".to_owned());
+    mock.respond(vec![valid]).await;
+    let checker = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            11,
+            "spj",
+            "checker source",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+    assert_eq!(checker.file_id(), "checker-valid");
+    assert_eq!(mock.requests().await.len(), 2);
+}
+
+#[tokio::test]
+async fn checker_recompile_failure_cleans_attempt_output_without_deleting_dependencies() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(client.clone());
+    let languages = registry(&config(None));
+    let mut compiled = result("Accepted", 0, None, None);
+    compiled
+        .file_ids
+        .insert("main".to_owned(), "checker-stale".to_owned());
+    mock.respond(vec![compiled]).await;
+    let stale = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            3,
+            "spj",
+            "source",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+
+    let mut missing = result("File Error", 1, None, Some("attempt-output"));
+    missing
+        .file_error
+        .push(rhenium_judger::sandbox::protocol::FileError {
+            name: "checker".to_owned(),
+            kind: "MissingFile".to_owned(),
+            message: String::new(),
+        });
+    mock.respond(vec![missing]).await;
+    mock.respond(vec![result("Internal Error", 1, None, None)])
+        .await;
+    let client_for_run = Arc::clone(&client);
+    let cache = RemoteFileCache::new(Arc::clone(&client));
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_in: [
+                ("in".to_owned(), File::remote("input-protected")),
+                ("ans".to_owned(), File::remote("answer-protected")),
+                ("checker".to_owned(), File::remote(stale.file_id())),
+            ]
+            .into(),
+            copy_out_cached: vec!["stdout?".to_owned()],
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let outcome = rhenium_judger::sandbox::recovery::run_with_recovery_owned(
+        &client_for_run,
+        &cache,
+        &request,
+        rhenium_judger::sandbox::recovery::RecoveryData {
+            input_bytes: None,
+            answer_bytes: None,
+            checker: Some(rhenium_judger::sandbox::recovery::CheckerRecovery {
+                cache: &checkers,
+                checker: &stale,
+                problem_id: ProblemId::new(7).unwrap(),
+                judge_version: 3,
+                mode: "spj",
+                code: "source",
+                language: "C++ 17",
+                languages: &languages,
+            }),
+        },
+    )
+    .await;
+    assert_eq!(
+        outcome.err().unwrap().kind,
+        SandboxErrorKind::InvalidResponse
+    );
+    let deleted = mock.deleted.lock().await.clone();
+    assert_eq!(deleted, ["attempt-output"]);
+}
+
+#[tokio::test]
+async fn failed_checker_retry_cleans_first_attempt_output_and_protects_dependencies() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(Arc::clone(&client));
+    let languages = registry(&config(None));
+    let mut compiled = result("Accepted", 0, None, None);
+    compiled
+        .file_ids
+        .insert("main".to_owned(), "checker-stale".to_owned());
+    mock.respond(vec![compiled]).await;
+    let stale = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            4,
+            "spj",
+            "source",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+    let mut missing = result("File Error", 1, None, Some("attempt-output"));
+    missing
+        .file_error
+        .push(rhenium_judger::sandbox::protocol::FileError {
+            name: "checker".to_owned(),
+            kind: "MissingFile".to_owned(),
+            message: String::new(),
+        });
+    mock.respond(vec![missing]).await;
+    let mut refreshed = result("Accepted", 0, None, None);
+    refreshed
+        .file_ids
+        .insert("main".to_owned(), "checker-fresh".to_owned());
+    mock.respond(vec![refreshed]).await;
+    mock.fail_next("retry transport interruption").await;
+    let cache = RemoteFileCache::new(Arc::clone(&client));
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_in: [
+                ("in".to_owned(), File::remote("input-protected")),
+                ("ans".to_owned(), File::remote("answer-protected")),
+                ("checker".to_owned(), File::remote(stale.file_id())),
+            ]
+            .into(),
+            copy_out_cached: vec!["stdout?".to_owned()],
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let outcome = rhenium_judger::sandbox::recovery::run_with_recovery_owned(
+        &client,
+        &cache,
+        &request,
+        rhenium_judger::sandbox::recovery::RecoveryData {
+            input_bytes: None,
+            answer_bytes: None,
+            checker: Some(rhenium_judger::sandbox::recovery::CheckerRecovery {
+                cache: &checkers,
+                checker: &stale,
+                problem_id: ProblemId::new(7).unwrap(),
+                judge_version: 4,
+                mode: "spj",
+                code: "source",
+                language: "C++ 17",
+                languages: &languages,
+            }),
+        },
+    )
+    .await;
+    assert_eq!(outcome.err().unwrap().kind, SandboxErrorKind::Transient);
+    let deleted = mock.deleted.lock().await.clone();
+    assert!(deleted.contains(&"attempt-output".to_owned()));
+    assert!(!deleted.contains(&"input-protected".to_owned()));
+    assert!(!deleted.contains(&"answer-protected".to_owned()));
+    assert!(!deleted.contains(&"checker-stale".to_owned()));
+    assert!(!deleted.contains(&"checker-fresh".to_owned()));
+}
+
+#[tokio::test]
+async fn recovered_remote_guard_survives_cache_lru_pressure_until_case_release() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    mock.targeted_missing_next("stale-input").await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            files: vec![Some(File::remote("stale-input"))],
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let recovered = rhenium_judger::sandbox::recovery::run_with_recovery_owned(
+        &client,
+        &cache,
+        &request,
+        rhenium_judger::sandbox::recovery::RecoveryData {
+            input_bytes: Some(b"input"),
+            answer_bytes: None,
+            checker: None,
+        },
+    )
+    .await
+    .unwrap();
+    let recovered_id = recovered.request.cmd[0].files[0]
+        .as_ref()
+        .and_then(File::file_id)
+        .unwrap()
+        .to_owned();
+    for index in 0..=u8::MAX {
+        let guard = cache
+            .get_or_upload(&[index, index.wrapping_add(1)])
+            .await
+            .unwrap();
+        drop(guard);
+    }
+    assert!(!mock.deleted.lock().await.contains(&recovered_id));
+    drop(recovered);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if mock.deleted.lock().await.contains(&recovered_id) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn failed_dependency_recovery_does_not_retry_run() {
+    use rhenium_judger::sandbox::recovery::{run_with_recovery, RecoveryData};
+
+    let mock = Arc::new(MockSandbox::default());
+    mock.missing_next("old-answer").await;
+    mock.fail_upload_next().await;
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_in: [("ans".to_owned(), File::remote("old-answer"))].into(),
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let result = run_with_recovery(
+        &client,
+        &cache,
+        &request,
+        RecoveryData {
+            input_bytes: None,
+            answer_bytes: Some(b"answer"),
+            checker: None,
+        },
+    )
+    .await;
+    assert!(result.is_err());
+    assert_eq!(mock.requests().await.len(), 1);
+}
+
+#[tokio::test]
+async fn file_error_names_preserve_shared_input_answer_aliases() {
+    use rhenium_judger::sandbox::recovery::{run_with_recovery, RecoveryData};
+
+    let mock = Arc::new(MockSandbox::default());
+    let mut failure = result("File Error", 1, None, None);
+    failure
+        .file_error
+        .push(rhenium_judger::sandbox::protocol::FileError {
+            name: "ans".to_owned(),
+            kind: "MissingFile".to_owned(),
+            message: "expired".to_owned(),
+        });
+    mock.respond(vec![failure]).await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_in: [
+                ("in".to_owned(), File::remote("shared-id")),
+                ("ans".to_owned(), File::remote("shared-id")),
+            ]
+            .into(),
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let result = run_with_recovery(
+        &client,
+        &cache,
+        &request,
+        RecoveryData {
+            input_bytes: Some(b"same bytes"),
+            answer_bytes: Some(b"same bytes"),
+            checker: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(result[0].status, "Accepted");
+    let requests = mock.requests().await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[1].cmd[0].copy_in["in"].file_id(),
+        requests[1].cmd[0].copy_in["ans"].file_id()
+    );
+    assert_ne!(
+        requests[1].cmd[0].copy_in["ans"].file_id(),
+        Some("shared-id")
+    );
+    assert_eq!(mock.uploads.lock().await.as_slice(), ["same bytes".len()]);
+}
+
+#[tokio::test]
+async fn checker_file_error_recompiles_and_retries_once() {
+    use rhenium_judger::sandbox::recovery::{run_with_recovery, CheckerRecovery, RecoveryData};
+
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(client.clone());
+    let languages = registry(&config(None));
+    let mut stale_compile = result("Accepted", 0, None, None);
+    stale_compile
+        .file_ids
+        .insert("main".to_owned(), "checker-stale".to_owned());
+    mock.respond(vec![stale_compile]).await;
+    let stale = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            1,
+            "spj",
+            "checker",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+
+    let mut file_error = result("File Error", 1, None, None);
+    file_error
+        .file_error
+        .push(rhenium_judger::sandbox::protocol::FileError {
+            name: "checker".to_owned(),
+            kind: "MissingFile".to_owned(),
+            message: "expired".to_owned(),
+        });
+    mock.respond(vec![file_error]).await;
+    let mut refreshed_compile = result("Accepted", 0, None, None);
+    refreshed_compile
+        .file_ids
+        .insert("main".to_owned(), "checker-fresh".to_owned());
+    mock.respond(vec![refreshed_compile]).await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_in: [("checker".to_owned(), File::remote(stale.file_id()))].into(),
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let cache = RemoteFileCache::new(client.clone());
+    let results = run_with_recovery(
+        &client,
+        &cache,
+        &request,
+        RecoveryData {
+            input_bytes: None,
+            answer_bytes: None,
+            checker: Some(CheckerRecovery {
+                cache: &checkers,
+                checker: &stale,
+                problem_id: ProblemId::new(7).unwrap(),
+                judge_version: 1,
+                mode: "spj",
+                code: "checker",
+                language: "C++ 17",
+                languages: &languages,
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(results[0].status, "Accepted");
+    let requests = mock.requests().await;
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests[3].cmd[0].copy_in["checker"].file_id(),
+        Some("checker-fresh")
+    );
+}
+
+#[tokio::test]
+async fn interactor_missing_id_recompiles_and_retries_once() {
+    use rhenium_judger::sandbox::recovery::{run_with_recovery, CheckerRecovery, RecoveryData};
+
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(client.clone());
+    let languages = registry(&config(None));
+    let mut stale_compile = result("Accepted", 0, None, None);
+    stale_compile
+        .file_ids
+        .insert("main".to_owned(), "interactor-stale".to_owned());
+    mock.respond(vec![stale_compile]).await;
+    let stale = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            1,
+            "interactive",
+            "interactor",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+
+    mock.missing_next("interactor-stale").await;
+    let mut refreshed_compile = result("Accepted", 0, None, None);
+    refreshed_compile
+        .file_ids
+        .insert("main".to_owned(), "interactor-fresh".to_owned());
+    mock.respond(vec![refreshed_compile]).await;
+    mock.respond(vec![result("Accepted", 0, None, None)]).await;
+    let request = RunRequest {
+        cmd: vec![Cmd {
+            copy_in: [("interactor".to_owned(), File::remote(stale.file_id()))].into(),
+            ..Cmd::default()
+        }],
+        ..RunRequest::default()
+    };
+    let cache = RemoteFileCache::new(client.clone());
+    let results = run_with_recovery(
+        &client,
+        &cache,
+        &request,
+        RecoveryData {
+            input_bytes: None,
+            answer_bytes: None,
+            checker: Some(CheckerRecovery {
+                cache: &checkers,
+                checker: &stale,
+                problem_id: ProblemId::new(7).unwrap(),
+                judge_version: 1,
+                mode: "interactive",
+                code: "interactor",
+                language: "C++ 17",
+                languages: &languages,
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(results[0].status, "Accepted");
+    let requests = mock.requests().await;
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests[3].cmd[0].copy_in["interactor"].file_id(),
+        Some("interactor-fresh")
+    );
+}
+
+#[tokio::test]
+async fn all_cases_sliding_window_bounds_concurrency_and_sorts_results() {
+    let root = std::env::temp_dir().join(format!("rhenium-window-{}", uuid::Uuid::new_v4()));
+    let config = config(Some(root.to_string_lossy().into_owned()));
+    let problem_dir = rhenium_infra::storage::StoragePaths::with_config(&config.storage)
+        .unwrap()
+        .problem_testcase_dir(ProblemId::new(7).unwrap());
+    std::fs::create_dir_all(&problem_dir).unwrap();
+    for index in 0..8 {
+        std::fs::write(problem_dir.join(format!("{index}.in")), b"").unwrap();
+        std::fs::write(problem_dir.join(format!("{index}.out")), b"").unwrap();
+    }
+    let mock = Arc::new(MockSandbox::default());
+    mock.set_run_delay(20);
+    for status in [
+        "Nonzero Exit Status",
+        "Time Limit Exceeded",
+        "Internal Error",
+        "Memory Limit Exceeded",
+        "Nonzero Exit Status",
+        "Time Limit Exceeded",
+        "Memory Limit Exceeded",
+        "Nonzero Exit Status",
+    ] {
+        mock.respond(vec![result(status, 1, None, None)]).await;
+    }
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
+    let mut judge_task = task("default", JudgeCaseMode::AllCases, 8);
+    judge_task.cases.reverse();
+    for (seq, case) in judge_task.cases.iter_mut().enumerate() {
+        case.seq = seq as i32;
+    }
+    let finished = executor
+        .execute(judge_task, "node", tokio::sync::mpsc::channel(8).0)
+        .await;
+    assert_eq!(finished.status, JudgeStatus::SystemError);
+    assert_eq!(
+        finished
+            .cases
+            .iter()
+            .map(|case| case.seq)
+            .collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4, 5, 6, 7]
+    );
+    let active = mock.max_active_runs.load(Ordering::Relaxed);
+    assert!(active >= 2, "observed only {active} overlapping runs");
+    assert!(
+        active <= 4,
+        "observed {active} runs above the concurrency cap"
+    );
+    assert_eq!(mock.requests().await.len(), 8);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn execute_outcome_uses_typed_retryability() {
+    let root = std::env::temp_dir().join(format!("rhenium-retry-{}", uuid::Uuid::new_v4()));
+    let config = config(Some(root.to_string_lossy().into_owned()));
+    let problem_dir = rhenium_infra::storage::StoragePaths::with_config(&config.storage)
+        .unwrap()
+        .problem_testcase_dir(ProblemId::new(7).unwrap());
+    std::fs::create_dir_all(&problem_dir).unwrap();
+    std::fs::write(problem_dir.join("0.in"), b"").unwrap();
+    std::fs::write(problem_dir.join("0.out"), b"").unwrap();
+
+    let transient = Arc::new(MockSandbox::default());
+    transient.fail_next("response body interrupted").await;
+    let client: Arc<dyn SandboxClient> = transient;
+    let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
+    let transient_outcome = executor
+        .execute_with_outcome(
+            Arc::new(task("default", JudgeCaseMode::FailFast, 1)),
+            "node",
+            tokio::sync::mpsc::channel(8).0,
+        )
+        .await;
+    assert_eq!(transient_outcome.result.status, JudgeStatus::SystemError);
+    assert!(transient_outcome.retryable);
+
+    let rejected = Arc::new(MockSandbox::default());
+    rejected.fail_nontransient_next("invalid response").await;
+    let client: Arc<dyn SandboxClient> = rejected;
+    let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
+    let rejected_outcome = executor
+        .execute_with_outcome(
+            Arc::new(task("default", JudgeCaseMode::FailFast, 1)),
+            "node",
+            tokio::sync::mpsc::channel(8).0,
+        )
+        .await;
+    assert_eq!(rejected_outcome.result.status, JudgeStatus::SystemError);
+    assert!(!rejected_outcome.retryable);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn all_cases_fault_precedence_is_deterministic_across_mixed_results() {
+    let root = std::env::temp_dir().join(format!("rhenium-fault-{}", uuid::Uuid::new_v4()));
+    let config = config(Some(root.to_string_lossy().into_owned()));
+    let problem_dir = rhenium_infra::storage::StoragePaths::with_config(&config.storage)
+        .unwrap()
+        .problem_testcase_dir(ProblemId::new(7).unwrap());
+    std::fs::create_dir_all(&problem_dir).unwrap();
+    for index in 0..2 {
+        std::fs::write(problem_dir.join(format!("{index}.in")), b"").unwrap();
+        std::fs::write(problem_dir.join(format!("{index}.out")), b"").unwrap();
+    }
+
+    let scenarios = [
+        ("ac-wa", JudgeStatus::WrongAnswer, false, [0, 0], "ac-wa"),
+        ("ac-wa", JudgeStatus::WrongAnswer, false, [35, 0], "ac-wa"),
+        ("ac-wa", JudgeStatus::WrongAnswer, false, [0, 35], "ac-wa"),
+        (
+            "transient-ac",
+            JudgeStatus::SystemError,
+            true,
+            [0, 0],
+            "transient-ac",
+        ),
+        (
+            "transient-ac",
+            JudgeStatus::SystemError,
+            true,
+            [35, 0],
+            "transient-ac",
+        ),
+        (
+            "transient-ac",
+            JudgeStatus::SystemError,
+            true,
+            [0, 35],
+            "transient-ac",
+        ),
+        (
+            "transient-wa",
+            JudgeStatus::SystemError,
+            true,
+            [35, 0],
+            "transient-wa",
+        ),
+        (
+            "transient-wa",
+            JudgeStatus::SystemError,
+            true,
+            [0, 35],
+            "transient-wa",
+        ),
+        (
+            "transient-transient",
+            JudgeStatus::SystemError,
+            true,
+            [0, 0],
+            "transient-transient",
+        ),
+        (
+            "transient-transient",
+            JudgeStatus::SystemError,
+            true,
+            [35, 0],
+            "transient-transient",
+        ),
+        (
+            "transient-transient",
+            JudgeStatus::SystemError,
+            true,
+            [0, 35],
+            "transient-transient",
+        ),
+        (
+            "transient-internal",
+            JudgeStatus::SystemError,
+            false,
+            [35, 0],
+            "transient-internal",
+        ),
+        (
+            "transient-internal",
+            JudgeStatus::SystemError,
+            false,
+            [0, 35],
+            "transient-internal",
+        ),
+        (
+            "transient-invalid",
+            JudgeStatus::SystemError,
+            false,
+            [35, 0],
+            "transient-invalid",
+        ),
+        (
+            "transient-invalid",
+            JudgeStatus::SystemError,
+            false,
+            [0, 35],
+            "transient-invalid",
+        ),
+        (
+            "transient-file",
+            JudgeStatus::SystemError,
+            false,
+            [35, 0],
+            "transient-file",
+        ),
+        (
+            "transient-file",
+            JudgeStatus::SystemError,
+            false,
+            [0, 35],
+            "transient-file",
+        ),
+        (
+            "transient-large",
+            JudgeStatus::SystemError,
+            false,
+            [35, 0],
+            "transient-large",
+        ),
+        (
+            "transient-large",
+            JudgeStatus::SystemError,
+            false,
+            [0, 35],
+            "transient-large",
+        ),
+        (
+            "transient-invalid",
+            JudgeStatus::SystemError,
+            false,
+            [0, 0],
+            "transient-invalid",
+        ),
+        (
+            "transient-file",
+            JudgeStatus::SystemError,
+            false,
+            [0, 0],
+            "transient-file",
+        ),
+        (
+            "transient-large",
+            JudgeStatus::SystemError,
+            false,
+            [0, 0],
+            "transient-large",
+        ),
+        (
+            "nontransient-se",
+            JudgeStatus::SystemError,
+            false,
+            [0, 0],
+            "nontransient-se",
+        ),
+        (
+            "nontransient-se",
+            JudgeStatus::SystemError,
+            false,
+            [35, 0],
+            "nontransient-se",
+        ),
+        (
+            "nontransient-se",
+            JudgeStatus::SystemError,
+            false,
+            [0, 35],
+            "nontransient-se",
+        ),
+    ];
+    let mut outcomes = HashMap::new();
+    for (scenario, expected_status, expected_retryable, delays, key) in scenarios {
+        let mock = Arc::new(MockSandbox::default());
+        mock.set_run_delays(delays).await;
+        match scenario {
+            "ac-wa" => {
+                mock.respond(vec![result("Accepted", 0, Some(""), Some("case-ac"))])
+                    .await;
+                mock.respond(vec![result("Accepted", 0, Some("wrong"), Some("case-wa"))])
+                    .await;
+            }
+            "transient-ac" => {
+                mock.fail_next("temporary transport failure").await;
+                mock.respond(vec![result("Accepted", 0, Some(""), Some("case-ac"))])
+                    .await;
+            }
+            "transient-wa" => {
+                mock.fail_next("temporary transport failure").await;
+                mock.respond(vec![result("Accepted", 0, Some("wrong"), Some("case-wa"))])
+                    .await;
+            }
+            "transient-transient" => {
+                mock.fail_next("temporary transport failure").await;
+                mock.fail_next("temporary transport failure").await;
+            }
+            "transient-internal" => {
+                mock.fail_next("temporary transport failure").await;
+                mock.respond(vec![result("Internal Error", 1, None, None)])
+                    .await;
+            }
+            "transient-invalid" => {
+                mock.fail_next("temporary transport failure").await;
+                mock.fail_nontransient_next("invalid sandbox response")
+                    .await;
+            }
+            "transient-file" => {
+                mock.fail_next("temporary transport failure").await;
+                mock.respond(vec![result("File Error", 1, None, None)])
+                    .await;
+            }
+            "transient-large" => {
+                mock.fail_next("temporary transport failure").await;
+                mock.fail_response_too_large_next().await;
+            }
+            "nontransient-se" => {
+                mock.fail_nontransient_next("rejected sandbox response")
+                    .await;
+                mock.respond(vec![result("Accepted", 0, Some(""), Some("unused"))])
+                    .await;
+            }
+            _ => unreachable!(),
+        }
+        let client: Arc<dyn SandboxClient> = mock;
+        let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
+        let outcome = executor
+            .execute_with_outcome(
+                Arc::new(task("default", JudgeCaseMode::AllCases, 2)),
+                "node",
+                tokio::sync::mpsc::channel(8).0,
+            )
+            .await;
+        assert_eq!(
+            outcome.result.status, expected_status,
+            "scenario {scenario}"
+        );
+        assert_eq!(outcome.retryable, expected_retryable, "scenario {scenario}");
+        let observed = (outcome.result.status, outcome.retryable);
+        if let Some(previous) = outcomes.insert(key, observed) {
+            assert_eq!(observed, previous, "completion order changed {scenario}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn default_runner_compares_raw_bytes_and_cleans_ole_stdout() {
+    let mock = Arc::new(MockSandbox::default());
+    mock.respond(vec![result("Accepted", 0, None, Some("binary-out"))])
+        .await;
+    mock.set_download("binary-out", &[0xff, 0x00, 0x80]).await;
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let outcome = run_default(
+        &client,
+        &cache,
+        Cmd::default(),
+        File::inline("stdin", ""),
+        b"",
+        &[0xff, 0x00, 0x80],
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.status, JudgeStatus::Accepted);
+    assert!(mock
+        .deleted
+        .lock()
+        .await
+        .iter()
+        .any(|id| id == "binary-out"));
+
+    mock.respond(vec![result(
+        "Output Limit Exceeded",
+        1,
+        None,
+        Some("ole-out"),
+    )])
+    .await;
+    let ole = run_default(
+        &client,
+        &cache,
+        Cmd::default(),
+        File::inline("stdin", ""),
+        b"",
+        b"",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(ole.status, JudgeStatus::RuntimeError);
+    assert!(mock.deleted.lock().await.iter().any(|id| id == "ole-out"));
+}
+
+#[tokio::test]
+async fn valid_empty_default_output_is_distinct_from_missing_stdout_id() {
+    let mock = Arc::new(MockSandbox::default());
+    mock.respond(vec![result("Accepted", 0, None, Some("empty-output"))])
+        .await;
+    mock.set_download("empty-output", b"").await;
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let cache = RemoteFileCache::new(client.clone());
+    let outcome = run_default(
+        &client,
+        &cache,
+        Cmd::default(),
+        File::inline("stdin", ""),
+        b"",
+        b"",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.status, JudgeStatus::Accepted);
+    assert!(mock
+        .deleted
+        .lock()
+        .await
+        .iter()
+        .any(|id| id == "empty-output"));
+}
+
+#[tokio::test]
+async fn accepted_spj_run_without_valid_stdout_id_skips_checker() {
+    let mock = Arc::new(MockSandbox::default());
+    let client: Arc<dyn SandboxClient> = mock.clone();
+    let checkers = CheckerCache::new(client.clone());
+    let mut compilation = result("Accepted", 0, None, None);
+    compilation
+        .file_ids
+        .insert("main".to_owned(), "spj-checker".to_owned());
+    mock.respond(vec![compilation]).await;
+    let languages = registry(&config(None));
+    let checker = checkers
+        .compile(
+            ProblemId::new(7).unwrap(),
+            1,
+            "spj",
+            "code",
+            "C++ 17",
+            &languages,
+        )
+        .await
+        .unwrap();
+    let cache = RemoteFileCache::new(client.clone());
+    for invalid_id in [None, Some(""), Some("../bad")] {
+        let mut accepted = result("Accepted", 0, Some(""), None);
+        if let Some(invalid_id) = invalid_id {
+            accepted
+                .file_ids
+                .insert("stdout?".to_owned(), invalid_id.to_owned());
+        }
+        mock.respond(vec![accepted]).await;
+        let mut input = File::inline("stdin", "");
+        let mut input_guard = None;
+        let mut answer = File::inline("ans", "");
+        let mut answer_guard = None;
+        let outcome = rhenium_judger::executor::spj::run_spj_with_recovery(
+            &client,
+            &cache,
+            rhenium_judger::executor::spj::SpjRecovery {
+                checker_cache: &checkers,
+                languages: &languages,
+                problem_id: ProblemId::new(7).unwrap(),
+                judge_version: 1,
+                mode: "spj",
+                checker_code: "code",
+                checker_language: "C++ 17",
+                checker: &checker,
+            },
+            rhenium_judger::executor::spj::SpjCase {
+                user: Cmd::default(),
+                input: &mut input,
+                input_guard: &mut input_guard,
+                input_bytes: b"",
+                answer: &mut answer,
+                answer_guard: &mut answer_guard,
+                answer_bytes: b"",
+            },
+        )
+        .await;
+        assert_eq!(outcome.unwrap_err().kind, SandboxErrorKind::InvalidResponse);
+    }
+    assert_eq!(mock.requests().await.len(), 4);
 }

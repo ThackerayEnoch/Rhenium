@@ -1,0 +1,36 @@
+import type { ApiEnvelope } from './client';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly traceId?: string,
+  ) {
+    super(messageFor(status, code));
+  }
+}
+
+function messageFor(status: number, code: string) {
+  if (status === 401 || code === 'AUTH_UNAUTHORIZED' || code === 'AUTH_TOKEN_EXPIRED')
+    return '请重新登录';
+  if (status === 403 || code === 'PERM_FORBIDDEN') return '没有权限执行此操作';
+  if (status === 404) return '请求的内容不存在';
+  if (status === 429) return '请求过于频繁，请稍后再试';
+  return '请求失败，请稍后重试';
+}
+
+// openapi-fetch separates non-2xx responses from successful envelopes.
+export function unwrap<T>(result: { response: Response; data?: ApiEnvelope<T>; error?: unknown }) {
+  const { data, response, error } = result;
+  if (response.ok && data?.code === 'OK') return data.data;
+  const body = data ?? error;
+  const code =
+    body && typeof body === 'object' && 'code' in body && typeof body.code === 'string'
+      ? body.code
+      : 'HTTP_ERROR';
+  const trace =
+    body && typeof body === 'object' && 'trace_id' in body && typeof body.trace_id === 'string'
+      ? body.trace_id
+      : undefined;
+  throw new ApiError(response.status, code, trace);
+}

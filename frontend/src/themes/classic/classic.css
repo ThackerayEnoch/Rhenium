@@ -1,0 +1,85 @@
+@layer base {
+  .classic {
+    --classic-ink: #334155;
+    --classic-radius: 6px;
+    --classic-control: #cbd5e1;
+    --classic-subtle: #64748b;
+    --classic-line: #e2e8f0;
+    --classic-surface: #fff;
+    --classic-canvas: #f1f5f9;
+    --classic-soft: #f8fafc;
+    --classic-green: #047857;
+    --classic-tint: #e6f8f1;
+    --classic-link: #2563ba;
+    --primary: #10b981;
+    --primary-foreground: white;
+    --ring: #059669;
+    color: var(--classic-ink);
+    background: var(--classic-canvas);
+    min-height: 100dvh;
+    font:
+      14px/1.5 Lato,
+      'Microsoft YaHei',
+      'PingFang SC',
+      sans-serif;
+  }
+  .dark .classic {
+    color-scheme: dark;
+    --classic-control: #475569;
+    --classic-ink: #e5eaf2;
+    --classic-subtle: #adbcd0;
+    --classic-line: #344254;
+    --classic-surface: #1e293b;
+    --classic-canvas: #0f172a;
+    --classic-soft: #192336;
+    --classic-green: #6ee7b7;
+    --classic-tint: #134e42;
+    --classic-link: #93c5fd;
+    --primary: #047857;
+    --primary-foreground: white;
+    --background: #1e293b;
+  }
+  .classic :is(button, a, select, summary):not(:disabled) {
+    cursor: pointer;
+  }
+  .classic :is(button, a, select, input, summary):focus-visible {
+    outline: 2px solid var(--classic-green);
+    outline-offset: 3px;
+  }
+  .classic button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .classic svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .classic :is(h1, h2) {
+    font-weight: 700;
+    line-height: 28px;
+  }
+  .classic h1 {
+    font-size: 21px;
+  }
+  .classic h2 {
+    font-size: 17.5px;
+    line-height: 24.5px;
+  }
+
+  .classic summary {
+    list-style: none;
+  }
+  .classic :is(main, h1, h2, button, a) {
+    scroll-margin-top: 72px;
+  }
+  .classic :is(h1, h2, dialog p) {
+    overflow-wrap: anywhere;
+  }
+  .classic progress::-webkit-progress-bar {
+    background: var(--classic-line);
+  }
+  .classic progress::-webkit-progress-value {
+    background: var(--primary);
+  }
+}

@@ -48,7 +48,7 @@ where
     ))
 }
 
-#[utoipa::path(get, path = "/api/problems", tag = "problem", security((), ("bearer_auth" = []), ("cookie_auth" = [])), params(dto::ProblemListQuery), responses((status = 200, body = ApiResponse<dto::ProblemPageDto>)))]
+#[utoipa::path(get, operation_id = "problem_list_public", path = "/api/problems", tag = "problem", security((), ("bearer_auth" = []), ("cookie_auth" = [])), params(dto::ProblemListQuery), responses((status = 200, body = ApiResponse<dto::ProblemPageDto>)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
     OptionalUser(actor): OptionalUser,
@@ -62,7 +62,7 @@ pub async fn list_public(
     )))
 }
 
-#[utoipa::path(get, path = "/api/problems/{id}", tag = "problem", security((), ("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = ApiResponse<dto::ProblemDetailDto>)))]
+#[utoipa::path(get, operation_id = "problem_get_public", path = "/api/problems/{id}", tag = "problem", security((), ("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = ApiResponse<dto::ProblemDetailDto>)))]
 pub async fn get_public(
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
@@ -78,7 +78,7 @@ pub async fn get_public(
     )))
 }
 
-#[utoipa::path(get, path = "/api/admin/problems", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(dto::AdminProblemListQuery), responses((status = 200, body = ApiResponse<dto::ProblemPageDto>)))]
+#[utoipa::path(get, operation_id = "problem_list_admin", path = "/api/admin/problems", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(dto::AdminProblemListQuery), responses((status = 200, body = ApiResponse<dto::ProblemPageDto>)))]
 pub async fn list_admin(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,
@@ -104,7 +104,7 @@ pub async fn get_admin(
     )))
 }
 
-#[utoipa::path(post, path = "/api/admin/problems", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::ProblemWrite, responses((status = 201, body = ApiResponse<dto::ProblemListItemDto>)))]
+#[utoipa::path(post, operation_id = "problem_create", path = "/api/admin/problems", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::ProblemWrite, responses((status = 201, body = ApiResponse<dto::ProblemListItemDto>)))]
 pub async fn create(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,
@@ -119,7 +119,7 @@ pub async fn create(
     Ok((axum::http::StatusCode::CREATED, Json(ApiResponse::ok(row))))
 }
 
-#[utoipa::path(put, path = "/api/admin/problems/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), request_body = dto::ProblemWrite, responses((status = 200, body = ApiResponse<dto::ProblemListItemDto>)))]
+#[utoipa::path(put, operation_id = "problem_update", path = "/api/admin/problems/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), request_body = dto::ProblemWrite, responses((status = 200, body = ApiResponse<dto::ProblemListItemDto>)))]
 pub async fn update(
     State(pool): State<PgPool>,
     Path(id): Path<i64>,

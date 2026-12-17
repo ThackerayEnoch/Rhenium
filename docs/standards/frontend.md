@@ -1,9 +1,8 @@
 # Frontend Standards
 
-- Node is pinned in CI; pnpm is activated at the exact version declared by the root and frontend package manifests. Install with `pnpm install --frozen-lockfile` in `frontend/`.
-- Use Vite+ commands (`vp check`, `vp test --run`, `vp build`, `vp fmt`) as exposed by the frontend scripts. Do not add parallel ESLint/Prettier configuration without an explicit decision.
-- HTTP calls use `openapi-fetch` with `frontend/src/api/generated/schema.d.ts`. Do not hand-maintain duplicate HTTP request/response types or use `any` to bypass contract errors.
-- `schema.d.ts` is generated from OpenAPI and must not be edited manually. Run `make sync-contracts` only when intentionally updating generated contracts; ordinary validation uses `make verify-contracts` and must not rewrite the worktree.
+- Node 版本按 CI 固定，包管理器仅用根目录与前端 manifest 指定的精确版本 `pnpm`。在 `frontend/` 用 `pnpm install --frozen-lockfile`，禁止引入 `bun.lock` 或 `package-lock.json`。
+- 通过 `vite.config.ts` 和前端脚本使用 `vp check`、`vp test --run`、`vp build`、`vp fmt` 运行 Oxlint、Oxfmt、Vitest 与构建。禁止另加 `.eslintrc`、`.prettierrc`。
+- HTTP 请求统一经 `frontend/src/api/` 用 `openapi-fetch` 和 `frontend/src/api/generated/schema.d.ts`，禁止手写重复请求响应类型或使用 `any`。生成物只读，变更按[数据与 API 规范](database-and-api.md)执行。
 - Handle authentication, user-provided content, file names, and rendered markdown as untrusted input.
 
 ## 多主题前端架构（开发指引）
@@ -78,3 +77,5 @@ Rhenium 的 HTTP 路由实现可以位于各业务 crate，`rhenium-api` 负责�
 | `mattpocock-skills` | 按任务选择对应子技能：`codebase-design` 用于模块接口和职责切分，`domain-modeling` 用于领域术语与流程，`prototype` 用于验证有争议的交互，`tdd` 用于关键业务行为测试，`code-review` 用于变更审查，`diagnosing-bugs` 用于故障诊断。 |
 
 技能用于对应阶段的检查与方法指导，不要求每个任务无差别调用全部技能。具体主题视觉设计仍待后续讨论和审核。
+
+项目使用 [skills-lock.json](../../skills-lock.json) 记录的第三方版本。`vercel-react-best-practices/REFERENCE.md` 中三条相对链接漏了 `rules/`，查阅原始规则请用 [延迟 await](../../.agents/skills/vercel-react-best-practices/rules/async-defer-await.md)、[先检查低成本条件](../../.agents/skills/vercel-react-best-practices/rules/async-cheap-condition-before-await.md)、[静态 I/O](../../.agents/skills/vercel-react-best-practices/rules/server-hoist-static-io.md)。第三方示例中的框架、包管理器与类型写法须适配本项目的 React、Vite+、pnpm 和类型约束。

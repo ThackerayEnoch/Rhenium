@@ -1,6 +1,7 @@
 use crate::sandbox::{
     files::{RemoteFileCache, RemoteFileGuard},
     protocol::File,
+    SandboxError, SandboxErrorKind, SandboxResult,
 };
 use rhenium_core::{AppError, AppResult, ProblemId};
 use rhenium_infra::storage::{resolve_existing_file_within, StoragePaths};
@@ -11,9 +12,9 @@ pub const FILE_LIMIT: u64 = 64 * 1024 * 1024;
 
 pub struct Testcase {
     pub input: File,
-    pub input_guard: Option<RemoteFileGuard>,
+    pub input_guard: Option<Arc<RemoteFileGuard>>,
     pub answer_file: Option<File>,
-    pub answer_guard: Option<RemoteFileGuard>,
+    pub answer_guard: Option<Arc<RemoteFileGuard>>,
     pub input_bytes: Vec<u8>,
     pub answer: Vec<u8>,
 }
@@ -25,7 +26,7 @@ pub async fn load(
     answer_name: &str,
     cache: &Arc<RemoteFileCache>,
     need_remote_answer: bool,
-) -> AppResult<Testcase> {
+) -> SandboxResult<Testcase> {
     let directory = storage.problem_testcase_dir(problem_id);
     let input_name = input_name.to_owned();
     let answer_name = answer_name.to_owned();
@@ -36,7 +37,8 @@ pub async fn load(
         ))
     })
     .await
-    .map_err(AppError::internal)??;
+    .map_err(|error| SandboxError::new(SandboxErrorKind::InvalidInput, error.to_string()))?
+    .map_err(|error| SandboxError::new(SandboxErrorKind::InvalidInput, error.to_string()))?;
     let (input_file, input_guard) = transfer("stdin", &input, cache).await?;
     let (answer_file, answer_guard) = if need_remote_answer {
         let (file, guard) = transfer("ans", &answer, cache).await?;
@@ -58,17 +60,19 @@ async fn transfer(
     name: &str,
     bytes: &[u8],
     cache: &Arc<RemoteFileCache>,
-) -> AppResult<(File, Option<RemoteFileGuard>)> {
+) -> SandboxResult<(File, Option<Arc<RemoteFileGuard>>)> {
     if bytes.len() <= INLINE_LIMIT {
         if let Ok(content) = std::str::from_utf8(bytes) {
             return Ok((File::inline(name, content.to_owned()), None));
         }
     }
     let guard = cache.get_or_upload(bytes).await?;
-    let id = guard
-        .id()
-        .map(str::to_owned)
-        .ok_or_else(|| AppError::internal("remote testcase cache returned no file id"))?;
+    let id = guard.id().map(str::to_owned).ok_or_else(|| {
+        SandboxError::new(
+            SandboxErrorKind::InvalidResponse,
+            "remote testcase cache returned no file id",
+        )
+    })?;
     Ok((File::remote(id), Some(guard)))
 }
 

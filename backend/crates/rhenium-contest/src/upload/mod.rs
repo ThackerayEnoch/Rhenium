@@ -45,7 +45,7 @@ async fn allow_contest_image_upload(
 }
 
 #[utoipa::path(
-    post, path = "/api/admin/uploads/contest", tag = "contest",
+    post, operation_id = "contest_image_upload", path = "/api/admin/uploads/contest", tag = "contest",
     security(("bearer_auth" = []), ("cookie_auth" = [])),
     request_body(content = ContestImageUploadForm, content_type = "multipart/form-data"),
     responses((status = 201, body = ApiResponse<ContestImageDto>))
