@@ -1,6 +1,6 @@
 # Rhenium 前端
 
-React 19、严格 TypeScript、Vite+、TanStack Query、Tailwind CSS 和 openapi-fetch。B01 已提供主题框架与开发预览，见[验收报告](docs/b01.md)。首个主题 `classic` 以旧 Vue 站点为视觉参照。
+React 19、严格 TypeScript、Vite+、TanStack Query、Tailwind CSS 和 openapi-fetch。认证与会话已接入真实 API，见 [B02 报告](docs/b02.md)。首个主题 `classic` 以旧 Vue 站点为视觉参照。
 
 从[重构文档](docs/README.md)进入，执行前先看[进度](docs/progress.md)和[分批方案](docs/roadmap.md)。
 
@@ -26,6 +26,6 @@ pnpm build
 
 ## 浏览器验收
 
-开发模式下访问 `/`、`/login`、`/problems`、`/admin/problems`。预览数据仅用于界面校准，登录与管理操作不会提交。生产构建仅开启首页及错误页。
+`/login`、`/register`、`/change-password` 在开发和生产模式均调用真实认证接口，联调请使用测试账号。需要启动 Rhenium API 及其依赖。注册受公开配置 `auth.policy` 控制。首页公告、题库和管理列表仍使用开发样例，访问后台预览需要对应权限。
 
 已安装 Chrome 的 Linux 主机可运行 `PLAYWRIGHT_CHANNEL=chrome pnpm run test:e2e`。使用 Playwright 自带 Chromium 时先执行 `pnpm exec playwright install chromium`，再运行 `pnpm run test:e2e`。测试自动启动或复用本机 5186 端口的开发服务。

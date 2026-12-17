@@ -7,7 +7,7 @@ description: Review authentication, authorization, file handling, and the untrus
 
 ## Stop condition
 
-The current `privileged: true` go-judge configuration and development port publication are known risks. Do not approve production execution of untrusted code based on container startup, health checks, or documentation alone. Do not alter Compose or grant a release exception without explicit owner approval.
+Read the [judge release criteria](../../../docs/standards/security-and-testing.md) and [isolation review](../../../docs/audit/go-judge-isolation-review.md). Separate findings for the task under review from deployment approval. Inspect effective configuration for the target environment. A passing health check, a successful build or documentation alone cannot establish release readiness. Keep owner approval mandatory for Compose changes and release exceptions.
 
 ## Review checklist
 

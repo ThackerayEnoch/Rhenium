@@ -5,10 +5,8 @@ description: Coordinate a Rhenium change across API behavior, PostgreSQL migrati
 
 # Rhenium API and Database Change
 
-1. Read the relevant OpenSpec capability, `docs/standards/database-and-api.md`, migration source, Rust route/service, and frontend consumer.
-2. Define intended behavior first. Keep current implementation gaps separate from normative requirements.
-3. For DB changes, assess transaction boundaries, no-FK application invariants, idempotency/CAS, migration compatibility, and cache invalidation. Add tests for invariants.
-4. For API changes, define route access policy and error/response behavior. Ensure runtime middleware and OpenAPI security metadata agree.
-5. OpenAPI owns HTTP types; use ts-rs only for non-HTTP contracts with a real consumer.
-6. Update Rust annotations/types and frontend call sites; then run `make sync-contracts` only as the explicit generation step. Inspect generated diffs; never edit generated output by hand.
-7. Finish with `make verify-contracts`, Rust/frontend tests, OpenSpec validation, and a status/diff review. Preserve unrelated work and do not commit unless asked.
+1. Read the [change workflow](../../../docs/standards/openspec-workflow.md), relevant OpenSpec capability and [database/API rules](../../../docs/standards/database-and-api.md). Trace the migration, Rust route and service, generated contract and frontend consumer. Separate intended behavior from implementation gaps.
+2. For database changes verify ownership, transactions, references without foreign keys, idempotency, CAS, migration compatibility, rollback and post-commit invalidation. Add invariant tests during implementation.
+3. For HTTP changes verify the [access policy](../../../docs/standards/security-and-testing.md), mounted middleware, response and error behavior, OpenAPI metadata and consumer types.
+4. During implementation update annotations, consumers and generated artifacts using the explicit [contract workflow](../../../docs/standards/verification-commands.md). During review only inspect the diff and use non-writing checks.
+5. Verify contracts, Rust and frontend tests, OpenSpec and the final diff. Preserve unrelated work and do not commit unless requested.
