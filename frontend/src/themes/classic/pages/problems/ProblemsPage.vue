@@ -157,7 +157,10 @@ function onPage(event: DataTablePageEvent) {
           <!-- Title Column -->
           <Column field="title" header="题目名称">
             <template #body="slotProps">
-              <router-link :to="`/problems/${slotProps.data.id}`">
+              <router-link
+                :to="`/problems/${slotProps.data.id}`"
+                @focus="selectedId = slotProps.data.id"
+              >
                 {{ slotProps.data.title }}
               </router-link>
             </template>

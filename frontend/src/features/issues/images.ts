@@ -1,0 +1,69 @@
+import { onScopeDispose, ref } from 'vue';
+import { renderSafeMarkdown } from '@/features/portal/markdown';
+import { issueError, uploadIssueImage } from './api';
+
+export function isIssueImage(src: string) {
+  return /^\/api\/uploads\/issue\/[A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp)$/i.test(src);
+}
+
+export function renderIssueMarkdown(source: string) {
+  return renderSafeMarkdown(source, isIssueImage);
+}
+
+export function useIssueImages() {
+  const files = new Map<string, File>();
+  const error = ref('');
+  let revision = 0;
+
+  function stage(filesToStage: File[], callback: (urls: string[]) => void) {
+    error.value = '';
+    const urls: string[] = [];
+    for (const file of filesToStage) {
+      if (!file.name.trim() || !/^image\/(?:jpeg|png|gif|webp)$/.test(file.type)) {
+        error.value = '请选择 JPG、PNG、GIF 或 WebP 图片。';
+        continue;
+      }
+      const url = URL.createObjectURL(file);
+      files.set(url, file);
+      urls.push(url);
+    }
+    callback(urls);
+  }
+
+  async function upload(content: { value: string }) {
+    error.value = '';
+    const current = revision;
+    for (const [url, file] of files) {
+      if (!content.value.includes(url)) continue;
+      try {
+        const result = await uploadIssueImage(file);
+        if (revision !== current) return false;
+        if (!isIssueImage(result.url)) throw new Error('Unexpected issue image URL');
+        content.value = content.value.replaceAll(url, result.url);
+        URL.revokeObjectURL(url);
+        files.delete(url);
+      } catch (reason) {
+        if (revision === current) error.value = issueError(reason, '图片上传失败，请重试。');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function clear() {
+    revision += 1;
+    for (const url of files.keys()) URL.revokeObjectURL(url);
+    files.clear();
+    error.value = '';
+  }
+
+  onScopeDispose(clear);
+
+  return {
+    stage,
+    upload,
+    clear,
+    error,
+    render: (source: string) => renderSafeMarkdown(source, isIssueImage, (url) => files.has(url)),
+  };
+}

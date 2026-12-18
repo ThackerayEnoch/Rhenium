@@ -1,0 +1,208 @@
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { ApiError } from '@/api/errors';
+import { useAuthSession } from '@/features/auth/injection';
+import { getPublicProfile } from '@/features/portal/api';
+import {
+  commentOnIssue,
+  deleteIssue,
+  deleteIssueComment,
+  getIssue,
+  issueError,
+  updateIssue,
+} from './api';
+import type { IssueDetail, IssueUpdate } from './api';
+import { useIssueImages } from './images';
+
+export function useIssueDetail() {
+  const route = useRoute();
+  const auth = useAuthSession();
+  const user = computed(() => (auth.state.status === 'authenticated' ? auth.state.user : null));
+  const id = computed(() => {
+    const raw = route.params.issueId;
+    const value = Number(raw);
+    return typeof raw === 'string' && /^\d+$/.test(raw) && Number.isSafeInteger(value) && value > 0
+      ? value
+      : undefined;
+  });
+  const issue = shallowRef<IssueDetail>();
+  const authors = shallowRef(new Map<number, string>());
+  const loading = ref(false);
+  const failure = ref<'missing' | 'network'>();
+  const busy = ref(false);
+  const error = ref('');
+  const newComment = ref('');
+  const images = useIssueImages();
+  const manage = computed(() =>
+    Boolean(
+      user.value?.perms.includes('issue:manage') ||
+      user.value?.roles.some((role) =>
+        typeof role === 'string' ? role === 'sysadmin' : role.code === 'sysadmin',
+      ),
+    ),
+  );
+  const closed = computed(() => issue.value?.status === 4);
+  const ownsOpenIssue = computed(() =>
+    Boolean(user.value && issue.value && user.value.id === issue.value.user_id && !closed.value),
+  );
+  const canEdit = computed(() => Boolean(issue.value && (manage.value || ownsOpenIssue.value)));
+  const canComment = computed(() =>
+    Boolean(user.value && issue.value && (!closed.value || manage.value)),
+  );
+
+  let scope = 0;
+
+  async function load() {
+    const issueId = id.value;
+    const current = scope;
+    if (issueId === undefined) {
+      failure.value = 'missing';
+      return;
+    }
+    loading.value = true;
+    failure.value = undefined;
+    try {
+      const detail = await getIssue(issueId);
+      if (current === scope) issue.value = detail;
+    } catch (reason) {
+      if (current !== scope) return;
+      issue.value = undefined;
+      failure.value = reason instanceof ApiError && reason.status === 404 ? 'missing' : 'network';
+    } finally {
+      if (current === scope) loading.value = false;
+    }
+  }
+
+  watch(
+    [id, () => user.value?.id, () => auth.state.status, () => user.value?.perms],
+    () => {
+      scope += 1;
+      issue.value = undefined;
+      authors.value = new Map();
+      loading.value = false;
+      busy.value = false;
+      error.value = '';
+      newComment.value = '';
+      images.clear();
+      void load();
+    },
+    { immediate: true, flush: 'sync' },
+  );
+  onScopeDispose(() => {
+    scope += 1;
+  });
+
+  watch(
+    () => issue.value?.comments,
+    async (comments, _, onCleanup) => {
+      let active = true;
+      onCleanup(() => {
+        active = false;
+      });
+      const ids = new Set(comments?.map(({ user_id }) => user_id));
+      for (const userId of ids) {
+        if (authors.value.has(userId)) continue;
+        let nickname = '';
+        try {
+          nickname = (await getPublicProfile(userId)).nickname || '';
+        } catch {
+          // The public profile may no longer be available.
+        }
+        if (!active) return;
+        authors.value = new Map(authors.value).set(userId, nickname);
+      }
+    },
+    { flush: 'sync' },
+  );
+
+  async function run(
+    action: (issueId: number, isCurrent: () => boolean) => Promise<boolean>,
+    fallback: string,
+  ) {
+    const issueId = id.value;
+    if (issueId === undefined || busy.value || !issue.value) return false;
+    const current = scope;
+    const isCurrent = () => current === scope;
+    busy.value = true;
+    error.value = '';
+    try {
+      return (await action(issueId, isCurrent)) && isCurrent();
+    } catch (reason) {
+      if (isCurrent()) error.value = issueError(reason, fallback);
+      return false;
+    } finally {
+      if (isCurrent()) busy.value = false;
+    }
+  }
+
+  function update(body: IssueUpdate) {
+    if (!canEdit.value) return Promise.resolve(false);
+    return run(async (issueId, isCurrent) => {
+      const updated = await updateIssue(issueId, body);
+      if (isCurrent() && issue.value) issue.value = { ...updated, comments: issue.value.comments };
+      return true;
+    }, '无法更新反馈，请检查输入并重试。');
+  }
+
+  function remove() {
+    if (!manage.value) return Promise.resolve(false);
+    return run(async (issueId) => {
+      await deleteIssue(issueId);
+      return true;
+    }, '删除反馈失败，请重试。');
+  }
+
+  function removeComment(commentId: number) {
+    if (!manage.value) return Promise.resolve(false);
+    return run(async (issueId, isCurrent) => {
+      await deleteIssueComment(issueId, commentId);
+      if (isCurrent() && issue.value) {
+        const comments = issue.value.comments.filter(({ id }) => id !== commentId);
+        issue.value = { ...issue.value, comments, comment_count: comments.length };
+      }
+      return true;
+    }, '删除评论失败，请重试。');
+  }
+
+  function submitComment() {
+    if (!canComment.value || !newComment.value.trim()) return Promise.resolve(false);
+    return run(async (issueId, isCurrent) => {
+      if ([...newComment.value.trim()].length > 10_000 || newComment.value.includes('\0')) {
+        error.value = '评论最多 10,000 个字符，且须符合反馈格式。';
+        return false;
+      }
+      if (!(await images.upload(newComment)) || !isCurrent()) return false;
+      const comment = await commentOnIssue(issueId, newComment.value);
+      if (isCurrent() && issue.value) {
+        const comments = [...issue.value.comments, comment];
+        issue.value = { ...issue.value, comments, comment_count: comments.length };
+        newComment.value = '';
+        images.clear();
+      }
+      return true;
+    }, '提交评论失败，请检查反馈状态和评论内容后重试。');
+  }
+
+  return {
+    id,
+    issue,
+    authors,
+    loading,
+    failure,
+    load,
+    busy,
+    error,
+    user,
+    manage,
+    closed,
+    canEdit,
+    canComment,
+    ownsOpenIssue,
+    update,
+    remove,
+    removeComment,
+    newComment,
+    images,
+    submitComment,
+  };
+}

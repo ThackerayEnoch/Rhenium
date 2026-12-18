@@ -1,0 +1,55 @@
+import { apiClient } from '@/api/client';
+import { unwrap } from '@/api/errors';
+import type { components, operations } from '@/api/generated/schema';
+
+type Schemas = components['schemas'];
+export type MonitorOverview = Schemas['MonitorOverviewDto'];
+export type SystemHealth = Schemas['SystemHealthDto'];
+export type ErrorSummary = Schemas['SystemErrorLogSummaryDto'];
+export type ErrorDetail = Schemas['SystemErrorLogDetailDto'];
+export type OperationLog = Schemas['OperationLogDto'];
+export type MonitorErrorQuery = NonNullable<
+  operations['monitor_list_errors']['parameters']['query']
+>;
+export type OperationLogQuery = NonNullable<
+  operations['monitor_operation_logs']['parameters']['query']
+>;
+
+function required<T>(data: T | null | undefined): T {
+  if (data == null) throw new Error('API response did not include data');
+  return data;
+}
+
+export async function getMonitorOverview(tzOffsetMins: number) {
+  return required(
+    unwrap(
+      await apiClient.GET('/api/admin/monitor/overview', {
+        params: { query: { tz_offset_mins: tzOffsetMins } },
+      }),
+    ),
+  );
+}
+
+export async function getSystemHealth() {
+  return required(unwrap(await apiClient.GET('/api/admin/monitor/system')));
+}
+
+export async function listMonitorErrors(query: MonitorErrorQuery) {
+  return required(unwrap(await apiClient.GET('/api/admin/monitor/errors', { params: { query } })));
+}
+
+export async function getMonitorError(id: number) {
+  return required(
+    unwrap(
+      await apiClient.GET('/api/admin/monitor/errors/{id}', {
+        params: { path: { id } },
+      }),
+    ),
+  );
+}
+
+export async function listOperationLogs(query: OperationLogQuery) {
+  return required(
+    unwrap(await apiClient.GET('/api/admin/monitor/operation-logs', { params: { query } })),
+  );
+}

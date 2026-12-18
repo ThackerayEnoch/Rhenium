@@ -7,6 +7,7 @@ import type { MenuItem } from 'primevue/menuitem';
 import StyleClass from 'primevue/styleclass';
 import { useAuthSession } from '@/features/auth/injection';
 import { useLayout } from './layout';
+import { useAdminMenu } from './admin/menu';
 
 const vStyleclass = StyleClass;
 const { toggleDarkMode, isDarkTheme } = useLayout();
@@ -20,21 +21,52 @@ const activeMenu = computed(() => {
       return 'home';
     case 'Problems':
     case 'Problem':
+    case 'ContestProblem':
       return 'problems';
+    case 'Submissions':
+    case 'Submission':
+      return 'statuses';
+    case 'Contests':
+    case 'Contest':
+    case 'ContestProblems':
+    case 'ContestSubmissions':
+    case 'ContestRank':
+    case 'ContestAnnouncements':
+    case 'Clarifications':
+    case 'Clarification':
+      return 'homeworks';
+    case 'Issues':
+    case 'NewIssue':
+    case 'Issue':
+      return 'issues';
     case 'Ranking':
       return 'ranking';
   }
 });
-const items: MenuItem[] = [
+const { firstPage: adminPage } = useAdminMenu();
+const items = computed<MenuItem[]>(() => [
   { label: '首页', name: 'home', icon: 'pi pi-home', root: true, route: '/' },
   { label: '题目', name: 'problems', icon: 'pi pi-book', root: true, route: '/problems' },
   { label: '排行榜', name: 'ranking', root: true, route: '/ranking' },
-  ...Array.from({ length: 4 }, () => ({
-    disabled: true,
-    class: 'hidden lg:block',
-    reserved: true,
-  })),
-];
+  {
+    label: '评测',
+    name: 'statuses',
+    icon: 'pi pi-check-circle',
+    root: true,
+    route: '/submissions',
+  },
+  { label: '比赛', name: 'homeworks', icon: 'pi pi-trophy', root: true, route: '/contests' },
+  { label: '反馈', name: 'issues', icon: 'fas fa-bug', root: true, route: '/issues' },
+  adminPage.value
+    ? {
+        label: '管理',
+        name: 'admin',
+        icon: 'pi pi-cog',
+        root: true,
+        route: { name: adminPage.value.page, query: adminPage.value.query },
+      }
+    : { disabled: true, class: 'hidden lg:block', reserved: true },
+]);
 const menuAttributes: MegaMenuPassThroughOptions = {
   item: ({ context }) => (context?.item?.reserved ? { 'aria-hidden': 'true' } : {}),
 };

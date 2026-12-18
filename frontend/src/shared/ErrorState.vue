@@ -5,9 +5,10 @@ import { appError } from '@/app/errors';
 
 const router = useRouter();
 
-function returnHome() {
-  appError.value = false;
-  void router.push('/');
+async function returnHome() {
+  const current = router.currentRoute.value;
+  if (current.name !== 'Home' || current.fullPath !== '/') await router.push('/');
+  if (router.currentRoute.value.name === 'Home') appError.value = false;
 }
 </script>
 

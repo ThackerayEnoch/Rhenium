@@ -64,3 +64,10 @@ The V03 pages and field-by-field mapping are proposed in `frontend/docs/v03-revi
 ## V04 scope approval
 
 The V04 problem catalog/detail plan is recorded in `frontend/docs/v04-review.md`. The user approved preserving the legacy two-column layout and field ordering without a new layout, pruning unsupported personal verdicts/author/submission actions, selecting random problems only from real API-returned IDs, and allowing a safe math-display implementation. V04 uses only public problem/detail/tag contracts; code editing and submission remain V05.
+
+
+## V04 closeout review
+
+The user accepted the Chinese document language and its measured font-width differences. Preserve keyboard tag filtering and copy feedback, and update the sidebar on problem-link focus. Restore the legacy transient topic-access warning for three seconds.
+
+Directly migrate the legacy generic 403 and 404 templates and scoped styles. Keep the 403 in the portal shell and the 404 at the standalone outlet. Use Rhenium in each footer and omit the unverified log claim. Let the 403 return to a prior in-app entry or to the root on direct entry. The 404 returns to the root. Both actions are keyboard-accessible. Preserve Rhenium's sanitized application error and loading fallbacks.

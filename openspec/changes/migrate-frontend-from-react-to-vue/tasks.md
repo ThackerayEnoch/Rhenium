@@ -5,17 +5,17 @@
 - [x] 1.1 Trace the old shell and each currently registered page to its mounted source or document where no equivalent exists. Verify the source, destination, binding, and exception inventory in `frontend/docs/v00-findings.md`.
 - [x] 1.2 Reconcile the direct migration rule and acceptance sequence in the frontend guide, progress tracker, visual baseline, and this Change. Keep historical checks distinguishable from the current plan.
 - [x] 1.3 Record the user's review of unsupported navigation items, brand and account menu in `frontend/docs/v00-findings.md`.
-- [ ] 1.4 Resolve remaining page-level visual or interaction trade-offs before modifying the affected area. The V01 ranking link, session Toast, footer and keyboard decisions are recorded in `frontend/docs/v00-findings.md`.
+- [x] 1.4 Resolve remaining page-level visual or interaction trade-offs before modifying the affected area. The V01 ranking link, session Toast, footer and keyboard decisions are recorded in `frontend/docs/v00-findings.md`.
 
 ## 2. V01–V04 classic restoration
 
 - [x] 2.1 Restore `AppLayout.vue` and `AppTopBar.vue`, the separate auth shell, and their actual presentation dependencies. Confirm the three MegaMenu slots, stylesheet order, brand and menu geometry, and existing session events.
 - [x] 2.2 Compare both running shells in the agreed roles and themes at desktop, mobile, and both sides of the old breakpoints. Retain paired screenshots and results for expansion, click-away, navigation, highlighting, and keyboard behavior before moving to individual pages.
 - [x] 2.3 Restore the V02 auth pages. Verify login and safe redirects, registration policy, and both password flows with focused browser regression and per-page comparison. Record source-free pages and approved decisions.
-- [ ] 2.4 Restore the V03 portal and V04 problem views. Verify existing fetch/retry, pagination, filters, profiles, rendering, and samples with focused regression and per-page comparison. Retain screenshots and record decisions for differences.
-  - The V03 portal comparison is recorded in `frontend/docs/v03.md`. The V04 views, comparison, and pending visual and interaction decisions are recorded in `frontend/docs/v04.md`.
-- [ ] 2.5 Restore the V01 status pages and compare their route behavior and presentation. Verify application loading and error fallback at the existing view outlet.
-- [ ] 2.6 Run the frontend and read-only contract checks below, record actual command results and unsupported comparisons in `frontend/docs/acceptance.md`, and review the scoped diff. The V05+ work stays in its planned batches.
+- [x] 2.4 Restore the V03 portal and V04 problem views. Verify existing fetch/retry, pagination, filters, profiles, rendering, and samples with focused regression and per-page comparison. Retain screenshots and record decisions for differences.
+  - The V03 portal comparison is recorded in `frontend/docs/v03.md`. The V04 views, comparison, and final visual and interaction decisions are recorded in `frontend/docs/v04.md`.
+- [x] 2.5 Restore the V01 status pages and compare their route behavior and presentation. Verify application loading and error fallback at the existing view outlet.
+- [x] 2.6 Run the frontend and read-only contract checks below, record actual command results and unsupported comparisons in `frontend/docs/acceptance.md`, and review the scoped diff. The V05+ work stays in its planned batches.
 
 ## Original V00 — Framework migration baseline (historical)
 
@@ -56,7 +56,7 @@
 
 - [x] V04: reproduce the legacy problem list/detail two-column layout and data ordering at `/problems` and `/problems/:problemId`.
 - [x] V04: implement typed public problem/tag API consumers, URL-backed keyword/tag/page state, safe random navigation, detail states, sample copy, and sanitized problem content.
-- [ ] V04: run focused browser checks, contract checks, and visual/keyboard review; document residual risks and obtain V04 acceptance.
+- [x] V04: run focused browser checks, contract checks, and visual/keyboard review; document residual risks and obtain V04 acceptance.
 - [ ] Migrate each subsequently approved workflow batch from the reviewed V00 roadmap, including normal, loading, empty, error, unauthenticated, and unauthorized cases as applicable.
 - [ ] Validate data/actions/permissions against the same Rhenium contracts and current behavior, and follow the reviewed presentation plan for the batch.
 - [ ] Close each batch with documented tests, visual/keyboard review, uncovered cases, and human approval before the next batch.

@@ -10,6 +10,8 @@ export interface ClassicPageDefinition {
   portalLayout?: boolean;
 }
 
+const contestShell = () => import('./pages/contests/homeworkDetail.vue');
+
 export const classicPages = {
   Home: {
     path: '/',
@@ -70,6 +72,166 @@ export const classicPages = {
     component: () => import('./pages/problems/ProblemPage.vue'),
     requiresAuth: true,
     portalLayout: true,
+  },
+  Submissions: {
+    path: '/submissions',
+    component: () => import('./pages/submissions/StatusIndex.vue'),
+    portalLayout: true,
+  },
+  Submission: {
+    path: '/submissions/:submissionId',
+    component: () => import('./pages/submissions/StatusDetail.vue'),
+    portalLayout: true,
+  },
+  Contests: {
+    path: '/contests',
+    component: () => import('./pages/contests/homeworkIndex.vue'),
+    portalLayout: true,
+  },
+  Contest: { path: '/contests/:contestId', component: contestShell, portalLayout: true },
+  ContestProblems: {
+    path: '/contests/:contestId/problems',
+    component: contestShell,
+    portalLayout: true,
+  },
+  ContestProblem: {
+    path: '/contests/:contestId/problems/:seq',
+    component: () => import('./pages/contests/ContestProblemPage.vue'),
+    portalLayout: true,
+  },
+  ContestSubmissions: {
+    path: '/contests/:contestId/submissions',
+    component: contestShell,
+    portalLayout: true,
+  },
+  ContestRank: { path: '/contests/:contestId/rank', component: contestShell, portalLayout: true },
+  ContestAnnouncements: {
+    path: '/contests/:contestId/announcements',
+    component: contestShell,
+    portalLayout: true,
+  },
+  Clarifications: {
+    path: '/contests/:contestId/clarifications',
+    component: contestShell,
+    requiresAuth: true,
+    portalLayout: true,
+  },
+  Clarification: {
+    path: '/contests/:contestId/clarifications/:threadId',
+    component: contestShell,
+    requiresAuth: true,
+    portalLayout: true,
+  },
+  Issues: {
+    path: '/issues',
+    component: () => import('./pages/issues/IssueReport.vue'),
+    portalLayout: true,
+  },
+  NewIssue: {
+    path: '/issues/new',
+    component: () => import('./pages/issues/IssueCreate.vue'),
+    requiresAuth: true,
+    portalLayout: true,
+  },
+  Issue: {
+    path: '/issues/:issueId',
+    component: () => import('./pages/issues/IssueDetail.vue'),
+    portalLayout: true,
+  },
+  AdminProblems: {
+    path: '/admin/problems',
+    component: () => import('./pages/admin/problem/ProblemList.vue'),
+    requiresAuth: true,
+  },
+  NewProblem: {
+    path: '/admin/problems/new',
+    component: () => import('./pages/admin/problem/ProblemCreate.vue'),
+    requiresAuth: true,
+  },
+  EditProblem: {
+    path: '/admin/problems/:problemId/edit',
+    component: () => import('./pages/admin/problem/ProblemEditView.vue'),
+    requiresAuth: true,
+  },
+  Testcases: {
+    path: '/admin/problems/:problemId/testcases',
+    component: () => import('./pages/admin/problem/ProblemTestCase.vue'),
+    requiresAuth: true,
+  },
+  Tags: {
+    path: '/admin/tags',
+    component: () => import('./pages/admin/problem/TagList.vue'),
+    requiresAuth: true,
+  },
+  Rejudge: {
+    path: '/admin/rejudge',
+    component: () => import('./pages/admin/judge/RejudgeView.vue'),
+    requiresAuth: true,
+  },
+  AdminContests: {
+    path: '/admin/contests',
+    component: () => import('./pages/admin/contest/ContestList.vue'),
+    requiresAuth: true,
+  },
+  NewContest: {
+    path: '/admin/contests/new',
+    component: () => import('./pages/admin/contest/ContestCreate.vue'),
+    requiresAuth: true,
+  },
+  EditContest: {
+    path: '/admin/contests/:contestId/edit',
+    component: () => import('./pages/admin/contest/ContestEdit.vue'),
+    requiresAuth: true,
+  },
+  ContestStats: {
+    path: '/admin/contests/:contestId/statistics',
+    component: () => import('./pages/admin/contest/ContestStatistics.vue'),
+    requiresAuth: true,
+  },
+  AdminDashboard: {
+    path: '/admin/dashboard',
+    component: () => import('./pages/admin/monitor/DashboardView.vue'),
+    requiresAuth: true,
+  },
+  AdminNotices: {
+    path: '/admin/notices',
+    component: () => import('./pages/admin/notice/NoticeList.vue'),
+    requiresAuth: true,
+  },
+  Users: {
+    path: '/admin/users',
+    component: () => import('./pages/admin/user/UserList.vue'),
+    requiresAuth: true,
+  },
+  UserImport: {
+    path: '/admin/users/import',
+    component: () => import('./pages/admin/user/UserImport.vue'),
+    requiresAuth: true,
+  },
+  IpStrategies: {
+    path: '/admin/users/ip-strategies',
+    component: () => import('./pages/admin/user/UserIPWhitelist.vue'),
+    requiresAuth: true,
+  },
+  OnlineUsers: {
+    path: '/admin/users/online',
+    component: () => import('./pages/admin/user/OnlineUsers.vue'),
+    requiresAuth: true,
+  },
+  LoginLogs: {
+    path: '/admin/users/login-logs',
+    component: () => import('./pages/admin/user/LoginLog.vue'),
+    requiresAuth: true,
+  },
+  Roles: {
+    path: '/admin/roles',
+    component: () => import('./pages/admin/perm/PermManage.vue'),
+    requiresAuth: true,
+  },
+  Permissions: {
+    path: '/admin/permissions',
+    component: () => import('./pages/admin/perm/PermItem.vue'),
+    requiresAuth: true,
   },
   Forbidden: {
     path: '/forbidden',
