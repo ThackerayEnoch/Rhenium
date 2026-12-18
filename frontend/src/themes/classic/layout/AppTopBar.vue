@@ -34,6 +34,10 @@ const activeMenu = computed(() => {
     case 'Clarifications':
     case 'Clarification':
       return 'homeworks';
+    case 'Issues':
+    case 'NewIssue':
+    case 'Issue':
+      return 'issues';
     case 'Ranking':
       return 'ranking';
   }
@@ -50,11 +54,8 @@ const items: MenuItem[] = [
     route: '/submissions',
   },
   { label: '比赛', name: 'homeworks', icon: 'pi pi-trophy', root: true, route: '/contests' },
-  ...Array.from({ length: 2 }, () => ({
-    disabled: true,
-    class: 'hidden lg:block',
-    reserved: true,
-  })),
+  { label: '反馈', name: 'issues', icon: 'fas fa-bug', root: true, route: '/issues' },
+  { disabled: true, class: 'hidden lg:block', reserved: true },
 ];
 const menuAttributes: MegaMenuPassThroughOptions = {
   item: ({ context }) => (context?.item?.reserved ? { 'aria-hidden': 'true' } : {}),

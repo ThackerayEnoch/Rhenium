@@ -1,0 +1,67 @@
+import { reactive, ref, toRef } from 'vue';
+import type { CreateIssue, Issue } from './api';
+import { issueError } from './api';
+import { useIssueImages } from './images';
+
+export function useIssueForm(
+  initial: Issue | undefined,
+  save: (value: CreateIssue) => Promise<boolean>,
+) {
+  const formData = reactive({
+    title: initial?.title ?? '',
+    description: initial?.description ?? '',
+    tag_ids: initial?.tags.map(({ id }) => id) ?? [],
+    priority: initial?.priority ?? 0,
+  });
+  const errors = reactive({ title: '', description: '' });
+  const submitting = ref(false);
+  const error = ref('');
+  const images = useIssueImages();
+
+  function validateField(field: keyof typeof errors) {
+    const text = formData[field];
+    if (field === 'title') {
+      errors.title = !text.trim()
+        ? '标题不能为空'
+        : [...text.trim()].length > 64 || text.includes('\0')
+          ? '标题最多 64 个字符，且须符合反馈格式。'
+          : '';
+    } else {
+      errors.description =
+        text.includes('\0') || [...text].length > 10_000
+          ? '详细描述最多 10,000 个字符，且须符合反馈格式。'
+          : '';
+    }
+  }
+
+  async function submit() {
+    if (submitting.value) return false;
+    error.value = '';
+    validateField('title');
+    validateField('description');
+    if (errors.title || errors.description) return false;
+    if (formData.tag_ids.length > 10) {
+      error.value = '最多选择 10 个标签。';
+      return false;
+    }
+    submitting.value = true;
+    try {
+      if (!(await images.upload(toRef(formData, 'description')))) return false;
+      validateField('description');
+      if (errors.description) return false;
+      return await save({
+        title: formData.title.trim(),
+        description: formData.description,
+        tag_ids: formData.tag_ids,
+        priority: formData.priority,
+      });
+    } catch (reason) {
+      error.value = issueError(reason, '无法保存反馈，请检查输入并重试。');
+      return false;
+    } finally {
+      submitting.value = false;
+    }
+  }
+
+  return { formData, errors, error, submitting, images, validateField, submit };
+}

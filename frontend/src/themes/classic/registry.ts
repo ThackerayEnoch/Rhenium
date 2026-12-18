@@ -116,6 +116,22 @@ export const classicPages = {
     requiresAuth: true,
     portalLayout: true,
   },
+  Issues: {
+    path: '/issues',
+    component: () => import('./pages/issues/IssueReport.vue'),
+    portalLayout: true,
+  },
+  NewIssue: {
+    path: '/issues/new',
+    component: () => import('./pages/issues/IssueCreate.vue'),
+    requiresAuth: true,
+    portalLayout: true,
+  },
+  Issue: {
+    path: '/issues/:issueId',
+    component: () => import('./pages/issues/IssueDetail.vue'),
+    portalLayout: true,
+  },
   Forbidden: {
     path: '/forbidden',
     component: () => import('./pages/ForbiddenPage.vue'),

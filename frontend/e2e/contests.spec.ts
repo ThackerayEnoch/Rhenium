@@ -146,8 +146,11 @@ test('old contest hall keeps field positions and uses current search, navigation
       new URL(req.url()).searchParams.get('keyword') === '春季',
   );
   await page.getByPlaceholder('请输入比赛名').press('Enter');
-  await request;
-  await page.locator('.p-paginator-next').press('Enter');
+  const search = await request;
+  await search.response();
+  const nextPage = page.locator('.p-paginator-next');
+  await expect(nextPage).toBeEnabled();
+  await nextPage.press('Enter');
   await expect(page).toHaveURL(/page=2/);
   await page.getByRole('link', { name: '春季竞赛' }).press('Enter');
   await expect(page.getByRole('heading', { name: '比赛简介' })).toBeVisible();
@@ -403,6 +406,7 @@ test('mobile keyboard navigation opens and highlights the competition menu item'
   await expect(menu.getByRole('link', { name: '比赛' })).toHaveAttribute('aria-current', 'page');
   await menu.focus();
   await page.keyboard.press('End');
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/contests');
   await expect(menu).toBeHidden();

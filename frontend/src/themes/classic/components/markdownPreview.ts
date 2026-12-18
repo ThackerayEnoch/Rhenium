@@ -14,6 +14,9 @@ config({
 
 export function registerMarkdownPreview(id: string, render: (source: string) => string) {
   renderers.set(id, render);
+  return () => {
+    if (renderers.get(id) === render) renderers.delete(id);
+  };
 }
 
 export function registerIndexedMarkdownPreview(prefix: string, render: (source: string) => string) {

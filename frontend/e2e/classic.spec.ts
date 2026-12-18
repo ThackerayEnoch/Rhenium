@@ -117,6 +117,7 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
     '排行榜',
     '评测',
     '比赛',
+    '反馈',
   ]);
   await navigation.focus();
   await page.keyboard.press('Home');
@@ -138,6 +139,7 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
     '排行榜',
     '评测',
     '比赛',
+    '反馈',
   ]);
   await navigation.getByRole('link', { name: '排行榜' }).click();
   await expect(page).toHaveURL('/ranking');
@@ -149,6 +151,7 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
   await hamburger.press('Enter');
   await navigation.focus();
   await page.keyboard.press('End');
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/submissions');

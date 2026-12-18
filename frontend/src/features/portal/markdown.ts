@@ -30,13 +30,12 @@ markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
   const token = tokens[index];
   const rawSrc = token?.attrGet('src');
   const src = typeof rawSrc === 'string' ? rawSrc : '';
-  if (
-    !token ||
-    !/^\/api\/uploads\/(?:site|contest)\/[A-Za-z0-9._-]+$/.test(src) ||
-    !src.startsWith(`/api/uploads/${env?.imageScope}/`) ||
-    src.includes('..')
-  ) {
-    return renderer.renderInline(token?.children ?? [], options, env);
+  if (!token) return '';
+  const draftIndex = typeof env?.draftIndex === 'function' ? env.draftIndex(src) : undefined;
+  if (typeof draftIndex === 'number') {
+    token.attrSet('data-local-image', String(draftIndex));
+  } else if (typeof env?.allowImage !== 'function' || !env.allowImage(src)) {
+    return renderer.renderInline(token.children ?? [], options, env);
   }
   return defaultImage
     ? defaultImage(tokens, index, options, env, renderer)
@@ -78,13 +77,51 @@ export function renderPortalMarkdown(
   source: string,
   imageScope: 'site' | 'contest' | null,
 ): string {
-  const generated = markdown.render(source, { imageScope });
-  return DOMPurify.sanitize(generated, {
+  return renderSafeMarkdown(
+    source,
+    (src) =>
+      /^\/api\/uploads\/(?:site|contest)\/[A-Za-z0-9._-]+$/.test(src) &&
+      src.startsWith(`/api/uploads/${imageScope}/`) &&
+      !src.includes('..'),
+  );
+}
+
+export function renderSafeMarkdown(
+  source: string,
+  allowImage: (src: string) => boolean,
+  localImage?: (src: string) => boolean,
+): string {
+  const draftUrls: string[] = [];
+  const generated = markdown.render(source, {
+    allowImage,
+    draftIndex: localImage
+      ? (src: string) =>
+          src.startsWith('blob:') && localImage(src) ? draftUrls.push(src) - 1 : undefined
+      : undefined,
+  });
+  const config = {
     ALLOWED_TAGS: allowedTags,
     ALLOWED_ATTR: ['alt', 'class', 'href', 'rel', 'src', 'target', 'title'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
     FORBID_TAGS: ['form', 'input', 'style', 'svg', 'math', 'iframe', 'video', 'audio'],
     FORBID_ATTR: ['style', 'id', 'name', 'onerror', 'onclick'],
+  };
+  if (!localImage) return DOMPurify.sanitize(generated, config);
+
+  const template = document.createElement('template');
+  const fragment = DOMPurify.sanitize(generated, {
+    ...config,
+    ADD_ATTR: ['data-local-image'],
+    RETURN_DOM_FRAGMENT: true,
   });
+  if (!fragment) return '';
+  for (const img of fragment.querySelectorAll('img[data-local-image]')) {
+    const index = img.getAttribute('data-local-image');
+    const src = index === null ? undefined : draftUrls[Number(index)];
+    if (src) img.setAttribute('src', src);
+    img.removeAttribute('data-local-image');
+  }
+  template.content.append(fragment);
+  return template.innerHTML;
 }

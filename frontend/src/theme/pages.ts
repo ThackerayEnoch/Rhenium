@@ -21,6 +21,9 @@ export const pageIds = [
   'ContestAnnouncements',
   'Clarifications',
   'Clarification',
+  'Issues',
+  'NewIssue',
+  'Issue',
   'Forbidden',
   'NotFound',
 ] as const;
