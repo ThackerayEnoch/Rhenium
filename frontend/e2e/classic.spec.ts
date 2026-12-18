@@ -111,7 +111,13 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
   await page.goto('/');
 
   const navigation = page.getByRole('menubar', { name: '主导航' });
-  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜', '评测']);
+  await expect(navigation.getByRole('menuitem')).toHaveText([
+    '首页',
+    '题目',
+    '排行榜',
+    '评测',
+    '比赛',
+  ]);
   await navigation.focus();
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowRight');
@@ -126,7 +132,13 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
   const hamburger = page.locator('.p-megamenu-button');
   await expect(navigation).toBeHidden();
   await hamburger.press('Enter');
-  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜', '评测']);
+  await expect(navigation.getByRole('menuitem')).toHaveText([
+    '首页',
+    '题目',
+    '排行榜',
+    '评测',
+    '比赛',
+  ]);
   await navigation.getByRole('link', { name: '排行榜' }).click();
   await expect(page).toHaveURL('/ranking');
   await expect(navigation).toBeHidden();
@@ -137,6 +149,7 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
   await hamburger.press('Enter');
   await navigation.focus();
   await page.keyboard.press('End');
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/submissions');
   await expect(navigation).toBeHidden();

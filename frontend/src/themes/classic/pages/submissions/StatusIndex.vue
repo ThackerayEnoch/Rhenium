@@ -15,8 +15,11 @@ import {
   statusMap,
 } from './presentation';
 
+const { contestId } = defineProps<{ contestId?: number }>();
+
 const {
   rows,
+  contestSequence,
   loading,
   failed,
   cursor,
@@ -29,7 +32,7 @@ const {
   goPrevious,
   goNext,
   reload,
-} = useSubmissionCatalog();
+} = useSubmissionCatalog(contestId);
 const { languageName } = useSubmissionLanguages();
 
 // Use the original PrimeVue controls with cursor callbacks in its paginator slot.
@@ -112,6 +115,15 @@ const pageReport = computed(() => {
             >
               P{{ slotProps.data.problem_id }}
             </RouterLink>
+            <RouterLink
+              v-else-if="contestId !== undefined && contestSequence.has(slotProps.data.problem_id)"
+              :to="{
+                name: 'ContestProblem',
+                params: { contestId, seq: contestSequence.get(slotProps.data.problem_id) },
+              }"
+              class="text-blue-400 hover:text-blue-600 truncate"
+              >P{{ slotProps.data.problem_id }}</RouterLink
+            >
             <span v-else>P{{ slotProps.data.problem_id }}</span>
           </template>
         </Column>

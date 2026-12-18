@@ -31,24 +31,38 @@ function submissionError(error: unknown) {
 }
 
 export function createSubmissionWorkspace(auth: AuthSession) {
-  const drafts = shallowReactive(new Map<number, Draft>());
+  const drafts = shallowReactive(new Map<string, Draft>());
   const activeUser = computed(() =>
     auth.state.status === 'authenticated' ? auth.state.user?.id : undefined,
   );
 
   const dispose = watch(activeUser, () => drafts.clear(), { flush: 'sync' });
 
-  function open(problemId: number) {
+  function draftKey(problemId: number, contestId?: number) {
+    return contestId === undefined ? String(problemId) : `${contestId}:${problemId}`;
+  }
+
+  function getDraft(problemId: number, contestId?: number) {
+    return drafts.get(draftKey(problemId, contestId));
+  }
+
+  function open(problemId: number, contestId?: number) {
     if (activeUser.value === undefined) return undefined;
-    const existing = drafts.get(problemId);
+    const key = draftKey(problemId, contestId);
+    const existing = drafts.get(key);
     if (existing) return existing;
     const draft = shallowReactive<Draft>({ code: '', submitting: false });
-    drafts.set(problemId, draft);
+    drafts.set(key, draft);
     return draft;
   }
 
-  async function submit(problemId: number, languages: readonly Language[]) {
-    const draft = drafts.get(problemId);
+  async function submit(
+    problemId: number,
+    languages: readonly Pick<Language, 'id'>[],
+    contestId?: number,
+  ) {
+    const key = draftKey(problemId, contestId);
+    const draft = drafts.get(key);
     if (!draft || activeUser.value === undefined || draft.submitting) return;
     const language = languages.find((choice) => choice.id === draft.language);
     if (!language || !draft.code.trim() || draft.code.includes('\0')) {
@@ -66,21 +80,22 @@ export function createSubmissionWorkspace(auth: AuthSession) {
     try {
       const { submit_id, status } = await submitCode({
         problem_id: problemId,
+        contest_id: contestId,
         language_id: language.id,
         code: draft.code,
       });
-      if (drafts.get(problemId) !== draft) return;
+      if (drafts.get(key) !== draft) return;
       draft.result = { submit_id, status };
       draft.resultOpen = true;
     } catch (error) {
-      if (drafts.get(problemId) !== draft) return;
+      if (drafts.get(key) !== draft) return;
       draft.error = submissionError(error);
     } finally {
       draft.submitting = false;
     }
   }
 
-  return { activeUser, drafts, open, submit, dispose };
+  return { activeUser, getDraft, open, submit, dispose };
 }
 
 export const submissionWorkspaceKey: InjectionKey<ReturnType<typeof createSubmissionWorkspace>> =

@@ -30,7 +30,12 @@ markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
   const token = tokens[index];
   const rawSrc = token?.attrGet('src');
   const src = typeof rawSrc === 'string' ? rawSrc : '';
-  if (!token || !/^\/api\/uploads\/site\/[A-Za-z0-9._-]+$/.test(src) || src.includes('..')) {
+  if (
+    !token ||
+    !/^\/api\/uploads\/(?:site|contest)\/[A-Za-z0-9._-]+$/.test(src) ||
+    !src.startsWith(`/api/uploads/${env?.imageScope}/`) ||
+    src.includes('..')
+  ) {
     return renderer.renderInline(token?.children ?? [], options, env);
   }
   return defaultImage
@@ -66,7 +71,14 @@ const allowedTags = [
 ];
 
 export function renderNoticeMarkdown(source: string): string {
-  const generated = markdown.render(source);
+  return renderPortalMarkdown(source, 'site');
+}
+
+export function renderPortalMarkdown(
+  source: string,
+  imageScope: 'site' | 'contest' | null,
+): string {
+  const generated = markdown.render(source, { imageScope });
   return DOMPurify.sanitize(generated, {
     ALLOWED_TAGS: allowedTags,
     ALLOWED_ATTR: ['alt', 'class', 'href', 'rel', 'src', 'target', 'title'],

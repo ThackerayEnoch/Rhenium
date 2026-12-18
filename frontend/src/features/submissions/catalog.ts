@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { getLineup } from '@/features/contests/api';
 import { useAuthSession } from '@/features/auth/injection';
 import {
   listLanguages,
@@ -26,13 +27,36 @@ export function useSubmissionLanguages() {
   return { languageName };
 }
 
-export function useSubmissionCatalog() {
+export function useSubmissionCatalog(contestId?: number) {
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
   const page = ref<SubmissionPage>();
   const loading = ref(true);
   const failed = ref(false);
+  const contestSequence = ref(new Map<number, number>());
+  if (contestId !== undefined) {
+    const request = computed(() => auth.state.user?.id);
+    let lineupVersion = 0;
+    watch(
+      request,
+      async () => {
+        const revision = ++lineupVersion;
+        contestSequence.value = new Map();
+        try {
+          const lineup = await getLineup(contestId);
+          if (revision === lineupVersion)
+            contestSequence.value = new Map(lineup.map((row) => [row.problem_id, row.display_seq]));
+        } catch {
+          // Submission rows still supply the real problem ID.
+        }
+      },
+      { immediate: true, flush: 'sync' },
+    );
+    onScopeDispose(() => {
+      lineupVersion += 1;
+    });
+  }
   const cursor = computed(() => positiveId(route.query.cursor));
   const pageTrail = ref<(number | null)[]>();
   const mine = computed(() => route.query.mine === 'true' && auth.state.status === 'authenticated');
@@ -80,6 +104,7 @@ export function useSubmissionCatalog() {
       const result = await listSubmissions({
         size: pageSize,
         cursor: cursor.value,
+        contest_id: contestId,
         problem_id: positiveId(route.query.problem_id),
         user_id: positiveId(route.query.user_id),
         language_id: positiveId(route.query.language_id),
@@ -126,7 +151,8 @@ export function useSubmissionCatalog() {
 
   function setMine(value: boolean) {
     const target = {
-      name: 'Submissions',
+      name: contestId === undefined ? 'Submissions' : 'ContestSubmissions',
+      params: contestId === undefined ? {} : { contestId },
       query: { ...route.query, mine: value ? 'true' : undefined, cursor: undefined },
     };
     if (value && auth.state.status !== 'authenticated') {
@@ -139,6 +165,8 @@ export function useSubmissionCatalog() {
   watch(
     [() => route.fullPath, () => auth.state.user?.id],
     () => {
+      if (route.name !== (contestId === undefined ? 'Submissions' : 'ContestSubmissions')) return;
+      if (contestId !== undefined && positiveId(route.params.contestId) !== contestId) return;
       readNavigation();
       void reload(true);
     },
@@ -150,6 +178,7 @@ export function useSubmissionCatalog() {
 
   return {
     rows,
+    contestSequence,
     loading,
     failed,
     cursor,

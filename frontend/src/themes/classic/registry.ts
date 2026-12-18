@@ -10,6 +10,8 @@ export interface ClassicPageDefinition {
   portalLayout?: boolean;
 }
 
+const contestShell = () => import('./pages/contests/homeworkDetail.vue');
+
 export const classicPages = {
   Home: {
     path: '/',
@@ -73,6 +75,45 @@ export const classicPages = {
   Submission: {
     path: '/submissions/:submissionId',
     component: () => import('./pages/submissions/StatusDetail.vue'),
+    portalLayout: true,
+  },
+  Contests: {
+    path: '/contests',
+    component: () => import('./pages/contests/homeworkIndex.vue'),
+    portalLayout: true,
+  },
+  Contest: { path: '/contests/:contestId', component: contestShell, portalLayout: true },
+  ContestProblems: {
+    path: '/contests/:contestId/problems',
+    component: contestShell,
+    portalLayout: true,
+  },
+  ContestProblem: {
+    path: '/contests/:contestId/problems/:seq',
+    component: () => import('./pages/contests/ContestProblemPage.vue'),
+    portalLayout: true,
+  },
+  ContestSubmissions: {
+    path: '/contests/:contestId/submissions',
+    component: contestShell,
+    portalLayout: true,
+  },
+  ContestRank: { path: '/contests/:contestId/rank', component: contestShell, portalLayout: true },
+  ContestAnnouncements: {
+    path: '/contests/:contestId/announcements',
+    component: contestShell,
+    portalLayout: true,
+  },
+  Clarifications: {
+    path: '/contests/:contestId/clarifications',
+    component: contestShell,
+    requiresAuth: true,
+    portalLayout: true,
+  },
+  Clarification: {
+    path: '/contests/:contestId/clarifications/:threadId',
+    component: contestShell,
+    requiresAuth: true,
     portalLayout: true,
   },
   Forbidden: {

@@ -2,7 +2,8 @@ import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
-import { getProblem, type ProblemDetail } from '@/features/problems/api';
+import { getLineup } from '@/features/contests/api';
+import { getProblem } from '@/features/problems/api';
 import { getPublicProfile } from '@/features/portal/api';
 import { getSubmission, type SubmissionDetail } from './api';
 import { isJudging, positiveId, useSubmissionPolling } from './progress';
@@ -11,7 +12,7 @@ export function useSubmissionDetail() {
   const route = useRoute();
   const auth = useAuthSession();
   const submission = ref<SubmissionDetail>();
-  const problem = ref<ProblemDetail>();
+  const problem = ref<{ title: string; contestSequence?: number }>();
   const nickname = ref<string>();
   const loading = ref(true);
   const failure = ref<'not-found' | 'forbidden' | 'failed'>();
@@ -79,8 +80,13 @@ export function useSubmissionDetail() {
   }
 
   async function loadLabels(record: SubmissionDetail, request: number) {
-    // Practice metadata cannot resolve a contest-only problem safely.
-    const problemRequest = record.contest_id == null ? getProblem(record.problem_id) : undefined;
+    const problemRequest =
+      record.contest_id == null
+        ? getProblem(record.problem_id)
+        : getLineup(record.contest_id).then((rows) => {
+            const row = rows.find(({ problem_id }) => problem_id === record.problem_id);
+            return row ? { title: row.title, contestSequence: row.display_seq } : undefined;
+          });
     const [problemResult, userResult] = await Promise.allSettled([
       problemRequest,
       getPublicProfile(record.user_id),

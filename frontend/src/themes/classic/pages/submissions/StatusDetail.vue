@@ -26,6 +26,18 @@ const { submission, problem, nickname, loading, failure, reload, pollFailed, ret
 const { languageName } = useSubmissionLanguages();
 const toast = useToast();
 const source = ref<HTMLElement>();
+const problemTarget = computed(() => {
+  const record = submission.value;
+  if (!record || !problem.value) return undefined;
+  if (record.contest_id == null)
+    return { name: 'Problem', params: { problemId: record.problem_id } };
+  return problem.value.contestSequence === undefined
+    ? undefined
+    : {
+        name: 'ContestProblem',
+        params: { contestId: record.contest_id, seq: problem.value.contestSequence },
+      };
+});
 const problemLabel = computed(() => problem.value?.title || `P${submission.value?.problem_id}`);
 const authorLabel = computed(() => nickname.value || String(submission.value?.user_id ?? ''));
 function isAbnormal(status: JudgeStatus) {
@@ -162,8 +174,8 @@ watchPostEffect(() => {
         </template>
         <template #body="slotProps">
           <RouterLink
-            v-if="problem"
-            :to="{ name: 'Problem', params: { problemId: slotProps.data.problem_id } }"
+            v-if="problemTarget"
+            :to="problemTarget"
             class="text-blue-400 hover:text-blue-600 truncate"
           >
             {{ problemLabel }}

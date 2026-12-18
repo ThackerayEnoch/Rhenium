@@ -11,12 +11,20 @@ import Dialog from 'primevue/dialog';
 import Dropdown from 'primevue/dropdown';
 import ProgressSpinner from 'primevue/progressspinner';
 import { useToast } from 'primevue/usetoast';
-import type { ProblemDetail } from '@/features/problems/api';
+import type { Language } from '@/features/submissions/api';
 import { isJudging, useSubmissionPolling } from '@/features/submissions/progress';
 import { useSubmissionWorkspace } from '@/features/submissions/workspace';
 import { formatMemory, statusClassMap, statusMap } from '../submissions/presentation';
 
-const { problem } = defineProps<{ problem: ProblemDetail }>();
+const {
+  problem,
+  contestId,
+  submitAllowed = true,
+} = defineProps<{
+  problem: { id: number; languages: readonly Pick<Language, 'id' | 'name'>[] };
+  contestId?: number;
+  submitAllowed?: boolean;
+}>();
 const emit = defineEmits<{ settled: [problemId: number] }>();
 const router = useRouter();
 const route = useRoute();
@@ -27,7 +35,7 @@ const visible = ref(false);
 const submitTrigger = ref<InstanceType<typeof Button>>();
 const lang = cpp();
 const extensions = shallowRef([oneDark]);
-const draft = computed(() => workspace.drafts.get(problem.id));
+const draft = computed(() => workspace.getDraft(problem.id, contestId));
 const submissionStatus = computed(() => draft.value?.result);
 const showStatusDialog = computed({
   get: () => draft.value?.resultOpen ?? false,
@@ -39,7 +47,17 @@ function openInNewTab(location: RouteLocationRaw) {
   window.open(router.resolve(location).href, '_blank', 'noopener');
 }
 
-const records = computed(() => ({ name: 'Submissions', query: { problem_id: problem.id } }));
+const records = computed(() => ({
+  name: contestId === undefined ? 'Submissions' : 'ContestSubmissions',
+  params: contestId === undefined ? {} : { contestId },
+  query: { problem_id: problem.id },
+}));
+const problemList = computed(() =>
+  contestId === undefined
+    ? { name: 'Problems' }
+    : { name: 'ContestProblems', params: { contestId } },
+);
+const rank = computed(() => ({ name: 'ContestRank', params: { contestId } }));
 
 const pendingIds = computed(() => {
   const current = submissionStatus.value;
@@ -52,7 +70,8 @@ const { error: pollingError, retry } = useSubmissionPolling(pendingIds, (status)
 });
 
 function openEditor() {
-  const current = workspace.open(problem.id);
+  if (!submitAllowed) return;
+  const current = workspace.open(problem.id, contestId);
   if (!current) {
     const redirect = router.resolve({ path: route.path, query: { ...route.query, submit: '1' } });
     void router.push({ name: 'Login', query: { redirect: redirect.fullPath } });
@@ -125,6 +144,7 @@ function rememberEditor(state: EditorState) {
   <div class="mt-4 space-y-2">
     <!-- 主要操作按钮 -->
     <Button
+      v-if="submitAllowed"
       ref="submitTrigger"
       class="w-full bg-blue-500 hover:bg-blue-600 text-white font-medium"
       @click="openEditor"
@@ -135,11 +155,27 @@ function rememberEditor(state: EditorState) {
     <!-- 辅助操作按钮组 -->
     <div class="flex flex-wrap gap-2">
       <Button
+        v-if="contestId !== undefined"
+        @click="router.push(rank)"
+        class="flex-1 text-purple-500 hover:text-purple-700 border border-gray-200 font-medium"
+        outlined
+      >
+        排行榜
+      </Button>
+      <Button
         @click="router.push(records)"
         class="flex-1 text-gray-600 hover:text-gray-800 border border-gray-200 font-medium"
         outlined
       >
         提交记录
+      </Button>
+      <Button
+        v-if="contestId !== undefined"
+        @click="router.push(problemList)"
+        class="flex-1 text-green-500 hover:text-green-700 border border-gray-200 font-medium"
+        outlined
+      >
+        返回竞赛
       </Button>
     </div>
   </div>
@@ -153,7 +189,7 @@ function rememberEditor(state: EditorState) {
   >
     <form
       v-if="draft"
-      @submit.prevent="workspace.submit(problem.id, problem.languages)"
+      @submit.prevent="workspace.submit(problem.id, problem.languages, contestId)"
       class="flex flex-col space-y-4"
     >
       <!-- 语言选择 -->
@@ -282,10 +318,18 @@ function rememberEditor(state: EditorState) {
             outlined
           />
           <Button
-            @click="openInNewTab({ name: 'Problems' })"
+            @click="openInNewTab(problemList)"
             label="题目列表"
             class="flex-1"
             severity="warning"
+            outlined
+          />
+          <Button
+            v-if="contestId !== undefined"
+            @click="openInNewTab(rank)"
+            label="查看榜单"
+            class="flex-1"
+            severity="help"
             outlined
           />
           <Button

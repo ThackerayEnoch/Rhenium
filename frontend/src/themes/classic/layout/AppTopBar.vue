@@ -20,10 +20,20 @@ const activeMenu = computed(() => {
       return 'home';
     case 'Problems':
     case 'Problem':
+    case 'ContestProblem':
       return 'problems';
     case 'Submissions':
     case 'Submission':
       return 'statuses';
+    case 'Contests':
+    case 'Contest':
+    case 'ContestProblems':
+    case 'ContestSubmissions':
+    case 'ContestRank':
+    case 'ContestAnnouncements':
+    case 'Clarifications':
+    case 'Clarification':
+      return 'homeworks';
     case 'Ranking':
       return 'ranking';
   }
@@ -39,7 +49,8 @@ const items: MenuItem[] = [
     root: true,
     route: '/submissions',
   },
-  ...Array.from({ length: 3 }, () => ({
+  { label: '比赛', name: 'homeworks', icon: 'pi pi-trophy', root: true, route: '/contests' },
+  ...Array.from({ length: 2 }, () => ({
     disabled: true,
     class: 'hidden lg:block',
     reserved: true,
