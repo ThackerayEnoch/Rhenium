@@ -11,6 +11,10 @@ import { authApi } from '@/features/auth/api';
 import type { AuthApi } from '@/features/auth/session';
 import { createAuthSession } from '@/features/auth/session';
 import { authSessionKey } from '@/features/auth/injection';
+import {
+  createSubmissionWorkspace,
+  submissionWorkspaceKey,
+} from '@/features/submissions/workspace';
 import { zhCN } from '@/themes/classic/locales/zh-cn';
 
 export function createRheniumApp(history?: RouterHistory, api: AuthApi = authApi) {
@@ -19,6 +23,9 @@ export function createRheniumApp(history?: RouterHistory, api: AuthApi = authApi
   const router = createAppRouter(auth, history);
 
   app.provide(authSessionKey, auth);
+  const submissions = createSubmissionWorkspace(auth);
+  app.provide(submissionWorkspaceKey, submissions);
+  app.onUnmount(submissions.dispose);
   router.beforeEach(() => {
     NProgress.start();
   });

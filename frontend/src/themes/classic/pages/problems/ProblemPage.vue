@@ -23,9 +23,10 @@ import Tag from 'primevue/tag';
 import { tagColor } from '@/features/problems/catalog';
 import { useProblemDetails } from '@/features/problems/detail';
 import AccessDenied from '../../components/AccessDenied.vue';
+import ProblemSubmission from './ProblemSubmission.vue';
 import { layoutConfig } from '../../layout/layout';
 
-const { problem, loading, error, loadProblem } = useProblemDetails();
+const { problem, loading, error, loadProblem, refreshCounts } = useProblemDetails();
 const copied = ref(false);
 let copyTimer: number | undefined;
 let copyRequest = 0;
@@ -232,6 +233,7 @@ async function copySample(value: string) {
               }}%
             </span>
           </div>
+          <ProblemSubmission :key="problem.id" :problem="problem" @settled="refreshCounts" />
         </div>
         <!-- 题目标签区域 -->
         <div

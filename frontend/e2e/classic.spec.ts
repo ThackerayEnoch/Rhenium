@@ -111,7 +111,7 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
   await page.goto('/');
 
   const navigation = page.getByRole('menubar', { name: '主导航' });
-  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜']);
+  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜', '评测']);
   await navigation.focus();
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowRight');
@@ -126,10 +126,26 @@ test('classic MegaMenu preserves route order, keyboard activation and mobile dis
   const hamburger = page.locator('.p-megamenu-button');
   await expect(navigation).toBeHidden();
   await hamburger.press('Enter');
-  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜']);
+  await expect(navigation.getByRole('menuitem')).toHaveText(['首页', '题目', '排行榜', '评测']);
   await navigation.getByRole('link', { name: '排行榜' }).click();
   await expect(page).toHaveURL('/ranking');
   await expect(navigation).toBeHidden();
+
+  await page.route('**/api/submissions?**', (route) =>
+    route.fulfill({ json: { code: 'OK', data: { items: [], has_more: false } } }),
+  );
+  await hamburger.press('Enter');
+  await navigation.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/submissions');
+  await expect(navigation).toBeHidden();
+  await hamburger.press('Enter');
+  await expect(navigation.getByRole('link', { name: '评测' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await hamburger.press('Enter');
 
   const account = page.getByRole('button', { name: '打开用户菜单' });
   await account.press('Space');

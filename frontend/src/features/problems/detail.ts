@@ -38,6 +38,19 @@ export function useProblemDetails() {
     }
   }
 
+  async function refreshCounts(id: number) {
+    const version = requestVersion;
+    try {
+      const result = await getProblem(id);
+      if (version === requestVersion && problem.value?.id === id) {
+        problem.value.submission_count = result.submission_count;
+        problem.value.ac_count = result.ac_count;
+      }
+    } catch {
+      // Keep the last server-provided counts when refreshing fails.
+    }
+  }
+
   onScopeDispose(() => {
     requestVersion += 1;
   });
@@ -48,5 +61,5 @@ export function useProblemDetails() {
     { immediate: true },
   );
 
-  return { problem, loading, error, loadProblem };
+  return { problem, loading, error, loadProblem, refreshCounts };
 }

@@ -21,6 +21,9 @@ const activeMenu = computed(() => {
     case 'Problems':
     case 'Problem':
       return 'problems';
+    case 'Submissions':
+    case 'Submission':
+      return 'statuses';
     case 'Ranking':
       return 'ranking';
   }
@@ -29,7 +32,14 @@ const items: MenuItem[] = [
   { label: '首页', name: 'home', icon: 'pi pi-home', root: true, route: '/' },
   { label: '题目', name: 'problems', icon: 'pi pi-book', root: true, route: '/problems' },
   { label: '排行榜', name: 'ranking', root: true, route: '/ranking' },
-  ...Array.from({ length: 4 }, () => ({
+  {
+    label: '评测',
+    name: 'statuses',
+    icon: 'pi pi-check-circle',
+    root: true,
+    route: '/submissions',
+  },
+  ...Array.from({ length: 3 }, () => ({
     disabled: true,
     class: 'hidden lg:block',
     reserved: true,
