@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Router } from 'vue-router';
 
 const unauthorized = { code: 'AUTH_UNAUTHORIZED', message: 'Unauthorized', trace_id: 'e2e' };
 const loginSummary = {
@@ -738,15 +739,62 @@ test('first password retains session, normal change signs out, and logout is ava
   await expect(page.getByRole('link', { name: '登录' })).toBeVisible();
 });
 
-test('forbidden and unknown routes render explicit error states', async ({ page }) => {
+test('classic 403 and 404 use their original outlets and keyboard return actions', async ({
+  page,
+}) => {
   await mockAnonymousSession(page);
   await page.goto('/forbidden');
-  await expect(page.getByText('403', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '返回首页' }).click();
+  await expect(page.getByRole('heading', { name: '访问被拒绝' })).toBeVisible();
+  await expect(page.locator('.layout-topbar')).toBeVisible();
+  await expect(page.locator('.forbidden-body .footer')).toHaveText('Rhenium');
+  await page.getByRole('button', { name: '返回首页' }).press('Enter');
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
+
+  // The public app has no link to the forbidden state. Enter using the existing router.
+  await page.locator('#app').evaluate(async (root) => {
+    const appRoot = root as HTMLElement & {
+      __vue_app__: { config: { globalProperties: { $router: Router } } };
+    };
+    await appRoot.__vue_app__.config.globalProperties.$router.push('/forbidden');
+  });
+  await page.getByRole('button', { name: '返回上一页' }).press('Space');
   await expect(page).toHaveURL('/');
 
   await page.goto('/not-a-rhenium-route');
-  await expect(page.getByText('404', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '页面找不到了' })).toBeVisible();
+  await expect(page.locator('.layout-topbar')).toHaveCount(0);
+  await expect(page.locator('.not-found-body .footer')).toHaveText('Rhenium · 找不到目标');
+  await page.getByRole('link', { name: '返回网站首页' }).press('Enter');
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('.layout-topbar')).toBeVisible();
+});
+
+test('a delayed route shows global progress and a failed view import can return home', async ({
+  page,
+}) => {
+  await mockAnonymousSession(page);
+  let failImport = () => {};
+  const importPending = new Promise<void>((resolve) => {
+    failImport = resolve;
+  });
+  await page.route('**/src/themes/classic/pages/problems/ProblemPage.vue*', async (route) => {
+    await importPending;
+    await route.abort('failed');
+  });
+  const request = page.waitForRequest((entry) => entry.url().includes('/problems/ProblemPage.vue'));
+  await page.goto('/problems/2601', { waitUntil: 'domcontentloaded' });
+  await request;
+  try {
+    await expect(page.locator('#nprogress .bar')).toBeVisible();
+  } finally {
+    failImport();
+  }
+  await expect(page.getByRole('alert')).toContainText('页面暂时无法显示');
+  await expect(page.locator('#nprogress')).toHaveCount(0);
+  await page.getByRole('button', { name: '返回首页' }).press('Enter');
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { name: '系统公告' })).toBeVisible();
 });
 
 test('V04 problem catalog keeps the legacy two-column order and contract fields', async ({
@@ -825,8 +873,10 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
   ]);
   await expect(table.getByText('60%', { exact: true })).toBeVisible();
   await expect(table.getByRole('row').nth(1).getByRole('cell').first()).toBeEmpty();
-  await page.getByRole('link', { name: '最短路' }).hover();
+  await expect(sidebar.getByRole('heading', { name: '最短路' })).toHaveCount(0);
+  await page.getByRole('link', { name: '最短路' }).focus();
   await expect(sidebar.getByRole('heading', { name: '最短路' })).toBeVisible();
+  await page.getByRole('link', { name: '最短路' }).hover();
   const nextPage = page.getByRole('button', { name: 'Next Page' });
   await nextPage.press('Enter');
   await expect(page).toHaveURL(/page=2/);
@@ -953,6 +1003,12 @@ test('V04 problem detail distinguishes forbidden, missing, and retryable results
   await expect(page.getByRole('heading', { name: '访问受限' })).toBeVisible();
   await expect(page.getByText('您没有权限查看此题目, 可能是题目未开放')).toBeVisible();
   await expect(page.getByRole('link', { name: '返回题库' })).toHaveAttribute('href', '/problems');
+  const warning = page
+    .locator('.p-toast-message-warn')
+    .getByText('您没有权限查看此题目', { exact: true });
+  await expect(warning).toBeVisible();
+  await expect(warning).toBeHidden({ timeout: 5000 });
+  await expect(page.getByRole('heading', { name: '访问受限' })).toBeVisible();
   await page.goto('/problems/invalid');
   await expect(page.getByRole('heading', { name: '题目不存在' })).toBeVisible();
 });

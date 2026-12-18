@@ -1,13 +1,29 @@
 <script setup lang="ts">
+import { watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import ProgressSpinner from 'primevue/progressspinner';
+import type { ToastMessageOptions } from 'primevue/toast';
+import { useToast } from 'primevue/usetoast';
 import { useProblemDetails } from '@/features/problems/detail';
 import AccessDenied from '../../components/AccessDenied.vue';
 
 import ProblemStatement from './ProblemStatement.vue';
 
 const { problem, loading, error, loadProblem, refreshCounts } = useProblemDetails();
+const toast = useToast();
+
+watch(error, (reason, _, onCleanup) => {
+  if (reason !== 'forbidden') return;
+  const message: ToastMessageOptions = {
+    severity: 'warn',
+    summary: '提示',
+    detail: '您没有权限查看此题目',
+    life: 3000,
+  };
+  toast.add(message);
+  onCleanup(() => toast.remove(message));
+});
 </script>
 
 <template>

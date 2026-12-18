@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { nextTick } from 'vue';
+import { h, nextTick } from 'vue';
 import { createMemoryHistory } from 'vue-router';
 import { createRheniumApp } from './createApp';
 import { pageIds } from '@/theme/pages';
@@ -90,6 +90,63 @@ describe('classic application foundation', () => {
     await mounted.router.push('/change-password');
     await nextTick();
     expect(mounted.router.currentRoute.value.path).toBe('/change-password');
+  });
+
+  it('renders the shell loading fallback before an asynchronous view is ready', async () => {
+    let reveal = () => {};
+    const view = new Promise<void>((resolve) => {
+      reveal = resolve;
+    });
+    mounted = createRheniumApp(createMemoryHistory(), fakeAuthApi());
+    mounted.router.addRoute({
+      path: '/test-loading-view',
+      component: {
+        async setup() {
+          await view;
+          return () => h('h1', '测试页面已加载');
+        },
+      },
+    });
+    await mounted.router.push('/test-loading-view');
+    root = document.createElement('div');
+    document.body.append(root);
+    mounted.app.mount(root);
+
+    expect(root.querySelector('.layout-main [role="status"]')?.textContent).toContain('正在加载');
+    reveal();
+    await vi.waitFor(() =>
+      expect(root?.querySelector('.layout-main h1')?.textContent).toBe('测试页面已加载'),
+    );
+    expect(root.querySelector('.layout-main [role="status"]')).toBeNull();
+  });
+
+  it('contains a rendering failure in the shell and recovers through the home action', async () => {
+    mounted = createRheniumApp(createMemoryHistory(), fakeAuthApi());
+    mounted.router.addRoute({
+      path: '/test-failing-view',
+      component: {
+        render() {
+          throw new Error('internal rendering failure fixture');
+        },
+      },
+    });
+    await mounted.router.push('/test-failing-view');
+    root = document.createElement('div');
+    document.body.append(root);
+    mounted.app.mount(root);
+
+    await vi.waitFor(() =>
+      expect(root?.querySelector('.layout-main [role="alert"]')?.textContent).toContain(
+        '页面暂时无法显示',
+      ),
+    );
+    expect(root.textContent).not.toContain('internal rendering failure fixture');
+    root.querySelector<HTMLButtonElement>('.layout-main [role="alert"] button')?.click();
+    await vi.waitFor(() =>
+      expect(root?.querySelector('.layout-main h2')?.textContent).toContain('系统公告'),
+    );
+    expect(mounted.router.currentRoute.value.path).toBe('/');
+    expect(root.querySelector('.layout-main [role="alert"]')).toBeNull();
   });
 
   it('renders the forbidden and catch-all routes as distinct states', async () => {

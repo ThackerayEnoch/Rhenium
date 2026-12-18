@@ -22,7 +22,8 @@ onErrorCaptured(() => {
   <Toast />
   <Toast position="bottom-right" group="bl" />
   <SessionAlerts />
-  <component :is="route.meta.authLayout ? AuthIndex : AppLayout">
+  <RouterView v-if="route.meta.pageId === 'NotFound' && !appError" />
+  <component v-else :is="route.meta.authLayout ? AuthIndex : AppLayout">
     <ErrorState v-if="appError" />
     <Suspense v-else>
       <RouterView />
