@@ -1,5 +1,6 @@
 import { createApp } from 'vue';
 import PrimeVue from 'primevue/config';
+import ConfirmationService from 'primevue/confirmationservice';
 import ToastService from 'primevue/toastservice';
 import NProgress from 'nprogress';
 import Aura from '@primeuix/themes/aura';
@@ -49,6 +50,7 @@ export function createRheniumApp(history?: RouterHistory, api: AuthApi = authApi
   });
 
   app.use(ToastService);
+  app.use(ConfirmationService);
 
   return { app, router, auth };
 }

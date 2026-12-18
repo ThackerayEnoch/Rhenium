@@ -5,6 +5,7 @@ import {
   type RouterHistory,
 } from 'vue-router';
 import type { AuthSession } from '@/features/auth/session';
+import { canOpenAdminPage, isAdminPage } from '@/features/admin/access';
 import { safeReturnPath } from '@/features/auth/session';
 import type { PageId } from '@/theme/pages';
 import { classicPages, type ClassicPageDefinition } from '@/themes/classic/registry';
@@ -47,6 +48,9 @@ export function createAppRouter(
     }
     if (to.meta.requiresAuth && auth.state.status !== 'authenticated') {
       return { path: '/login', query: { redirect: to.fullPath } };
+    }
+    if (isAdminPage(to.meta.pageId) && !canOpenAdminPage(auth.state.user, to.meta.pageId)) {
+      return { name: 'Forbidden' };
     }
     return true;
   });

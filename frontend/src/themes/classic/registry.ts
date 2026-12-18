@@ -132,6 +132,41 @@ export const classicPages = {
     component: () => import('./pages/issues/IssueDetail.vue'),
     portalLayout: true,
   },
+  Users: {
+    path: '/admin/users',
+    component: () => import('./pages/admin/user/UserList.vue'),
+    requiresAuth: true,
+  },
+  UserImport: {
+    path: '/admin/users/import',
+    component: () => import('./pages/admin/user/UserImport.vue'),
+    requiresAuth: true,
+  },
+  IpStrategies: {
+    path: '/admin/users/ip-strategies',
+    component: () => import('./pages/admin/user/UserIPWhitelist.vue'),
+    requiresAuth: true,
+  },
+  OnlineUsers: {
+    path: '/admin/users/online',
+    component: () => import('./pages/admin/user/OnlineUsers.vue'),
+    requiresAuth: true,
+  },
+  LoginLogs: {
+    path: '/admin/users/login-logs',
+    component: () => import('./pages/admin/user/LoginLog.vue'),
+    requiresAuth: true,
+  },
+  Roles: {
+    path: '/admin/roles',
+    component: () => import('./pages/admin/perm/PermManage.vue'),
+    requiresAuth: true,
+  },
+  Permissions: {
+    path: '/admin/permissions',
+    component: () => import('./pages/admin/perm/PermItem.vue'),
+    requiresAuth: true,
+  },
   Forbidden: {
     path: '/forbidden',
     component: () => import('./pages/ForbiddenPage.vue'),

@@ -1,0 +1,31 @@
+import type { AuthUser } from '@/features/auth/session';
+import type { PageId } from '@/theme/pages';
+
+const pagePermissions = {
+  Users: ['user:view:all'],
+  UserImport: ['user:create'],
+  IpStrategies: ['whitelist:view', 'whitelist:manage'],
+  OnlineUsers: ['online:view'],
+  LoginLogs: ['login_log:view'],
+  Roles: ['role:view', 'role:view:all'],
+  Permissions: ['perm:view'],
+} as const satisfies Partial<Record<PageId, readonly string[]>>;
+
+export type AdminPage = keyof typeof pagePermissions;
+
+export function isAdminPage(page: unknown): page is AdminPage {
+  return typeof page === 'string' && Object.hasOwn(pagePermissions, page);
+}
+
+export function isSysadmin(user: AuthUser | null): boolean {
+  return !!user?.roles.some((role) => (typeof role === 'string' ? role : role.code) === 'sysadmin');
+}
+
+export function hasAdminPermission(user: AuthUser | null, permission: string): boolean {
+  return !!user && (user.perms.includes(permission) || isSysadmin(user));
+}
+
+export function canOpenAdminPage(user: AuthUser | null, page: AdminPage): boolean {
+  if (page === 'Roles' && user?.perms.some((code) => code.startsWith('role:view:'))) return true;
+  return pagePermissions[page].some((code) => hasAdminPermission(user, code));
+}

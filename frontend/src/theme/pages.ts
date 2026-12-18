@@ -24,6 +24,13 @@ export const pageIds = [
   'Issues',
   'NewIssue',
   'Issue',
+  'Users',
+  'UserImport',
+  'IpStrategies',
+  'OnlineUsers',
+  'LoginLogs',
+  'Roles',
+  'Permissions',
   'Forbidden',
   'NotFound',
 ] as const;

@@ -7,6 +7,7 @@ import type { MenuItem } from 'primevue/menuitem';
 import StyleClass from 'primevue/styleclass';
 import { useAuthSession } from '@/features/auth/injection';
 import { useLayout } from './layout';
+import { useAdminMenu } from './admin/menu';
 
 const vStyleclass = StyleClass;
 const { toggleDarkMode, isDarkTheme } = useLayout();
@@ -42,7 +43,8 @@ const activeMenu = computed(() => {
       return 'ranking';
   }
 });
-const items: MenuItem[] = [
+const { firstPage: adminPage } = useAdminMenu();
+const items = computed<MenuItem[]>(() => [
   { label: '首页', name: 'home', icon: 'pi pi-home', root: true, route: '/' },
   { label: '题目', name: 'problems', icon: 'pi pi-book', root: true, route: '/problems' },
   { label: '排行榜', name: 'ranking', root: true, route: '/ranking' },
@@ -55,8 +57,16 @@ const items: MenuItem[] = [
   },
   { label: '比赛', name: 'homeworks', icon: 'pi pi-trophy', root: true, route: '/contests' },
   { label: '反馈', name: 'issues', icon: 'fas fa-bug', root: true, route: '/issues' },
-  { disabled: true, class: 'hidden lg:block', reserved: true },
-];
+  adminPage.value
+    ? {
+        label: '管理',
+        name: 'admin',
+        icon: 'pi pi-cog',
+        root: true,
+        route: { name: adminPage.value.page, query: adminPage.value.query },
+      }
+    : { disabled: true, class: 'hidden lg:block', reserved: true },
+]);
 const menuAttributes: MegaMenuPassThroughOptions = {
   item: ({ context }) => (context?.item?.reserved ? { 'aria-hidden': 'true' } : {}),
 };
