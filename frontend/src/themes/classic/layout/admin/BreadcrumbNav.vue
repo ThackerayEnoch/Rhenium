@@ -22,6 +22,11 @@ const breadcrumbs = computed(() => {
       return [{ label: '题目管理' }, { label: '测试点管理' }];
     case 'Rejudge':
       return branch;
+    case 'NewContest':
+      return [{ label: '作业管理' }, { label: '创建作业' }];
+    case 'EditContest':
+    case 'ContestStats':
+      return [];
   }
   return branch.slice(0, -1);
 });

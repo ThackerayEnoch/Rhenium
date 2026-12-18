@@ -22,6 +22,7 @@
     "@fortawesome/fontawesome-free": "6.7.2",
     "@primeuix/themes": "^1.2.5",
     "@primevue/icons": "4.5.5",
+    "chart.js": "^4.6.3",
     "dompurify": "^3.5.1",
     "katex": "^0.16.47",
     "markdown-it": "^15.1.0",

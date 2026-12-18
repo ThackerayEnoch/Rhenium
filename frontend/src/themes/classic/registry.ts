@@ -162,6 +162,26 @@ export const classicPages = {
     component: () => import('./pages/admin/judge/RejudgeView.vue'),
     requiresAuth: true,
   },
+  AdminContests: {
+    path: '/admin/contests',
+    component: () => import('./pages/admin/contest/ContestList.vue'),
+    requiresAuth: true,
+  },
+  NewContest: {
+    path: '/admin/contests/new',
+    component: () => import('./pages/admin/contest/ContestCreate.vue'),
+    requiresAuth: true,
+  },
+  EditContest: {
+    path: '/admin/contests/:contestId/edit',
+    component: () => import('./pages/admin/contest/ContestEdit.vue'),
+    requiresAuth: true,
+  },
+  ContestStats: {
+    path: '/admin/contests/:contestId/statistics',
+    component: () => import('./pages/admin/contest/ContestStatistics.vue'),
+    requiresAuth: true,
+  },
   Users: {
     path: '/admin/users',
     component: () => import('./pages/admin/user/UserList.vue'),
