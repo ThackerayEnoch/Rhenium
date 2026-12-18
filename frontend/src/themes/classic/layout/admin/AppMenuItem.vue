@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import type { AdminMenuItem } from './menu';
+import { adminMenuPage, type AdminMenuItem } from './menu';
 
 const {
   item,
@@ -43,7 +43,10 @@ function toggle() {
     </a>
     <router-link
       v-else
-      :class="{ 'active-route': route.name === item.page && route.query.mode === item.query?.mode }"
+      :class="{
+        'active-route':
+          adminMenuPage(route.name) === item.page && route.query.mode === item.query?.mode,
+      }"
       tabindex="0"
       @click="activeItem = itemKey"
       :to="{ name: item.page, query: item.query }"

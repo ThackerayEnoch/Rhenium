@@ -11,7 +11,20 @@ const home = computed(() =>
     ? { icon: 'pi pi-home', route: { name: firstPage.value.page, query: firstPage.value.query } }
     : undefined,
 );
-const breadcrumbs = computed(() => trail(route.name).slice(0, -1));
+const breadcrumbs = computed(() => {
+  const branch = trail(route.name);
+  switch (route.name) {
+    case 'NewProblem':
+      return [{ label: '题目管理' }, { label: '创建题目' }];
+    case 'EditProblem':
+      return [{ label: '题目管理' }, { label: '题目编辑' }];
+    case 'Testcases':
+      return [{ label: '题目管理' }, { label: '测试点管理' }];
+    case 'Rejudge':
+      return branch;
+  }
+  return branch.slice(0, -1);
+});
 </script>
 
 <template>

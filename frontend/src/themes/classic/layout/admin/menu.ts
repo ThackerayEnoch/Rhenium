@@ -23,6 +23,15 @@ const sections: readonly AdminSection[] = [
     label: '常规管理',
     items: [
       {
+        label: '题目管理',
+        icon: 'pi pi-book',
+        items: [
+          { label: '题目列表', icon: 'pi pi-list', page: 'AdminProblems' },
+          { label: '创建题目', icon: 'pi pi-plus', page: 'NewProblem' },
+          { label: '标签管理', icon: 'pi pi-tags', page: 'Tags' },
+        ],
+      },
+      {
         label: '用户管理',
         icon: 'pi pi-users',
         items: [
@@ -51,6 +60,7 @@ const sections: readonly AdminSection[] = [
           { label: '登录日志', icon: 'pi pi-history', page: 'LoginLogs' },
         ],
       },
+      { label: '代码重判', icon: 'pi pi-refresh', page: 'Rejudge' },
     ],
   },
   {
@@ -95,6 +105,10 @@ function firstLeaf(items: readonly AdminMenuItem[]): AdminLeaf | undefined {
   }
 }
 
+export function adminMenuPage(page: unknown) {
+  return page === 'EditProblem' || page === 'Testcases' ? 'AdminProblems' : page;
+}
+
 export function useAdminMenu() {
   const auth = useAuthSession();
 
@@ -114,7 +128,7 @@ export function useAdminMenu() {
 
   const menu = computed(() => visibleItems(sections));
   const firstPage = computed(() => firstLeaf(menu.value));
-  return { menu, firstPage, trail: (page: unknown) => findTrail(menu.value, page) };
+  return { menu, firstPage, trail: (page: unknown) => findTrail(menu.value, adminMenuPage(page)) };
 }
 
 export type { AdminMenuItem };

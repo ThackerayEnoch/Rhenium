@@ -2,6 +2,12 @@ import type { AuthUser } from '@/features/auth/session';
 import type { PageId } from '@/theme/pages';
 
 const pagePermissions = {
+  AdminProblems: ['problem:view:all'],
+  NewProblem: ['problem:create'],
+  EditProblem: ['problem:view:all'],
+  Testcases: ['problem:testcase:manage', 'problem:testcase:manage:all'],
+  Tags: ['tag:manage'],
+  Rejudge: ['judge:rejudge'],
   Users: ['user:view:all'],
   UserImport: ['user:create'],
   IpStrategies: ['whitelist:view', 'whitelist:manage'],
@@ -27,5 +33,13 @@ export function hasAdminPermission(user: AuthUser | null, permission: string): b
 
 export function canOpenAdminPage(user: AuthUser | null, page: AdminPage): boolean {
   if (page === 'Roles' && user?.perms.some((code) => code.startsWith('role:view:'))) return true;
+  if (page === 'EditProblem' && !canUpdateProblem(user)) return false;
   return pagePermissions[page].some((code) => hasAdminPermission(user, code));
+}
+
+export function canUpdateProblem(user: AuthUser | null, owner?: number): boolean {
+  return (
+    hasAdminPermission(user, 'problem:update:all') ||
+    (hasAdminPermission(user, 'problem:update') && (owner === undefined || user?.id === owner))
+  );
 }

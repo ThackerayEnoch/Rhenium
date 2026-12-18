@@ -132,6 +132,36 @@ export const classicPages = {
     component: () => import('./pages/issues/IssueDetail.vue'),
     portalLayout: true,
   },
+  AdminProblems: {
+    path: '/admin/problems',
+    component: () => import('./pages/admin/problem/ProblemList.vue'),
+    requiresAuth: true,
+  },
+  NewProblem: {
+    path: '/admin/problems/new',
+    component: () => import('./pages/admin/problem/ProblemCreate.vue'),
+    requiresAuth: true,
+  },
+  EditProblem: {
+    path: '/admin/problems/:problemId/edit',
+    component: () => import('./pages/admin/problem/ProblemEditView.vue'),
+    requiresAuth: true,
+  },
+  Testcases: {
+    path: '/admin/problems/:problemId/testcases',
+    component: () => import('./pages/admin/problem/ProblemTestCase.vue'),
+    requiresAuth: true,
+  },
+  Tags: {
+    path: '/admin/tags',
+    component: () => import('./pages/admin/problem/TagList.vue'),
+    requiresAuth: true,
+  },
+  Rejudge: {
+    path: '/admin/rejudge',
+    component: () => import('./pages/admin/judge/RejudgeView.vue'),
+    requiresAuth: true,
+  },
   Users: {
     path: '/admin/users',
     component: () => import('./pages/admin/user/UserList.vue'),

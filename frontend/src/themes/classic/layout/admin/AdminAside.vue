@@ -1,13 +1,27 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { RouterLink } from 'vue-router';
 import Image from 'primevue/image';
 import schoolEmblem from '../../assets/ujn.svg';
 import AppMenuItem from './AppMenuItem.vue';
 import { useAdminMenu } from './menu';
 
-const { menu } = useAdminMenu();
+const { menu, trail } = useAdminMenu();
 const activeItem = ref('');
+const route = useRoute();
+
+watch(
+  () => route.name,
+  (page) => {
+    if (page === 'EditProblem' || page === 'Testcases') {
+      activeItem.value = trail(page)
+        .map((item) => item.label)
+        .join('/');
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

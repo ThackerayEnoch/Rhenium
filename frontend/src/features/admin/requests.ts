@@ -10,7 +10,7 @@ export function useAdminActor() {
   return { user, permits: (permission: string) => hasAdminPermission(user.value, permission) };
 }
 
-function useAdminError() {
+export function useAdminError() {
   const auth = useAuthSession();
   const route = useRoute();
   const router = useRouter();
@@ -22,6 +22,11 @@ function useAdminError() {
         void router.replace({ name: 'Login', query: { redirect: route.fullPath } });
       }
       const details: Partial<Record<string, string>> = {
+        PROBLEM_ALREADY_EXISTS: '展示 ID 已存在。',
+        PROBLEM_LOCKED_BY_ACTIVE_CONTEST: '题目仍用于未结束的可见竞赛，当前不能公开。',
+        PERM_RESOURCE_OWNERSHIP_REQUIRED: '当前账号无权管理该资源。',
+        PROBLEM_TESTCASE_INVALID: '测试数据未通过校验，请检查文件名、配对及内容。',
+        TAG_ALREADY_EXISTS: '标签名称已存在。',
         USER_ALREADY_EXISTS: '用户名已存在，请核对待提交的数据。',
         VALIDATION_FAILED: '输入未通过服务端校验，请检查内容后重试。',
       };
