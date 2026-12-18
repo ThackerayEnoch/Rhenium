@@ -45,7 +45,9 @@ function toggle() {
       v-else
       :class="{
         'active-route':
-          adminMenuPage(route.name) === item.page && route.query.mode === item.query?.mode,
+          route.name !== 'AdminNotices' &&
+          adminMenuPage(route.name) === item.page &&
+          route.query.mode === item.query?.mode,
       }"
       tabindex="0"
       @click="activeItem = itemKey"

@@ -182,6 +182,16 @@ export const classicPages = {
     component: () => import('./pages/admin/contest/ContestStatistics.vue'),
     requiresAuth: true,
   },
+  AdminDashboard: {
+    path: '/admin/dashboard',
+    component: () => import('./pages/admin/monitor/DashboardView.vue'),
+    requiresAuth: true,
+  },
+  AdminNotices: {
+    path: '/admin/notices',
+    component: () => import('./pages/admin/notice/NoticeList.vue'),
+    requiresAuth: true,
+  },
   Users: {
     path: '/admin/users',
     component: () => import('./pages/admin/user/UserList.vue'),

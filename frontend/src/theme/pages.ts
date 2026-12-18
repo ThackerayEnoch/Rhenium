@@ -34,6 +34,8 @@ export const pageIds = [
   'NewContest',
   'EditContest',
   'ContestStats',
+  'AdminDashboard',
+  'AdminNotices',
   'Users',
   'UserImport',
   'IpStrategies',

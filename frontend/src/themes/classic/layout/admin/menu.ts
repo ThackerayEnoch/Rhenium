@@ -20,6 +20,10 @@ type AdminMenuItem = AdminSection | AdminLeaf;
 
 const sections: readonly AdminSection[] = [
   {
+    label: '数据统计',
+    items: [{ label: '仪表盘', icon: 'pi pi-chart-bar', page: 'AdminDashboard' }],
+  },
+  {
     label: '常规管理',
     items: [
       {
@@ -75,6 +79,7 @@ const sections: readonly AdminSection[] = [
     label: '系统设置',
     icon: 'pi pi-cog',
     items: [
+      { label: '公告管理', icon: 'pi pi-megaphone', page: 'AdminNotices' },
       {
         label: '权限管理',
         icon: 'pi pi-lock',

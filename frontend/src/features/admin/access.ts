@@ -12,6 +12,8 @@ const pagePermissions = {
   NewContest: ['contest:create'],
   EditContest: ['contest:update', 'contest:update:all'],
   ContestStats: ['contest:view:all', 'contest:create', 'contest:update', 'contest:update:all'],
+  AdminDashboard: ['monitor:view'],
+  AdminNotices: ['notice:view'],
   Users: ['user:view:all'],
   UserImport: ['user:create'],
   IpStrategies: ['whitelist:view', 'whitelist:manage'],
