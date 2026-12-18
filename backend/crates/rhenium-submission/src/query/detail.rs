@@ -34,12 +34,14 @@ async fn load(
         .await
         .map_err(AppError::internal)?;
     let row: Projection = sqlx::query_as(
-        "SELECT s.id, s.problem_id, s.user_id, s.contest_id, s.language_id, s.status,
+        "SELECT s.id, s.problem_id, COALESCE(p.title, '') AS problem_title,
+                s.user_id, COALESCE(u.username, '') AS username, s.contest_id, s.language_id, s.status,
                 s.code_bytes, s.time_ms, s.memory_kb, s.created_at, s.judge_version,
                 s.judger_node, s.updated_at, p.visibility, p.code_share AS problem_code_share,
                 p.open_case_result AS problem_open_cases, c.code_share AS contest_code_share,
                 c.open_case_result AS contest_open_cases
            FROM submission s LEFT JOIN problem p ON p.id = s.problem_id
+           LEFT JOIN user_account u ON u.id = s.user_id
            LEFT JOIN contest c ON c.id = s.contest_id WHERE s.id = $1",
     )
     .bind(id)

@@ -45,8 +45,11 @@ export function createAppRouter(
     if (auth.state.status === 'authenticated' && to.meta.guestOnly) {
       return safeReturnPath(to.query.redirect) ?? '/';
     }
-    if (to.meta.requiresAuth && auth.state.status !== 'authenticated') {
-      return { path: '/login', query: { redirect: to.fullPath } };
+    if (!to.meta.guestOnly && auth.state.status !== 'authenticated') {
+      return {
+        path: '/login',
+        query: to.fullPath !== '/' ? { redirect: to.fullPath } : undefined,
+      };
     }
     return true;
   });

@@ -48,7 +48,7 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
     )
     .await?;
     let notice_id = required_id(&notice)?;
-    get(&f.client, f, "/api/notices").await?;
+    get(admin, f, "/api/notices").await?;
     envelope(
         admin
             .put(format!("{}/api/admin/notices/{notice_id}", f.base_url))
@@ -75,7 +75,7 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
     )
     .await?;
     let issue_id = required_id(&issue)?;
-    get(&f.client, f, "/api/issues").await?;
+    get(student, f, "/api/issues").await?;
     get(student, f, "/api/issues").await?;
     envelope(
         admin
@@ -85,7 +85,7 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
     )
     .await?;
 
-    get(&f.client, f, "/api/system/config").await?;
+    get(admin, f, "/api/system/config").await?;
     get(admin, f, "/api/admin/system-configs").await?;
     envelope(
         admin
@@ -110,8 +110,15 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
         .as_str()
         .ok_or("site upload omitted data.url")?;
     assert!(url.starts_with("/api/uploads/site/"));
-    let response = f.client.get(format!("{}{url}", f.base_url)).send().await?;
+    let response = admin.get(format!("{}{url}", f.base_url)).send().await?;
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
+        Some("private, no-store")
+    );
     assert_eq!(
         response
             .headers()
@@ -133,7 +140,7 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
 }
 
 pub(super) async fn problem_journey(f: &Fixture, admin: &Client) -> TestResult<(i64, i64, i64)> {
-    let languages = get(&f.client, f, "/api/languages").await?;
+    let languages = get(admin, f, "/api/languages").await?;
     let languages = languages["data"]
         .as_array()
         .ok_or("languages data must be an array")?;
@@ -194,7 +201,7 @@ pub(super) async fn problem_journey(f: &Fixture, admin: &Client) -> TestResult<(
         .get(format!("{}/api/problems/{hidden_id}", f.base_url))
         .send()
         .await?;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
     problem["title"] = json!("Public E2E Problem");
     problem["display_id"] = json!("E2E-P1");
@@ -207,8 +214,36 @@ pub(super) async fn problem_journey(f: &Fixture, admin: &Client) -> TestResult<(
     )
     .await?;
     let problem_id = required_id(&public)?;
-    get(&f.client, f, "/api/problems").await?;
-    get(&f.client, f, &format!("/api/problems/{problem_id}")).await?;
+    get(admin, f, "/api/problems").await?;
+    let detail = get(admin, f, &format!("/api/problems/{problem_id}")).await?;
+    for field in [
+        "is_solved",
+        "wa_count",
+        "tle_count",
+        "mle_count",
+        "re_count",
+    ] {
+        assert!(
+            detail["data"].get(field).is_some(),
+            "problem detail omitted {field}"
+        );
+    }
+    let admin_problems = get(admin, f, "/api/admin/problems").await?;
+    let problem_ids = admin_problems["data"]["items"]
+        .as_array()
+        .ok_or("admin problem list omitted data.items")?
+        .iter()
+        .map(|problem| {
+            problem["id"]
+                .as_i64()
+                .ok_or("problem id must be an integer")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(
+        problem_ids.windows(2).all(|pair| pair[0] <= pair[1]),
+        "admin problem list must be ordered by ascending id"
+    );
+    assert!(problem_ids.contains(&problem_id));
     let upload = upload_png(f, admin, "problem", "problem.png").await?;
     assert!(upload["data"]["url"]
         .as_str()

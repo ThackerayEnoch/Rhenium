@@ -14,6 +14,7 @@ export const classicPages = {
   Home: {
     path: '/',
     component: () => import('./pages/HomePage.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   Login: {
@@ -37,11 +38,13 @@ export const classicPages = {
   Notice: {
     path: '/notices/:noticeId',
     component: () => import('./pages/portal/NoticePage.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   User: {
     path: '/users/:userId',
     component: () => import('./pages/portal/PublicProfilePage.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   Profile: {
@@ -53,24 +56,29 @@ export const classicPages = {
   Ranking: {
     path: '/ranking',
     component: () => import('./pages/portal/RankingPage.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   Problems: {
     path: '/problems',
     component: () => import('./pages/problems/ProblemsPage.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   Problem: {
     path: '/problems/:problemId',
     component: () => import('./pages/problems/ProblemPage.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   Forbidden: {
     path: '/forbidden',
     component: () => import('./pages/ForbiddenPage.vue'),
+    requiresAuth: true,
   },
   NotFound: {
     path: '/:pathMatch(.*)*',
     component: () => import('./pages/NotFoundPage.vue'),
+    requiresAuth: true,
   },
 } satisfies Record<PageId, ClassicPageDefinition>;

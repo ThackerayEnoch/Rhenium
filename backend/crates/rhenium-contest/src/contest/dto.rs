@@ -38,6 +38,8 @@ pub struct AdminContestQuery {
 pub struct ContestListItemDto {
     pub id: ContestId,
     pub creator_id: UserId,
+    pub creator_username: String,
+    pub creator_nickname: String,
     pub title: String,
     pub access_mode: ContestAccessMode,
     pub is_visible: bool,
@@ -47,6 +49,8 @@ pub struct ContestListItemDto {
     pub has_password: bool,
     pub is_registered: bool,
     pub participant_count: i64,
+    pub problem_count: i64,
+    pub solved_count: i64,
     pub can_manage: bool,
     pub can_edit_core: bool,
     pub server_time: UtcDateTime,

@@ -296,7 +296,7 @@ struct RankRow {
     last_solved_at: Option<UtcDateTime>,
 }
 
-#[utoipa::path(get, operation_id = "user_rank", path = "/api/users/rank", tag = "user", params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query)),
+#[utoipa::path(get, operation_id = "user_rank", path = "/api/users/rank", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query)),
     responses((status = 200, body = ApiResponse<PageData<UserRankItemDto>>)))]
 pub async fn rank(
     State(pool): State<PgPool>,
@@ -362,7 +362,7 @@ async fn load_rank_page(
     Ok(PageData::new(items, total, page.page, page.page_size))
 }
 
-#[utoipa::path(get, path = "/api/users/{id}", tag = "user", params(("id" = UserId, Path)),
+#[utoipa::path(get, path = "/api/users/{id}", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)),
     responses((status = 200, body = ApiResponse<PublicUserProfileDto>), (status = 404, description = "User not found")))]
 pub async fn get_public_profile(
     State(pool): State<PgPool>,

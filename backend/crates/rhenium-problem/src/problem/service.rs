@@ -206,7 +206,7 @@ pub(super) async fn create(
         context,
     )
     .await?;
-    let item = catalog::list_item(&mut tx, id).await?;
+    let item = catalog::list_item(&mut tx, id, Some(actor.user_id)).await?;
     tx.commit().await.map_err(AppError::internal)?;
     Ok(item)
 }
@@ -269,7 +269,7 @@ pub(super) async fn update(
         context,
     )
     .await?;
-    let item = catalog::list_item(&mut tx, id).await?;
+    let item = catalog::list_item(&mut tx, id, Some(actor.user_id)).await?;
     tx.commit().await.map_err(AppError::internal)?;
     Ok(item)
 }

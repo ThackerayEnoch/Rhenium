@@ -40,7 +40,7 @@ where
         perm::NOTICE_MANAGE,
     ))
 }
-#[utoipa::path(get, operation_id = "notice_list_public", path="/api/notices", tag="site_notices", params(("page"=Option<u32>,Query),("page_size"=Option<u32>,Query)), responses((status=200,body=ApiResponse<PageData<dto::NoticeDto>>)))]
+#[utoipa::path(get, operation_id = "notice_list_public", path="/api/notices", tag="site_notices", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("page"=Option<u32>,Query),("page_size"=Option<u32>,Query)), responses((status=200,body=ApiResponse<PageData<dto::NoticeDto>>)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,
@@ -50,7 +50,7 @@ pub async fn list_public(
         service::list_public(pool, cache, page).await?,
     ))
 }
-#[utoipa::path(get, operation_id = "notice_get_public", path="/api/notices/{id}", tag="site_notices", params(("id"=NoticeId,Path)), responses((status=200,body=ApiResponse<dto::NoticeDto>)))]
+#[utoipa::path(get, operation_id = "notice_get_public", path="/api/notices/{id}", tag="site_notices", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id"=NoticeId,Path)), responses((status=200,body=ApiResponse<dto::NoticeDto>)))]
 pub async fn get_public(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,

@@ -45,6 +45,11 @@ pub struct ProblemListItemDto {
     pub judge_version: i64,
     pub submission_count: i32,
     pub ac_count: i32,
+    pub is_solved: bool,
+    pub wa_count: i32,
+    pub tle_count: i32,
+    pub mle_count: i32,
+    pub re_count: i32,
     pub tags: Vec<super::super::tag::TagDto>,
 }
 
@@ -60,6 +65,11 @@ pub(super) struct ProblemListRow {
     pub judge_version: i64,
     pub submission_count: i32,
     pub ac_count: i32,
+    pub is_solved: bool,
+    pub wa_count: i32,
+    pub tle_count: i32,
+    pub mle_count: i32,
+    pub re_count: i32,
 }
 
 impl From<ProblemListRow> for ProblemListItemDto {
@@ -75,6 +85,11 @@ impl From<ProblemListRow> for ProblemListItemDto {
             judge_version: row.judge_version,
             submission_count: row.submission_count,
             ac_count: row.ac_count,
+            is_solved: row.is_solved,
+            wa_count: row.wa_count,
+            tle_count: row.tle_count,
+            mle_count: row.mle_count,
+            re_count: row.re_count,
             tags: Vec::new(),
         }
     }
@@ -110,6 +125,11 @@ pub struct ProblemDetailDto {
     pub judge_version: i64,
     pub submission_count: i32,
     pub ac_count: i32,
+    pub is_solved: bool,
+    pub wa_count: i32,
+    pub tle_count: i32,
+    pub mle_count: i32,
+    pub re_count: i32,
     pub languages: Vec<super::super::language::LanguageDto>,
     pub tags: Vec<super::super::tag::TagDto>,
 }

@@ -69,7 +69,7 @@ async function logout() {
   signingOut.value = true;
   try {
     await auth.logout();
-    await router.replace('/');
+    await router.replace('/login');
   } finally {
     signingOut.value = false;
   }

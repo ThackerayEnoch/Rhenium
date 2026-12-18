@@ -38,12 +38,28 @@ pub(super) async fn run(
     )
     .await?;
     wait_for_accepted(f, student, practice_submit_id).await?;
-    get(
+    let submission_detail = get(
         student,
         f,
         &format!("/api/submissions/{practice_submit_id}"),
     )
     .await?;
+    assert_eq!(
+        submission_detail["data"]["problem_title"],
+        "Public E2E Problem"
+    );
+    assert_eq!(submission_detail["data"]["username"], STUDENT_USERNAME);
+    let submission_list = get(student, f, "/api/submissions?mine=true").await?;
+    let submission = submission_list["data"]["items"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["submit_id"] == practice_submit_id)
+        })
+        .ok_or("submission list omitted the practice submission")?;
+    assert_eq!(submission["problem_title"], "Public E2E Problem");
+    assert_eq!(submission["username"], STUDENT_USERNAME);
     let profile = get(student, f, "/api/users/me").await?;
     assert!(
         profile["data"]["stats"]["solved_count"]
@@ -51,7 +67,7 @@ pub(super) async fn run(
             .ok_or("profile omitted integer data.stats.solved_count")?
             >= 1
     );
-    let problem = get(&f.client, f, &format!("/api/problems/{problem_id}")).await?;
+    let problem = get(student, f, &format!("/api/problems/{problem_id}")).await?;
     assert!(
         problem["data"]["submission_count"]
             .as_i64()
@@ -64,6 +80,7 @@ pub(super) async fn run(
             .ok_or("problem omitted integer data.ac_count")?
             >= 1
     );
+    assert_eq!(problem["data"]["is_solved"], true);
 
     let contest_submit_id =
         submit(f, student, problem_id, contest_language, Some(contest_id)).await?;
@@ -82,6 +99,17 @@ pub(super) async fn run(
     )
     .await?;
     wait_for_accepted(f, student, contest_submit_id).await?;
+    let contest_list = get(student, f, "/api/contests").await?;
+    let contest = contest_list["data"]["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["id"] == contest_id))
+        .ok_or("contest hall omitted the running contest")?;
+    assert_eq!(contest["creator_username"], "e2e_sysadmin");
+    assert!(contest["creator_nickname"].as_str().is_some());
+    assert_eq!(contest["problem_count"], 1);
+    assert_eq!(contest["solved_count"], 1);
+    let overview = get(student, f, &format!("/api/contests/{contest_id}")).await?;
+    assert_eq!(overview["data"]["solved_count"], 1);
     let rank = get(student, f, &format!("/api/contests/{contest_id}/rank")).await?;
     let rows = rank["data"]["rows"]
         .as_array()

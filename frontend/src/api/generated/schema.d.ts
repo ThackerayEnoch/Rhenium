@@ -1819,11 +1819,13 @@ export interface components {
           /** Format: int32 */
           memory_kb: number;
           problem_id: components['schemas']['ProblemId'];
+          problem_title: string;
           status: components['schemas']['JudgeStatus'];
           submit_id: components['schemas']['SubmissionId'];
           /** Format: int32 */
           time_ms: number;
           user_id: components['schemas']['UserId'];
+          username: string;
         }[];
         /** Format: int64 */
         next_cursor?: number | null;
@@ -1996,6 +1998,8 @@ export interface components {
           can_edit_core: boolean;
           can_manage: boolean;
           creator_id: components['schemas']['UserId'];
+          creator_nickname: string;
+          creator_username: string;
           end_time: components['schemas']['UtcDateTime'];
           has_password: boolean;
           id: components['schemas']['ContestId'];
@@ -2004,7 +2008,11 @@ export interface components {
           /** Format: int64 */
           participant_count: number;
           phase: components['schemas']['ContestPhase'];
+          /** Format: int64 */
+          problem_count: number;
           server_time: components['schemas']['UtcDateTime'];
+          /** Format: int64 */
+          solved_count: number;
           start_time: components['schemas']['UtcDateTime'];
           title: string;
         }[];
@@ -2160,6 +2168,7 @@ export interface components {
         /** Format: int64 */
         id: number;
         input_desc?: string | null;
+        is_solved: boolean;
         judge_case_mode: components['schemas']['JudgeCaseMode'];
         judge_mode: string;
         /** Format: int64 */
@@ -2167,8 +2176,12 @@ export interface components {
         languages: components['schemas']['LanguageDto'][];
         /** Format: int32 */
         memory_limit_mb: number;
+        /** Format: int32 */
+        mle_count: number;
         open_case_result: boolean;
         output_desc?: string | null;
+        /** Format: int32 */
+        re_count: number;
         remove_end_blank: boolean;
         /** Format: int32 */
         stack_limit_mb: number;
@@ -2179,7 +2192,11 @@ export interface components {
         time_limit_ms: number;
         title: string;
         /** Format: int32 */
+        tle_count: number;
+        /** Format: int32 */
         visibility: number;
+        /** Format: int32 */
+        wa_count: number;
       };
       message: string;
       trace_id: string;
@@ -2204,11 +2221,16 @@ export interface components {
         display_id?: string | null;
         /** Format: int64 */
         id: number;
+        is_solved: boolean;
         judge_mode: string;
         /** Format: int64 */
         judge_version: number;
         /** Format: int32 */
         memory_limit_mb: number;
+        /** Format: int32 */
+        mle_count: number;
+        /** Format: int32 */
+        re_count: number;
         /** Format: int32 */
         submission_count: number;
         tags: components['schemas']['TagDto'][];
@@ -2216,7 +2238,11 @@ export interface components {
         time_limit_ms: number;
         title: string;
         /** Format: int32 */
+        tle_count: number;
+        /** Format: int32 */
         visibility: number;
+        /** Format: int32 */
+        wa_count: number;
       };
       message: string;
       trace_id: string;
@@ -2818,6 +2844,8 @@ export interface components {
       can_edit_core: boolean;
       can_manage: boolean;
       creator_id: components['schemas']['UserId'];
+      creator_nickname: string;
+      creator_username: string;
       end_time: components['schemas']['UtcDateTime'];
       has_password: boolean;
       id: components['schemas']['ContestId'];
@@ -2826,7 +2854,11 @@ export interface components {
       /** Format: int64 */
       participant_count: number;
       phase: components['schemas']['ContestPhase'];
+      /** Format: int64 */
+      problem_count: number;
       server_time: components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      solved_count: number;
       start_time: components['schemas']['UtcDateTime'];
       title: string;
     };
@@ -2988,11 +3020,13 @@ export interface components {
         /** Format: int32 */
         memory_kb: number;
         problem_id: components['schemas']['ProblemId'];
+        problem_title: string;
         status: components['schemas']['JudgeStatus'];
         submit_id: components['schemas']['SubmissionId'];
         /** Format: int32 */
         time_ms: number;
         user_id: components['schemas']['UserId'];
+        username: string;
       }[];
       /** Format: int64 */
       next_cursor?: number | null;
@@ -3385,6 +3419,7 @@ export interface components {
       /** Format: int64 */
       id: number;
       input_desc?: string | null;
+      is_solved: boolean;
       judge_case_mode: components['schemas']['JudgeCaseMode'];
       judge_mode: string;
       /** Format: int64 */
@@ -3392,8 +3427,12 @@ export interface components {
       languages: components['schemas']['LanguageDto'][];
       /** Format: int32 */
       memory_limit_mb: number;
+      /** Format: int32 */
+      mle_count: number;
       open_case_result: boolean;
       output_desc?: string | null;
+      /** Format: int32 */
+      re_count: number;
       remove_end_blank: boolean;
       /** Format: int32 */
       stack_limit_mb: number;
@@ -3404,7 +3443,11 @@ export interface components {
       time_limit_ms: number;
       title: string;
       /** Format: int32 */
+      tle_count: number;
+      /** Format: int32 */
       visibility: number;
+      /** Format: int32 */
+      wa_count: number;
     };
     ProblemExampleDto: {
       input: string;
@@ -3432,11 +3475,16 @@ export interface components {
       display_id?: string | null;
       /** Format: int64 */
       id: number;
+      is_solved: boolean;
       judge_mode: string;
       /** Format: int64 */
       judge_version: number;
       /** Format: int32 */
       memory_limit_mb: number;
+      /** Format: int32 */
+      mle_count: number;
+      /** Format: int32 */
+      re_count: number;
       /** Format: int32 */
       submission_count: number;
       tags: components['schemas']['TagDto'][];
@@ -3444,7 +3492,11 @@ export interface components {
       time_limit_ms: number;
       title: string;
       /** Format: int32 */
+      tle_count: number;
+      /** Format: int32 */
       visibility: number;
+      /** Format: int32 */
+      wa_count: number;
     };
     ProblemPageDto: {
       items: components['schemas']['ProblemListItemDto'][];
@@ -3726,11 +3778,13 @@ export interface components {
       /** Format: int32 */
       memory_kb: number;
       problem_id: components['schemas']['ProblemId'];
+      problem_title: string;
       status: components['schemas']['JudgeStatus'];
       submit_id: components['schemas']['SubmissionId'];
       /** Format: int32 */
       time_ms: number;
       user_id: components['schemas']['UserId'];
+      username: string;
     };
     SubmissionStatusDto: {
       judger_node?: string | null;

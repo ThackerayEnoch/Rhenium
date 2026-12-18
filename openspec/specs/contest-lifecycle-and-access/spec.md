@@ -7,7 +7,7 @@ Define public contest hall visibility, three-mode enrollment (`public`, `protect
 ## Requirements
 
 ### Requirement: Contest hall and overview enforce visibility, private isolation, and dynamic contest phase
-`GET /api/contests` and `GET /api/contests/{id}` MUST run in `optional_auth` and compute `upcoming`, `running`, or `ended` dynamically from `start_time` and `end_time`. Hidden contests (`is_visible = false`) MUST return HTTP 404 `ErrorCode::ContestNotFound` to non-staff. `private` contests MUST be hidden from uninvited visitors (`403 ContestAccessDenied` on direct overview), and unjoined `protected` overviews MUST omit `description`.
+`GET /api/contests` and `GET /api/contests/{id}` MUST run in the `authenticated` tier, compute `upcoming`/`running`/`ended` dynamically, and include `creator_username`, `creator_nickname`, `problem_count`, and the caller's `solved_count` (distinct contest problems accepted during `[start_time, end_time]`). Hidden contests return HTTP 404 to non-staff; uninvited `private` contests stay hidden (`403` on overview); unjoined `protected` overviews omit `description`.
 
 #### Scenario: Uninvited visitor requests a private or hidden contest
 - **WHEN** a logged-in user outside `contest_user` and contest staff requests a `private` contest overview or a hidden contest
@@ -15,7 +15,11 @@ Define public contest hall visibility, three-mode enrollment (`public`, `protect
 
 #### Scenario: Anonymous visitor browses contest hall
 - **WHEN** an anonymous client requests `GET /api/contests`
-- **THEN** only visible `public` and `protected` contests are listed with their dynamic phase and `has_password` flag
+- **THEN** the API rejects the request with HTTP 401 `AuthUnauthorized` before reaching the handler
+
+#### Scenario: Authenticated visitor browses contest hall
+- **WHEN** an authenticated client requests `GET /api/contests`
+- **THEN** only visible contests accessible to the caller are listed with their dynamic phase, `has_password`, `creator_username`, `creator_nickname`, `problem_count`, and caller `solved_count`
 
 ### Requirement: Contest enrollment enforces access modes, Argon2id passwords, and pre-start or post-end content access
 `POST /api/contests/{id}/join` MUST reject ended contests (`403 ContestEnded`), `private` contests (`403 ContestRegisterClosed`), wrong `protected` passwords (`403 ContestPasswordInvalid` via Argon2id), and duplicate joins (`409 ContestAlreadyRegistered`). Non-staff requests before `start_time` MUST return `403 ContestNotStarted`; ended `public` contests allow open read-only review while `protected` and `private` stay `contest_user`-only.

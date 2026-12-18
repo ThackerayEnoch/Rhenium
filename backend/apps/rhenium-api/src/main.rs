@@ -138,30 +138,28 @@ fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Rout
     let tiers = RouteTiers {
         public: Router::new()
             .route("/health", get(health))
+            .nest("/api/auth", rhenium_user::auth_public_routes::<AppState>()),
+        optional_auth: None,
+        authenticated: Router::new()
             .route("/api-docs/openapi.json", get(openapi_json))
-            .nest("/api/auth", rhenium_user::auth_public_routes::<AppState>())
             .nest("/api/users", rhenium_user::user_public_routes::<AppState>())
             .nest("/api", rhenium_problem::public_routes::<AppState>())
             .nest("/api", rhenium_user::notice_public_routes::<AppState>())
             .nest("/api", rhenium_user::system_public_routes::<AppState>())
-            .nest("/api", rhenium_user::upload_public_routes::<AppState>()),
-        optional_auth: Some(
-            Router::new()
-                .nest("/api", rhenium_user::issue_optional_routes::<AppState>())
-                .nest(
-                    "/api",
-                    rhenium_problem::problem_optional_routes::<AppState>(),
-                )
-                .nest(
-                    "/api",
-                    rhenium_contest::contest_optional_routes::<AppState>(),
-                )
-                .nest(
-                    "/api",
-                    rhenium_submission::submission_optional_routes::<AppState>(),
-                ),
-        ),
-        authenticated: Router::new()
+            .nest("/api", rhenium_user::upload_public_routes::<AppState>())
+            .nest("/api", rhenium_user::issue_optional_routes::<AppState>())
+            .nest(
+                "/api",
+                rhenium_problem::problem_optional_routes::<AppState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_contest::contest_optional_routes::<AppState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_submission::submission_optional_routes::<AppState>(),
+            )
             .nest(
                 "/api/users",
                 rhenium_user::user_authenticated_routes::<AppState>(),

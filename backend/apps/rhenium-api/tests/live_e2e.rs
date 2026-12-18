@@ -149,6 +149,7 @@ impl Fixture {
             "db/migrations/0002_submission_judge_version.sql",
             "db/migrations/0003_submission_intermediate_idx.sql",
             "db/migrations/0004_problem_judge_case_mode.sql",
+            "db/migrations/0005_problem_id_start_1000.sql",
             "db/seed/001_init_rbac_languages.sql",
         ] {
             let sql = tokio::fs::read_to_string(repo_path(path)).await?;
@@ -189,8 +190,8 @@ impl Fixture {
         self.verify_bootstrap_conflict_refused().await?;
         self.start_api(false)?;
         self.wait_until_healthy().await?;
-        health_and_openapi(self).await?;
         let (admin, student) = authentication_lifecycle(self).await?;
+        health_and_openapi(self, &admin).await?;
         admin_and_issues(self, &admin, &student).await?;
         let (problem_id, practice_language, contest_language) =
             problem_journey(self, &admin).await?;
@@ -445,11 +446,16 @@ impl Fixture {
     }
 }
 
-async fn health_and_openapi(f: &Fixture) -> Result<(), Box<dyn std::error::Error>> {
+async fn health_and_openapi(f: &Fixture, admin: &Client) -> Result<(), Box<dyn std::error::Error>> {
     let health = get(&f.client, f, "/health").await?;
     assert_eq!(health["data"], "healthy");
-    let openapi: Value = f
+    let anonymous_openapi = f
         .client
+        .get(format!("{}/api-docs/openapi.json", f.base_url))
+        .send()
+        .await?;
+    assert_eq!(anonymous_openapi.status(), StatusCode::UNAUTHORIZED);
+    let openapi: Value = admin
         .get(format!("{}/api-docs/openapi.json", f.base_url))
         .send()
         .await?

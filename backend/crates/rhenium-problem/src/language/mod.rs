@@ -20,7 +20,7 @@ where
     Router::new().route("/languages", get(list))
 }
 
-#[utoipa::path(get, operation_id = "language_list", path = "/api/languages", tag = "problem", responses((status = 200, body = ApiResponse<Vec<dto::LanguageDto>>)))]
+#[utoipa::path(get, operation_id = "language_list", path = "/api/languages", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), responses((status = 200, body = ApiResponse<Vec<dto::LanguageDto>>)))]
 pub async fn list(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,

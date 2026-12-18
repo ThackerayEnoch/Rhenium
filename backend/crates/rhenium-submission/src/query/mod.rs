@@ -15,7 +15,7 @@ pub use dto::{
 
 #[utoipa::path(
     get, path = "/api/submissions", tag = "submission", params(SubmissionListQuery),
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     responses(
         (status = 200, description = "Submission page", body = ApiResponse<CursorPageData<SubmissionListItemDto>>),
         (status = 400, description = "Invalid filters or cursor"),
@@ -37,7 +37,7 @@ pub async fn list_submissions(
 
 #[utoipa::path(
     get, path = "/api/submissions/{id}", tag = "submission", params(("id" = SubmissionId, Path)),
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     responses(
         (status = 200, description = "Submission detail", body = ApiResponse<SubmissionDetailDto>),
         (status = 400, description = "Invalid submission ID"),
@@ -59,7 +59,7 @@ pub async fn submission_detail(
 
 #[utoipa::path(
     get, path = "/api/submissions/{id}/status", tag = "submission", params(("id" = SubmissionId, Path)),
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     responses(
         (status = 200, description = "Submission progress", body = ApiResponse<SubmissionStatusDto>),
         (status = 400, description = "Invalid submission ID"),

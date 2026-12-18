@@ -48,7 +48,7 @@ where
 
 #[utoipa::path(
     get, path = "/api/contests/{id}/announcements", tag = "contest",
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     params(("id" = ContestId, Path)),
     responses((status = 200, body = ApiResponse<Vec<ContestAnnouncementDto>>))
 )]

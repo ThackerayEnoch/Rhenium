@@ -39,7 +39,7 @@ where
     ))
 }
 
-#[utoipa::path(get, operation_id = "config_list_public", path = "/api/system/config", tag = "system_configuration", responses((status = 200, body = dto::PublicSystemConfigResponse)))]
+#[utoipa::path(get, operation_id = "config_list_public", path = "/api/system/config", tag = "system_configuration", security(("bearer_auth" = []), ("cookie_auth" = [])), responses((status = 200, body = dto::PublicSystemConfigResponse)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,

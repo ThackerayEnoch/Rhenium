@@ -76,33 +76,26 @@ fn group_b_openapi_security_and_schema_references_match_route_tiers() {
             "{method} {path}"
         );
     }
-    for path in ["/api/issues", "/api/issues/{id}"] {
-        assert_eq!(
-            paths[path]["get"]["security"],
-            json!([{"bearer_auth": []}, {"cookie_auth": []}, {}]),
-            "GET {path}"
-        );
-    }
-    let optional_submission = json!([{}, {"bearer_auth": []}, {"cookie_auth": []}]);
     for path in [
         "/api/submissions",
         "/api/submissions/{id}",
         "/api/submissions/{id}/status",
     ] {
-        assert_eq!(
-            paths[path]["get"]["security"], optional_submission,
-            "GET {path}"
-        );
+        assert_eq!(paths[path]["get"]["security"], protected, "GET {path}");
     }
     for path in [
+        "/api/languages",
+        "/api/tags",
         "/api/notices",
         "/api/notices/{id}",
         "/api/system/config",
         "/api/uploads/{category}/{filename}",
+        "/api/users/rank",
+        "/api/users/{id}",
     ] {
         let operation = &paths[path]["get"];
         assert!(operation.is_object(), "GET {path}");
-        assert!(operation.get("security").is_none(), "GET {path}");
+        assert_eq!(operation["security"], protected, "GET {path}");
     }
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(paths.get("/api/submission/ping").is_none());
@@ -659,9 +652,10 @@ async fn group_1_public_routes_and_openapi_metadata_are_governed() {
             .iter()
             .any(|entry| entry == &json!({"cookie_auth": []})));
     }
-    assert!(document["paths"]["/api/languages"]["get"]
-        .get("security")
-        .is_none());
+    assert_eq!(
+        document["paths"]["/api/languages"]["get"]["security"],
+        json!([{"bearer_auth": []}, {"cookie_auth": []}])
+    );
     assert_eq!(counter.load(Ordering::SeqCst), 5);
     drop(app);
     drop(logger);
@@ -973,10 +967,10 @@ async fn problem_route_factories_enforce_auth_permissions_and_openapi_parity() {
     let document: Value = serde_json::to_value(super::openapi::ApiDoc::openapi()).unwrap();
     let paths = document["paths"].as_object().unwrap();
     let problem_operations = [
-        ("get", "/api/languages", None),
-        ("get", "/api/tags", None),
-        ("get", "/api/problems", Some("optional")),
-        ("get", "/api/problems/{id}", Some("optional")),
+        ("get", "/api/languages", Some("protected")),
+        ("get", "/api/tags", Some("protected")),
+        ("get", "/api/problems", Some("protected")),
+        ("get", "/api/problems/{id}", Some("protected")),
         ("get", "/api/admin/tags", Some("protected")),
         ("post", "/api/admin/tags", Some("protected")),
         ("put", "/api/admin/tags/{id}", Some("protected")),
@@ -1199,7 +1193,6 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
 
     let document: Value = serde_json::to_value(super::openapi::ApiDoc::openapi()).unwrap();
     let paths = document["paths"].as_object().unwrap();
-    let optional_security = json!([{}, {"bearer_auth": []}, {"cookie_auth": []}]);
     let protected_security = json!([{"bearer_auth": []}, {"cookie_auth": []}]);
     let optional = [
         ("get", "/api/contests"),
@@ -1211,7 +1204,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
     ];
     for (method, path) in optional {
         assert_eq!(
-            paths[path][method]["security"], optional_security,
+            paths[path][method]["security"], protected_security,
             "{method} {path}"
         );
     }
@@ -1837,6 +1830,101 @@ async fn user_route_state() -> UserRouteState {
         pool_extractions: Arc::new(AtomicUsize::new(0)),
         sessions: SessionStore::in_memory(),
     }
+}
+
+#[tokio::test]
+async fn production_login_wall_rejects_anonymous_business_routes_before_handlers() {
+    let state = user_route_state().await;
+    let (governance, logger, worker, _records) = governance();
+    let tiers = RouteTiers {
+        public: Router::new().route("/health", get(health)).nest(
+            "/api/auth",
+            rhenium_user::auth_public_routes::<UserRouteState>(),
+        ),
+        optional_auth: None,
+        authenticated: Router::new()
+            .route("/api-docs/openapi.json", get(openapi_json))
+            .nest(
+                "/api/users",
+                rhenium_user::user_public_routes::<UserRouteState>(),
+            )
+            .nest("/api", rhenium_problem::public_routes::<UserRouteState>())
+            .nest(
+                "/api",
+                rhenium_user::notice_public_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_user::system_public_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_user::upload_public_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_user::issue_optional_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_problem::problem_optional_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_contest::contest_optional_routes::<UserRouteState>(),
+            )
+            .nest(
+                "/api",
+                rhenium_submission::submission_optional_routes::<UserRouteState>(),
+            ),
+        authenticated_uploads: None,
+        authenticated_testcase_uploads: None,
+        admin_monitor: Router::new(),
+    };
+    let app = assemble_five_tier_router(
+        state.clone(),
+        state.sessions.clone(),
+        tiers,
+        governance,
+        4096,
+        4096,
+    );
+
+    for path in [
+        "/api/problems",
+        "/api/submissions",
+        "/api/contests",
+        "/api/notices",
+        "/api/system/config",
+        "/api/users/rank",
+        "/api-docs/openapi.json",
+    ] {
+        let response = response_for(&app, "GET", path, None, None).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "GET {path}");
+        assert_eq!(json_body(response).await["code"], "AUTH_UNAUTHORIZED");
+    }
+
+    assert_eq!(
+        response_for(&app, "GET", "/health", None, None)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    for (method, path) in [
+        ("POST", "/api/auth/login"),
+        ("POST", "/api/auth/register"),
+        ("POST", "/api/auth/logout"),
+    ] {
+        assert_ne!(
+            response_for(&app, method, path, None, None).await.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {path}"
+        );
+    }
+
+    drop(app);
+    drop(logger);
+    worker.shutdown(Duration::from_secs(1)).await;
 }
 
 async fn user_route_probe(

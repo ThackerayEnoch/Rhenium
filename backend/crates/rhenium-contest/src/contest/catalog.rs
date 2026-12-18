@@ -25,13 +25,25 @@ const LIST_QUERY: &str = "WITH scoped AS (
                    AND ($12::bool IS NULL OR enrolled = $12) END
                ORDER BY start_time DESC, id DESC LIMIT $13 OFFSET $14
              )
-             SELECT f.*, (SELECT COUNT(*) FROM contest_user cu WHERE cu.contest_id = f.id) AS participant_count
-             FROM filtered f ORDER BY f.start_time DESC, f.id DESC";
+             SELECT f.*, COALESCE(u.username, '') AS creator_username,
+                    COALESCE(u.nickname, '') AS creator_nickname,
+                    (SELECT COUNT(*) FROM contest_user cu WHERE cu.contest_id = f.id) AS participant_count,
+                    (SELECT COUNT(*) FROM contest_problem cp WHERE cp.contest_id = f.id) AS problem_count,
+                    (SELECT COUNT(DISTINCT cp.problem_id)
+                       FROM contest_problem cp
+                       JOIN submission s ON s.contest_id = cp.contest_id
+                                         AND s.problem_id = cp.problem_id
+                      WHERE cp.contest_id = f.id AND s.user_id = $1 AND s.status = 0
+                        AND s.created_at BETWEEN f.start_time AND f.end_time) AS solved_count
+             FROM filtered f LEFT JOIN user_account u ON u.id = f.creator_id
+             ORDER BY f.start_time DESC, f.id DESC";
 
 #[derive(sqlx::FromRow)]
 struct ListRow {
     id: ContestId,
     creator_id: UserId,
+    creator_username: String,
+    creator_nickname: String,
     title: String,
     access_mode: String,
     is_visible: bool,
@@ -41,6 +53,8 @@ struct ListRow {
     enrolled: bool,
     collaborator: bool,
     participant_count: i64,
+    problem_count: i64,
+    solved_count: i64,
     total: i64,
 }
 
@@ -54,6 +68,8 @@ impl ListRow {
         Ok(ContestListItemDto {
             id: self.id,
             creator_id: self.creator_id,
+            creator_username: self.creator_username,
+            creator_nickname: self.creator_nickname,
             title: self.title,
             access_mode: ContestAccessMode::from_db(&self.access_mode)?,
             is_visible: self.is_visible,
@@ -63,6 +79,8 @@ impl ListRow {
             has_password: self.has_password,
             is_registered: self.enrolled,
             participant_count: self.participant_count,
+            problem_count: self.problem_count,
+            solved_count: self.solved_count,
             can_manage: role.can_manage(),
             can_edit_core: role.can_edit_core(),
             server_time: now,

@@ -270,7 +270,7 @@ async fn multipart_issue_upload_serves_verified_image_and_rejects_unsafe_paths()
     assert_eq!(served.status(), axum::http::StatusCode::OK);
     assert_eq!(served.headers()["content-type"], "image/png");
     assert_eq!(served.headers()["x-content-type-options"], "nosniff");
-    assert_eq!(served.headers()["cache-control"], "public, max-age=86400");
+    assert_eq!(served.headers()["cache-control"], "private, no-store");
     assert_eq!(
         to_bytes(served.into_body(), usize::MAX)
             .await

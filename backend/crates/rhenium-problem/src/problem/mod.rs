@@ -48,7 +48,7 @@ where
     ))
 }
 
-#[utoipa::path(get, operation_id = "problem_list_public", path = "/api/problems", tag = "problem", security((), ("bearer_auth" = []), ("cookie_auth" = [])), params(dto::ProblemListQuery), responses((status = 200, body = ApiResponse<dto::ProblemPageDto>)))]
+#[utoipa::path(get, operation_id = "problem_list_public", path = "/api/problems", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(dto::ProblemListQuery), responses((status = 200, body = ApiResponse<dto::ProblemPageDto>)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
     OptionalUser(actor): OptionalUser,
@@ -58,11 +58,19 @@ pub async fn list_public(
         rhenium_auth::PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
     });
     Ok(Json(ApiResponse::ok(
-        catalog::list(&pool, can_see_all, query, None, None).await?,
+        catalog::list(
+            &pool,
+            can_see_all,
+            query,
+            None,
+            None,
+            actor.map(|user| user.user_id),
+        )
+        .await?,
     )))
 }
 
-#[utoipa::path(get, operation_id = "problem_get_public", path = "/api/problems/{id}", tag = "problem", security((), ("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = ApiResponse<dto::ProblemDetailDto>)))]
+#[utoipa::path(get, operation_id = "problem_get_public", path = "/api/problems/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = ApiResponse<dto::ProblemDetailDto>)))]
 pub async fn get_public(
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
@@ -74,7 +82,7 @@ pub async fn get_public(
         rhenium_auth::PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
     });
     Ok(Json(ApiResponse::ok(
-        catalog::detail(&pool, id, can_see_all, true).await?,
+        catalog::detail(&pool, id, actor.map(|user| user.user_id), can_see_all, true).await?,
     )))
 }
 
@@ -86,7 +94,7 @@ pub async fn list_admin(
 ) -> AppResult<Json<ApiResponse<dto::ProblemPageDto>>> {
     rhenium_auth::PolicyGuard::require_permission(&actor, perm::PROBLEM_VIEW_ALL)?;
     Ok(Json(ApiResponse::ok(
-        catalog::list_admin(&pool, query).await?,
+        catalog::list_admin(&pool, query, Some(actor.user_id)).await?,
     )))
 }
 
@@ -100,7 +108,7 @@ pub async fn get_admin(
     let id = ProblemId::try_from(id)
         .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
     Ok(Json(ApiResponse::ok(
-        catalog::admin_detail(&pool, id).await?,
+        catalog::admin_detail(&pool, id, Some(actor.user_id)).await?,
     )))
 }
 

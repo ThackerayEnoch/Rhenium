@@ -3464,7 +3464,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -3503,7 +3502,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -3542,7 +3540,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -3841,7 +3838,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -3889,7 +3885,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -3928,7 +3923,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -4027,8 +4021,7 @@
           },
           {
             "cookie_auth": []
-          },
-          {}
+          }
         ]
       },
       "post": {
@@ -4102,8 +4095,7 @@
           },
           {
             "cookie_auth": []
-          },
-          {}
+          }
         ]
       },
       "put": {
@@ -4218,7 +4210,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/notices": {
@@ -4260,7 +4260,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/notices/{id}": {
@@ -4290,7 +4298,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/problems": {
@@ -4358,7 +4374,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -4398,7 +4413,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -4515,7 +4529,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -4626,7 +4639,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -4680,7 +4692,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearer_auth": []
           },
@@ -4707,7 +4718,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/tags": {
@@ -4740,7 +4759,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/uploads/issue": {
@@ -4816,7 +4843,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/users/me": {
@@ -5048,7 +5083,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     },
     "/api/users/{id}": {
@@ -5081,7 +5124,15 @@
           "404": {
             "description": "User not found"
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
       }
     }
   },
@@ -6756,7 +6807,9 @@
                   "required": [
                     "submit_id",
                     "problem_id",
+                    "problem_title",
                     "user_id",
+                    "username",
                     "language_id",
                     "status",
                     "code_bytes",
@@ -6793,6 +6846,9 @@
                     "problem_id": {
                       "$ref": "#/components/schemas/ProblemId"
                     },
+                    "problem_title": {
+                      "type": "string"
+                    },
                     "status": {
                       "$ref": "#/components/schemas/JudgeStatus"
                     },
@@ -6805,6 +6861,9 @@
                     },
                     "user_id": {
                       "$ref": "#/components/schemas/UserId"
+                    },
+                    "username": {
+                      "type": "string"
                     }
                   }
                 }
@@ -7509,6 +7568,8 @@
                   "required": [
                     "id",
                     "creator_id",
+                    "creator_username",
+                    "creator_nickname",
                     "title",
                     "access_mode",
                     "is_visible",
@@ -7518,6 +7579,8 @@
                     "has_password",
                     "is_registered",
                     "participant_count",
+                    "problem_count",
+                    "solved_count",
                     "can_manage",
                     "can_edit_core",
                     "server_time"
@@ -7534,6 +7597,12 @@
                     },
                     "creator_id": {
                       "$ref": "#/components/schemas/UserId"
+                    },
+                    "creator_nickname": {
+                      "type": "string"
+                    },
+                    "creator_username": {
+                      "type": "string"
                     },
                     "end_time": {
                       "$ref": "#/components/schemas/UtcDateTime"
@@ -7557,8 +7626,16 @@
                     "phase": {
                       "$ref": "#/components/schemas/ContestPhase"
                     },
+                    "problem_count": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
                     "server_time": {
                       "$ref": "#/components/schemas/UtcDateTime"
+                    },
+                    "solved_count": {
+                      "type": "integer",
+                      "format": "int64"
                     },
                     "start_time": {
                       "$ref": "#/components/schemas/UtcDateTime"
@@ -8117,6 +8194,11 @@
               "judge_version",
               "submission_count",
               "ac_count",
+              "is_solved",
+              "wa_count",
+              "tle_count",
+              "mle_count",
+              "re_count",
               "languages",
               "tags"
             ],
@@ -8162,6 +8244,9 @@
                   "null"
                 ]
               },
+              "is_solved": {
+                "type": "boolean"
+              },
               "judge_case_mode": {
                 "$ref": "#/components/schemas/JudgeCaseMode"
               },
@@ -8182,6 +8267,10 @@
                 "type": "integer",
                 "format": "int32"
               },
+              "mle_count": {
+                "type": "integer",
+                "format": "int32"
+              },
               "open_case_result": {
                 "type": "boolean"
               },
@@ -8190,6 +8279,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "re_count": {
+                "type": "integer",
+                "format": "int32"
               },
               "remove_end_blank": {
                 "type": "boolean"
@@ -8215,7 +8308,15 @@
               "title": {
                 "type": "string"
               },
+              "tle_count": {
+                "type": "integer",
+                "format": "int32"
+              },
               "visibility": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "wa_count": {
                 "type": "integer",
                 "format": "int32"
               }
@@ -8296,6 +8397,11 @@
               "judge_version",
               "submission_count",
               "ac_count",
+              "is_solved",
+              "wa_count",
+              "tle_count",
+              "mle_count",
+              "re_count",
               "tags"
             ],
             "properties": {
@@ -8313,6 +8419,9 @@
                 "type": "integer",
                 "format": "int64"
               },
+              "is_solved": {
+                "type": "boolean"
+              },
               "judge_mode": {
                 "type": "string"
               },
@@ -8321,6 +8430,14 @@
                 "format": "int64"
               },
               "memory_limit_mb": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "mle_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "re_count": {
                 "type": "integer",
                 "format": "int32"
               },
@@ -8341,7 +8458,15 @@
               "title": {
                 "type": "string"
               },
+              "tle_count": {
+                "type": "integer",
+                "format": "int32"
+              },
               "visibility": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "wa_count": {
                 "type": "integer",
                 "format": "int32"
               }
@@ -10741,6 +10866,8 @@
         "required": [
           "id",
           "creator_id",
+          "creator_username",
+          "creator_nickname",
           "title",
           "access_mode",
           "is_visible",
@@ -10750,6 +10877,8 @@
           "has_password",
           "is_registered",
           "participant_count",
+          "problem_count",
+          "solved_count",
           "can_manage",
           "can_edit_core",
           "server_time"
@@ -10766,6 +10895,12 @@
           },
           "creator_id": {
             "$ref": "#/components/schemas/UserId"
+          },
+          "creator_nickname": {
+            "type": "string"
+          },
+          "creator_username": {
+            "type": "string"
           },
           "end_time": {
             "$ref": "#/components/schemas/UtcDateTime"
@@ -10789,8 +10924,16 @@
           "phase": {
             "$ref": "#/components/schemas/ContestPhase"
           },
+          "problem_count": {
+            "type": "integer",
+            "format": "int64"
+          },
           "server_time": {
             "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "solved_count": {
+            "type": "integer",
+            "format": "int64"
           },
           "start_time": {
             "$ref": "#/components/schemas/UtcDateTime"
@@ -11397,7 +11540,9 @@
               "required": [
                 "submit_id",
                 "problem_id",
+                "problem_title",
                 "user_id",
+                "username",
                 "language_id",
                 "status",
                 "code_bytes",
@@ -11434,6 +11579,9 @@
                 "problem_id": {
                   "$ref": "#/components/schemas/ProblemId"
                 },
+                "problem_title": {
+                  "type": "string"
+                },
                 "status": {
                   "$ref": "#/components/schemas/JudgeStatus"
                 },
@@ -11446,6 +11594,9 @@
                 },
                 "user_id": {
                   "$ref": "#/components/schemas/UserId"
+                },
+                "username": {
+                  "type": "string"
                 }
               }
             }
@@ -12704,6 +12855,11 @@
           "judge_version",
           "submission_count",
           "ac_count",
+          "is_solved",
+          "wa_count",
+          "tle_count",
+          "mle_count",
+          "re_count",
           "languages",
           "tags"
         ],
@@ -12749,6 +12905,9 @@
               "null"
             ]
           },
+          "is_solved": {
+            "type": "boolean"
+          },
           "judge_case_mode": {
             "$ref": "#/components/schemas/JudgeCaseMode"
           },
@@ -12769,6 +12928,10 @@
             "type": "integer",
             "format": "int32"
           },
+          "mle_count": {
+            "type": "integer",
+            "format": "int32"
+          },
           "open_case_result": {
             "type": "boolean"
           },
@@ -12777,6 +12940,10 @@
               "string",
               "null"
             ]
+          },
+          "re_count": {
+            "type": "integer",
+            "format": "int32"
           },
           "remove_end_blank": {
             "type": "boolean"
@@ -12802,7 +12969,15 @@
           "title": {
             "type": "string"
           },
+          "tle_count": {
+            "type": "integer",
+            "format": "int32"
+          },
           "visibility": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "wa_count": {
             "type": "integer",
             "format": "int32"
           }
@@ -12877,6 +13052,11 @@
           "judge_version",
           "submission_count",
           "ac_count",
+          "is_solved",
+          "wa_count",
+          "tle_count",
+          "mle_count",
+          "re_count",
           "tags"
         ],
         "properties": {
@@ -12894,6 +13074,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "is_solved": {
+            "type": "boolean"
+          },
           "judge_mode": {
             "type": "string"
           },
@@ -12902,6 +13085,14 @@
             "format": "int64"
           },
           "memory_limit_mb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mle_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "re_count": {
             "type": "integer",
             "format": "int32"
           },
@@ -12922,7 +13113,15 @@
           "title": {
             "type": "string"
           },
+          "tle_count": {
+            "type": "integer",
+            "format": "int32"
+          },
           "visibility": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "wa_count": {
             "type": "integer",
             "format": "int32"
           }
@@ -14019,7 +14218,9 @@
         "required": [
           "submit_id",
           "problem_id",
+          "problem_title",
           "user_id",
+          "username",
           "language_id",
           "status",
           "code_bytes",
@@ -14056,6 +14257,9 @@
           "problem_id": {
             "$ref": "#/components/schemas/ProblemId"
           },
+          "problem_title": {
+            "type": "string"
+          },
           "status": {
             "$ref": "#/components/schemas/JudgeStatus"
           },
@@ -14068,6 +14272,9 @@
           },
           "user_id": {
             "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },

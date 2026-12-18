@@ -40,7 +40,7 @@ pub struct TagSearch {
     pub keyword: Option<String>,
 }
 
-#[utoipa::path(get, operation_id = "tag_list_public", path = "/api/tags", tag = "problem", params(TagSearch), responses((status = 200, body = ApiResponse<Vec<dto::TagDto>>)))]
+#[utoipa::path(get, operation_id = "tag_list_public", path = "/api/tags", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(TagSearch), responses((status = 200, body = ApiResponse<Vec<dto::TagDto>>)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
     Query(query): Query<TagSearch>,

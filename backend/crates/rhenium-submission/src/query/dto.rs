@@ -32,7 +32,9 @@ impl SubmissionListQuery {
 pub struct SubmissionListItemDto {
     pub submit_id: SubmissionId,
     pub problem_id: ProblemId,
+    pub problem_title: String,
     pub user_id: UserId,
+    pub username: String,
     pub contest_id: Option<ContestId>,
     pub language_id: i64,
     pub status: JudgeStatus,

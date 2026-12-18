@@ -12,7 +12,9 @@ use crate::shared::{auth_required, can_view_all, decode_status, load_contest_acc
 pub(super) struct SubmissionRow {
     id: SubmissionId,
     pub problem_id: ProblemId,
+    pub problem_title: String,
     pub user_id: UserId,
+    pub username: String,
     pub contest_id: Option<ContestId>,
     language_id: i64,
     pub status: i16,
@@ -27,7 +29,9 @@ impl SubmissionRow {
         Ok(SubmissionListItemDto {
             submit_id: self.id,
             problem_id: self.problem_id,
+            problem_title: self.problem_title,
             user_id: self.user_id,
+            username: self.username,
             contest_id: self.contest_id,
             language_id: self.language_id,
             status: decode_status(self.status)?,
@@ -63,9 +67,11 @@ pub(super) async fn list(
             .check_content(actor)?;
     }
     let rows: Vec<SubmissionRow> = sqlx::query_as(
-        "SELECT s.id, s.problem_id, s.user_id, s.contest_id, s.language_id, s.status,
+        "SELECT s.id, s.problem_id, COALESCE(p.title, '') AS problem_title,
+                s.user_id, COALESCE(u.username, '') AS username, s.contest_id, s.language_id, s.status,
                 s.code_bytes, s.time_ms, s.memory_kb, s.created_at
            FROM submission s LEFT JOIN problem p ON p.id = s.problem_id
+           LEFT JOIN user_account u ON u.id = s.user_id
           WHERE ($1::bigint IS NULL OR s.id < $1)
             AND ($2::bigint IS NULL OR s.problem_id = $2)
             AND ($3::bigint IS NULL OR s.contest_id = $3)

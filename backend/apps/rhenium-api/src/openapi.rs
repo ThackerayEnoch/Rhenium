@@ -393,92 +393,19 @@ mod tests {
             document["components"]["securitySchemes"]["cookie_auth"]["name"],
             "Authorization"
         );
-        for (path, method) in [
-            ("/api/admin/tags", "get"),
-            ("/api/admin/tags", "post"),
-            ("/api/admin/tags/{id}", "put"),
-            ("/api/admin/tags/{id}", "delete"),
-            ("/api/admin/problems", "get"),
-            ("/api/admin/problems", "post"),
-            ("/api/admin/problems/{id}", "get"),
-            ("/api/admin/problems/{id}", "put"),
-            ("/api/admin/problems/{id}/testcases", "get"),
-            ("/api/admin/problems/{id}/testcases", "post"),
-            ("/api/admin/problems/{id}/testcases/{case_id}", "get"),
-            ("/api/admin/problems/{id}/testcases/{case_id}", "put"),
-            ("/api/admin/problems/{id}/testcases/{case_id}", "delete"),
-            (
-                "/api/admin/problems/{id}/testcases/{case_id}/download",
-                "get",
-            ),
-            ("/api/admin/problems/{id}/testcases/export", "get"),
-            ("/api/admin/problems/{id}/testcases/upload", "post"),
-            ("/api/admin/problems/{id}/testcases/{case_id}/files", "put"),
-            ("/api/admin/uploads/problem", "post"),
-            ("/api/admin/monitor/system", "get"),
-            ("/api/admin/monitor/overview", "get"),
-            ("/api/admin/monitor/stuck-submissions", "get"),
-            ("/api/admin/monitor/errors", "get"),
-            ("/api/admin/monitor/errors/{id}", "get"),
-            ("/api/admin/monitor/errors/{id}/resolve", "patch"),
-            ("/api/admin/monitor/errors/resolve-batch", "post"),
-            ("/api/admin/monitor/operation-logs", "get"),
-            ("/api/users/me", "get"),
-            ("/api/users/me", "put"),
-            ("/api/users/me/password", "put"),
-            ("/api/users/me/password/first", "put"),
-            ("/api/admin/users", "get"),
-            ("/api/admin/users", "post"),
-            ("/api/admin/users/import", "post"),
-            ("/api/admin/users/{id}", "put"),
-            ("/api/admin/roles", "get"),
-            ("/api/admin/roles/{id}/permissions", "get"),
-            ("/api/admin/roles/{id}/permissions", "put"),
-            ("/api/admin/roles/{id}/users", "get"),
-            ("/api/admin/users/{id}/roles", "put"),
-            ("/api/admin/permissions", "get"),
-            ("/api/admin/online-users", "get"),
-            ("/api/admin/online-users/{user_id}", "delete"),
-            ("/api/admin/login-logs", "get"),
-            ("/api/admin/login-logs/stats", "get"),
-            ("/api/admin/users/{id}/ip-strategy", "get"),
-            ("/api/admin/users/{id}/ip-strategy", "put"),
-            ("/api/admin/ip-strategies/import/parse", "post"),
-            ("/api/admin/ip-strategies/import", "post"),
-        ] {
-            let security = document["paths"][path][method]["security"]
-                .as_array()
-                .expect("protected security requirements");
-            assert!(security
-                .iter()
-                .any(|entry| entry == &serde_json::json!({"bearer_auth": []})));
-            assert!(security
-                .iter()
-                .any(|entry| entry == &serde_json::json!({"cookie_auth": []})));
+        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
+        let public_paths = ["/api/auth/login", "/api/auth/register", "/api/auth/logout"];
+        let paths = document["paths"].as_object().unwrap();
+        for path in public_paths {
+            assert!(paths[path]["post"].is_object(), "POST {path}");
         }
-        for (path, method) in [
-            ("/api/languages", "get"),
-            ("/api/tags", "get"),
-            ("/api/problems", "get"),
-            ("/api/problems/{id}", "get"),
-            ("/api/auth/login", "post"),
-            ("/api/auth/register", "post"),
-            ("/api/auth/logout", "post"),
-            ("/api/users/rank", "get"),
-            ("/api/users/{id}", "get"),
-        ] {
-            assert!(
-                document["paths"][path][method].is_object(),
-                "{method} {path}"
-            );
-            if path == "/api/problems" || path == "/api/problems/{id}" {
-                assert!(document["paths"][path][method]["security"]
-                    .as_array()
-                    .is_some_and(|requirements| requirements
-                        .iter()
-                        .any(|entry| entry == &serde_json::json!({}))));
-            } else {
-                assert!(document["paths"][path][method].get("security").is_none());
+        for (path, methods) in paths {
+            for (method, operation) in methods.as_object().unwrap() {
+                if method == "post" && public_paths.contains(&path.as_str()) {
+                    assert!(operation.get("security").is_none(), "{method} {path}");
+                } else {
+                    assert_eq!(operation["security"], protected, "{method} {path}");
+                }
             }
         }
         assert!(document["paths"].get("/api/user/ping").is_none());
@@ -504,15 +431,14 @@ mod tests {
     fn submission_operations_declare_exact_security_alternatives() {
         let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
         let paths = &document["paths"];
-        let optional = serde_json::json!([{}, {"bearer_auth": []}, {"cookie_auth": []}]);
+        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
         for path in [
             "/api/submissions",
             "/api/submissions/{id}",
             "/api/submissions/{id}/status",
         ] {
-            assert_eq!(paths[path]["get"]["security"], optional, "GET {path}");
+            assert_eq!(paths[path]["get"]["security"], protected, "GET {path}");
         }
-        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
         for path in ["/api/submissions", "/api/admin/rejudge"] {
             assert_eq!(paths[path]["post"]["security"], protected, "POST {path}");
         }

@@ -24,7 +24,7 @@ where
 
 #[utoipa::path(
     get, path = "/api/contests/{id}/problems", tag = "contest",
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     params(("id" = ContestId, Path)),
     responses((status = 200, body = ApiResponse<Vec<ContestProblemDto>>))
 )]
@@ -40,7 +40,7 @@ pub async fn lineup(
 
 #[utoipa::path(
     get, path = "/api/contests/{id}/problems/{seq}", tag = "contest",
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     params(("id" = ContestId, Path), ("seq" = i32, Path)),
     responses((status = 200, body = ApiResponse<ContestProblemDetailDto>))
 )]

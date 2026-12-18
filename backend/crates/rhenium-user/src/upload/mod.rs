@@ -51,7 +51,7 @@ async fn require_site_upload_permission(request: Request<Body>, next: Next) -> A
     }
     Ok(next.run(request).await)
 }
-#[utoipa::path(get,path="/api/uploads/{category}/{filename}",tag="media_uploads",params(("category"=String,Path),("filename"=String,Path)),responses((status=200,body=String)))]
+#[utoipa::path(get,path="/api/uploads/{category}/{filename}",tag="media_uploads", security(("bearer_auth" = []), ("cookie_auth" = [])),params(("category"=String,Path),("filename"=String,Path)),responses((status=200,body=String)))]
 pub async fn serve(
     State(storage): State<StoragePaths>,
     Path((category, filename)): Path<(String, String)>,
@@ -68,7 +68,7 @@ pub async fn serve(
     );
     response.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=86400"),
+        HeaderValue::from_static("private, no-store"),
     );
     Ok(response)
 }

@@ -123,7 +123,7 @@ fn ensure_contest_admin_permission(allowed: bool) -> AppResult<()> {
 
 #[utoipa::path(
     get, path = "/api/contests", tag = "contest",
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     params(ContestHallQuery),
     responses((status = 200, body = ApiResponse<PageData<ContestListItemDto>>))
 )]
@@ -139,7 +139,7 @@ pub async fn hall(
 
 #[utoipa::path(
     get, path = "/api/contests/{id}", tag = "contest",
-    security((), ("bearer_auth" = []), ("cookie_auth" = [])),
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
     params(("id" = ContestId, Path)),
     responses((status = 200, body = ApiResponse<ContestOverviewDto>))
 )]

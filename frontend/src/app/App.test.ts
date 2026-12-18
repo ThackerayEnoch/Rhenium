@@ -51,7 +51,17 @@ describe('classic application foundation', () => {
     expect(Object.keys(classicPages).sort()).toEqual([...pageIds].sort());
   });
 
-  it('renders the legacy portal structure at the root using API data without mock announcements', async () => {
+  it('redirects an anonymous visitor from the root to login without a return path', async () => {
+    root = document.createElement('div');
+    document.body.append(root);
+    mounted = createRheniumApp(createMemoryHistory(), fakeAuthApi());
+    mounted.app.mount(root);
+    await mounted.router.isReady();
+
+    expect(mounted.router.currentRoute.value.fullPath).toBe('/login');
+  });
+
+  it('renders the legacy portal structure at the root after login', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -68,6 +78,8 @@ describe('classic application foundation', () => {
     mounted = createRheniumApp(createMemoryHistory(), fakeAuthApi());
     mounted.app.mount(root);
     await mounted.router.isReady();
+    await mounted.auth.login({ username: 'alice', password: 'secret' });
+    await mounted.router.push('/');
     await vi.waitFor(() => expect(root?.textContent).toContain('暂无公告'));
 
     expect(root.querySelector('h2')?.textContent).toContain('系统公告');
@@ -85,6 +97,7 @@ describe('classic application foundation', () => {
     await mounted.router.push('/change-password');
     await nextTick();
     expect(mounted.router.currentRoute.value.path).toBe('/login');
+    expect(mounted.router.currentRoute.value.query.redirect).toBe('/change-password');
 
     await mounted.auth.login({ username: 'alice', password: 'secret' });
     await mounted.router.push('/change-password');
@@ -98,6 +111,7 @@ describe('classic application foundation', () => {
     mounted = createRheniumApp(createMemoryHistory(), fakeAuthApi());
     mounted.app.mount(root);
     await mounted.router.isReady();
+    await mounted.auth.login({ username: 'alice', password: 'secret' });
     await mounted.router.push('/forbidden');
     await nextTick();
 

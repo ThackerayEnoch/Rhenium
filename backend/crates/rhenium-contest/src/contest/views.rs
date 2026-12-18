@@ -1,5 +1,5 @@
 use rhenium_auth::AuthSession;
-use rhenium_core::{AppError, AppResult, ContestId, UtcDateTime};
+use rhenium_core::{AppError, AppResult, ContestId, UserId, UtcDateTime};
 use sqlx::{PgConnection, PgPool};
 
 use super::dto::*;
@@ -14,19 +14,39 @@ struct OverviewRow {
     description: Option<String>,
     has_password: bool,
     participant_count: i64,
+    creator_username: String,
+    creator_nickname: String,
+    problem_count: i64,
+    solved_count: i64,
     hide_admin_in_rank: bool,
     open_case_result: bool,
     code_share: bool,
 }
 
-async fn overview_row(conn: &mut PgConnection, id: ContestId) -> AppResult<OverviewRow> {
+async fn overview_row(
+    conn: &mut PgConnection,
+    id: ContestId,
+    actor_id: Option<UserId>,
+    start_time: UtcDateTime,
+    end_time: UtcDateTime,
+) -> AppResult<OverviewRow> {
     sqlx::query_as(
-        "SELECT title, description, password_hash IS NOT NULL AS has_password, hide_admin_in_rank,
+        "SELECT c.title, c.description, c.password_hash IS NOT NULL AS has_password, c.hide_admin_in_rank,
           open_case_result, code_share,
+          COALESCE(u.username, '') AS creator_username,
+          COALESCE(u.nickname, '') AS creator_nickname,
+          (SELECT COUNT(*) FROM contest_problem cp WHERE cp.contest_id = c.id) AS problem_count,
+          (SELECT COUNT(DISTINCT cp.problem_id) FROM contest_problem cp
+             JOIN submission s ON s.contest_id = cp.contest_id AND s.problem_id = cp.problem_id
+            WHERE cp.contest_id = c.id AND s.user_id = $2 AND s.status = 0
+              AND s.created_at BETWEEN $3 AND $4) AS solved_count,
           (SELECT COUNT(*) FROM contest_user cu WHERE cu.contest_id = c.id) AS participant_count
-         FROM contest c WHERE c.id = $1",
+         FROM contest c LEFT JOIN user_account u ON u.id = c.creator_id WHERE c.id = $1",
     )
     .bind(id)
+    .bind(actor_id)
+    .bind(start_time)
+    .bind(end_time)
     .fetch_one(conn)
     .await
     .map_err(AppError::internal)
@@ -46,7 +66,14 @@ pub(super) async fn overview(
         require_enrolled(actor.is_some(), access.enrolled)?;
     }
     let now = UtcDateTime::now();
-    let row = overview_row(&mut conn, id).await?;
+    let row = overview_row(
+        &mut conn,
+        id,
+        actor.map(|actor| actor.user_id),
+        access.start_time,
+        access.end_time,
+    )
+    .await?;
     let redact =
         mode == ContestAccessMode::Protected && !access.enrolled && role == ContestStaffRole::None;
     let languages = if redact {
@@ -70,6 +97,8 @@ pub(super) async fn overview(
         contest: ContestListItemDto {
             id,
             creator_id: access.creator_id,
+            creator_username: row.creator_username,
+            creator_nickname: row.creator_nickname,
             title: row.title,
             access_mode: mode,
             is_visible: access.is_visible,
@@ -79,6 +108,8 @@ pub(super) async fn overview(
             has_password: row.has_password,
             is_registered: access.enrolled,
             participant_count: row.participant_count,
+            problem_count: row.problem_count,
+            solved_count: row.solved_count,
             can_manage: role.can_manage(),
             can_edit_core: role.can_edit_core(),
             server_time: now,
@@ -101,7 +132,14 @@ pub(super) async fn admin_detail(
     let role = access.role(Some(actor));
     role.require_view()?;
     let now = UtcDateTime::now();
-    let row = overview_row(&mut conn, id).await?;
+    let row = overview_row(
+        &mut conn,
+        id,
+        Some(actor.user_id),
+        access.start_time,
+        access.end_time,
+    )
+    .await?;
     let problems = sqlx::query_as(
         "SELECT problem_id, display_seq, time_limit_ms, memory_limit_mb, stack_limit_mb
          FROM contest_problem WHERE contest_id = $1 ORDER BY display_seq",
@@ -129,6 +167,8 @@ pub(super) async fn admin_detail(
         contest: ContestListItemDto {
             id,
             creator_id: access.creator_id,
+            creator_username: row.creator_username,
+            creator_nickname: row.creator_nickname,
             title: row.title,
             access_mode: ContestAccessMode::from_db(&access.access_mode)?,
             is_visible: access.is_visible,
@@ -138,6 +178,8 @@ pub(super) async fn admin_detail(
             has_password: row.has_password,
             is_registered: access.enrolled,
             participant_count: row.participant_count,
+            problem_count: row.problem_count,
+            solved_count: row.solved_count,
             can_manage: role.can_manage(),
             can_edit_core: role.can_edit_core(),
             server_time: now,

@@ -32,6 +32,11 @@ struct ProblemDetailRow {
     judge_version: i64,
     submission_count: i32,
     ac_count: i32,
+    is_solved: bool,
+    wa_count: i32,
+    tle_count: i32,
+    mle_count: i32,
+    re_count: i32,
 }
 
 pub(super) async fn list(
@@ -40,6 +45,7 @@ pub(super) async fn list(
     query: ProblemListQuery,
     judge_mode: Option<&str>,
     created_by: Option<UserId>,
+    actor_id: Option<UserId>,
 ) -> AppResult<ProblemPageDto> {
     let ProblemListQuery {
         page,
@@ -73,7 +79,7 @@ pub(super) async fn list(
         .fetch_one(pool)
         .await
         .map_err(AppError::internal)?;
-    let sql = "SELECT p.id,p.display_id,p.title,p.visibility,p.judge_mode,p.time_limit_ms,p.memory_limit_mb,p.judge_version,COALESCE(s.submission_count,0) submission_count,COALESCE(s.ac_count,0) ac_count FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id WHERE ($1::boolean OR p.visibility=1) AND ($2::smallint IS NULL OR p.visibility=$2) AND ($3::text IS NULL OR p.title ILIKE $3 ESCAPE E'\\\\' OR p.display_id ILIKE $3 ESCAPE E'\\\\') AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM problem_tag pt WHERE pt.problem_id=p.id AND pt.tag_id=$4)) AND ($5::text IS NULL OR p.judge_mode=$5) AND ($6::bigint IS NULL OR p.created_by=$6) ORDER BY p.id DESC LIMIT $7 OFFSET $8";
+    let sql = "SELECT p.id,p.display_id,p.title,p.visibility,p.judge_mode,p.time_limit_ms,p.memory_limit_mb,p.judge_version,COALESCE(s.submission_count,0) submission_count,COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id LEFT JOIN user_solved_problem usp ON usp.user_id=$7 AND usp.problem_id=p.id WHERE ($1::boolean OR p.visibility=1) AND ($2::smallint IS NULL OR p.visibility=$2) AND ($3::text IS NULL OR p.title ILIKE $3 ESCAPE E'\\\\' OR p.display_id ILIKE $3 ESCAPE E'\\\\') AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM problem_tag pt WHERE pt.problem_id=p.id AND pt.tag_id=$4)) AND ($5::text IS NULL OR p.judge_mode=$5) AND ($6::bigint IS NULL OR p.created_by=$6) ORDER BY p.id ASC LIMIT $8 OFFSET $9";
     let rows = sqlx::query_as::<_, ProblemListRow>(sql)
         .bind(can_see_all)
         .bind(effective_visibility)
@@ -81,6 +87,7 @@ pub(super) async fn list(
         .bind(tag_id)
         .bind(judge_mode)
         .bind(created_by)
+        .bind(actor_id)
         .bind(page_size)
         .bind(offset)
         .fetch_all(pool)
@@ -119,11 +126,12 @@ pub(super) async fn list(
 pub(super) async fn detail(
     pool: &PgPool,
     id: ProblemId,
+    actor_id: Option<UserId>,
     can_see_all: bool,
     enabled_tags_only: bool,
 ) -> AppResult<ProblemDetailDto> {
-    let row = sqlx::query_as::<_, ProblemDetailRow>("SELECT p.id,p.display_id,p.title,p.description,p.input_desc,p.output_desc,p.examples,p.hint,p.visibility,p.judge_mode,p.judge_case_mode,p.time_limit_ms,p.memory_limit_mb,p.stack_limit_mb,p.remove_end_blank,p.code_share,p.open_case_result,p.judge_version,COALESCE(s.submission_count,0) submission_count,COALESCE(s.ac_count,0) ac_count FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id WHERE p.id=$1")
-        .bind(id).fetch_optional(pool).await.map_err(AppError::internal)?
+    let row = sqlx::query_as::<_, ProblemDetailRow>("SELECT p.id,p.display_id,p.title,p.description,p.input_desc,p.output_desc,p.examples,p.hint,p.visibility,p.judge_mode,p.judge_case_mode,p.time_limit_ms,p.memory_limit_mb,p.stack_limit_mb,p.remove_end_blank,p.code_share,p.open_case_result,p.judge_version,COALESCE(s.submission_count,0) submission_count,COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id LEFT JOIN user_solved_problem usp ON usp.user_id=$2 AND usp.problem_id=p.id WHERE p.id=$1")
+        .bind(id).bind(actor_id).fetch_optional(pool).await.map_err(AppError::internal)?
         .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
     if row.visibility == 2 && !can_see_all {
         return Err(AppError::biz(ErrorCode::ProblemHidden, "题目不可见"));
@@ -153,6 +161,11 @@ pub(super) async fn detail(
         judge_version: row.judge_version,
         submission_count: row.submission_count,
         ac_count: row.ac_count,
+        is_solved: row.is_solved,
+        wa_count: row.wa_count,
+        tle_count: row.tle_count,
+        mle_count: row.mle_count,
+        re_count: row.re_count,
         languages,
         tags,
     })
@@ -161,6 +174,7 @@ pub(super) async fn detail(
 pub(super) async fn list_admin(
     pool: &PgPool,
     query: AdminProblemListQuery,
+    actor_id: Option<UserId>,
 ) -> AppResult<ProblemPageDto> {
     let filters = ProblemListQuery {
         page: query.page,
@@ -175,6 +189,7 @@ pub(super) async fn list_admin(
         filters,
         query.judge_mode.as_deref(),
         query.created_by,
+        actor_id,
     )
     .await
 }
@@ -182,14 +197,16 @@ pub(super) async fn list_admin(
 pub(super) async fn list_item(
     tx: &mut Transaction<'_, Postgres>,
     id: ProblemId,
+    actor_id: Option<UserId>,
 ) -> AppResult<ProblemListItemDto> {
     let row = sqlx::query_as::<_, ProblemListRow>(
         "SELECT p.id,p.display_id,p.title,p.visibility,p.judge_mode,p.time_limit_ms,
                 p.memory_limit_mb,p.judge_version,COALESCE(s.submission_count,0) submission_count,
-                COALESCE(s.ac_count,0) ac_count
-         FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id WHERE p.id=$1",
+                COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count
+         FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id LEFT JOIN user_solved_problem usp ON usp.user_id=$2 AND usp.problem_id=p.id WHERE p.id=$1",
     )
     .bind(id)
+    .bind(actor_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(AppError::internal)?;
@@ -198,7 +215,11 @@ pub(super) async fn list_item(
     Ok(item)
 }
 
-pub(super) async fn admin_detail(pool: &PgPool, id: ProblemId) -> AppResult<AdminProblemDetailDto> {
+pub(super) async fn admin_detail(
+    pool: &PgPool,
+    id: ProblemId,
+    actor_id: Option<UserId>,
+) -> AppResult<AdminProblemDetailDto> {
     #[derive(sqlx::FromRow)]
     struct AdminFields {
         spj_code: Option<String>,
@@ -209,7 +230,7 @@ pub(super) async fn admin_detail(pool: &PgPool, id: ProblemId) -> AppResult<Admi
         testcase_count: i64,
     }
 
-    let problem = detail(pool, id, true, false).await?;
+    let problem = detail(pool, id, actor_id, true, false).await?;
     let fields = sqlx::query_as::<_, AdminFields>(
         "SELECT spj_code, spj_language, created_by, updated_by,
                 ARRAY(SELECT language_id FROM problem_language

@@ -23,11 +23,12 @@ Defines source-code submission ingestion, per-user rate limiting, practice and c
 - **THEN** the API CAS-updates that submission to `SubmittedFailed (10)`, removes it from `JudgePendingQueue`, records an API `SystemErrorRecord`, and returns HTTP 503 `ServiceUnavailable`
 
 ### Requirement: Submission listing uses cursor pagination with practice and contest isolation
-`GET /api/submissions` MUST paginate submissions in `id DESC` order using `CursorPageQuery`/`CursorPageData` (`size` 10..=50, default 20) without returning source code or error diagnostics, restrict global non-`submission:view:all` queries without `contest_id` to visible practice submissions (`contest_id IS NULL AND problem.visibility = 1`), require authentication for `mine=true`, and enforce End-User Contest Content Guard when `contest_id` is supplied.
+`GET /api/submissions` MUST run in the `authenticated` tier, paginate in `id DESC` order (`size` 10..=50, default 20) without source code or diagnostics, include `problem_title` and `username` on each item (and `SubmissionDetailDto`), restrict non-`submission:view:all` global queries to `contest_id IS NULL AND problem.visibility = 1`, and enforce End-User Contest Content Guard when `contest_id` is supplied.
 
 #### Scenario: Anonymous or standard user lists global submissions without leaking contest or hidden-problem rows
-- **WHEN** a caller lacking `submission:view:all` requests `GET /api/submissions` without `contest_id`
-- **THEN** the response contains only `contest_id IS NULL` submissions for public (`visibility = 1`) problems in cursor-paginated `id DESC` order with no source code field
+- **WHEN** an authenticated caller lacking `submission:view:all` requests `GET /api/submissions` without `contest_id`
+- **THEN** the response contains only `contest_id IS NULL` submissions for public (`visibility = 1`) problems in cursor-paginated `id DESC` order, each carrying `problem_title` and `username` with no source code field
+- **AND** an anonymous caller is rejected with HTTP 401 `AuthUnauthorized` before reaching the handler
 
 #### Scenario: Filtering by mine=true without an authenticated session fails with 401
 - **WHEN** an anonymous client calls `GET /api/submissions?mine=true`
