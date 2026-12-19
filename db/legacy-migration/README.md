@@ -8,6 +8,7 @@
 - `migrate_mysql_to_pg.py`：基于 `pymysql` 服务端流式游标（`SSCursor`）+ `psycopg` v3 `COPY FROM STDIN` + 多线程并行的无损数据库迁移脚本。
 - `migrate_data_dir.sh`：旧数据目录（测试点与图片文件夹）无损复制迁移脚本（优先 `rsync -a`，自动校验文件数）。
 - `rewrite_media_urls.py` / `rewrite_media_urls.sql`：PostgreSQL 图片 URL 批量改写脚本（支持 `--dry-run` 预览与 `--legacy-origin` 去旧域名）。
+- `convert_problem_examples.py`：PostgreSQL `problem.examples` 存量样例格式原地转换脚本（将旧版 `{"0": "..."}` 索引 JSON 拆包为标准 `[{"input": "...", "output": "..."}]`，幂等、支持 `--dry-run`）。
 - `requirements.txt`：Python 脚本依赖（`pymysql`、`psycopg[binary]`）。
 
 ## 快速使用
@@ -51,6 +52,17 @@
    python3 db/legacy-migration/rewrite_media_urls.py \
      --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
    ```
+6. 如 PostgreSQL 中已存在旧版迁移脚本导入的 `problem.examples`（`[{"input": "{\"0\":\"...\"}", "output": "{\"0\":\"...\"}"}]`），可运行原地转换脚本无损拆包（新版 `migrate_mysql_to_pg.py` 已在迁移时直接自动拆包）：
+   ```bash
+   # 先 dry-run 预览转换效果
+   python3 db/legacy-migration/convert_problem_examples.py \
+     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium" \
+     --dry-run
+
+   # 确认后单事务正式提交
+   python3 db/legacy-migration/convert_problem_examples.py \
+     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
+   ```
 
 ## 无损迁移与性能优化要点
 
@@ -59,7 +71,7 @@
 - **密码与主键原样保留**：`user_info.password` 原样写入 `user_account.password_hash`（兼容 `{bcrypt}` / `{md5}` / 32 位裸 MD5）；所有实体主键 ID 原样保留，迁移结束后自动重置全部 `IDENTITY` 序列并执行 `ANALYZE`。
 - **脏数据无损兜底**：
   - `user_info` 重复邮箱保留最小 ID 行的 `email`，其余行置空并将原邮箱归档到 `profile.legacy_duplicate_email`；扩展字段（`school`/`course`→`major`/`realname`→`real_name`/`signature`/`title_name`/`title_color`）全部写入 `profile JSONB`。
-  - `problem.input_examples` / `output_examples` 自动识别 `<input>`/`<output>` 标签或纯文本，转换为 `problem.examples` JSONB 数组。
+  - `problem.input_examples` / `output_examples` 自动识别旧版索引 JSON 对象（`{"0": "...", "1": "..."}`）、`<input>`/`<output>` 标签或纯文本，转换为 `problem.examples` JSONB 数组。
   - `problem_case.status` 按旧语义（`0=可用, 1=不可用`）准确翻转映射为 `is_enabled`。
   - `contest_problem` 遇到同比赛重复 `display_id` 自动顺延重排，避免触发 `uk_contest_problem_seq` 唯一约束冲突。
   - `contest_clarification` 自关联树无损拆分为 `contest_clarification_thread` 与 `contest_clarification_message`。

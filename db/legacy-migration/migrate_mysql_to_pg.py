@@ -231,6 +231,37 @@ def clean_dt(val: Any, src_tz: timezone, fallback: datetime | None = None) -> da
     return fallback
 
 
+def _example_scalar_to_str(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, str):
+        return val
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    return str(val)
+
+
+def _parse_indexed_json_map(raw: str) -> dict[str, str] | None:
+    """Parse legacy indexed JSON object like '{"0": "1 2", "1": "3 4"}' or '{}'."""
+    stripped = raw.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return None
+    try:
+        parsed = json.loads(stripped)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    result: dict[str, str] = {}
+    for k, v in parsed.items():
+        if not isinstance(k, str) or not k.isdigit():
+            return None
+        if isinstance(v, (dict, list)):
+            return None
+        result[k] = _example_scalar_to_str(v)
+    return result
+
+
 def parse_problem_examples(input_ex: Any, output_ex: Any) -> str:
     """Convert legacy input_examples / output_examples into Rhenium JSONB array."""
     in_s = clean_str(input_ex) or ""
@@ -238,6 +269,34 @@ def parse_problem_examples(input_ex: Any, output_ex: Any) -> str:
 
     if not in_s.strip() and not out_s.strip():
         return "[]"
+
+    in_map = _parse_indexed_json_map(in_s)
+    out_map = _parse_indexed_json_map(out_s)
+    if in_map is not None or out_map is not None:
+        if in_map is not None and out_map is not None:
+            keys = sorted(set(in_map.keys()) | set(out_map.keys()), key=int)
+            if not keys:
+                return "[]"
+            pairs = [{"input": in_map.get(k, ""), "output": out_map.get(k, "")} for k in keys]
+            return json.dumps(pairs, ensure_ascii=False)
+        if in_map is not None:
+            keys = sorted(in_map.keys(), key=int)
+            if not keys:
+                return "[]" if not out_s.strip() else json.dumps([{"input": "", "output": out_s}], ensure_ascii=False)
+            pairs = [
+                {"input": in_map[k], "output": out_s if idx == 0 else ""}
+                for idx, k in enumerate(keys)
+            ]
+            return json.dumps(pairs, ensure_ascii=False)
+        assert out_map is not None
+        keys = sorted(out_map.keys(), key=int)
+        if not keys:
+            return "[]" if not in_s.strip() else json.dumps([{"input": in_s, "output": ""}], ensure_ascii=False)
+        pairs = [
+            {"input": in_s if idx == 0 else "", "output": out_map[k]}
+            for idx, k in enumerate(keys)
+        ]
+        return json.dumps(pairs, ensure_ascii=False)
 
     in_tags = EXAMPLE_INPUT_RE.findall(in_s)
     out_tags = EXAMPLE_OUTPUT_RE.findall(out_s)
