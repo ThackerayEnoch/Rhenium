@@ -127,6 +127,71 @@ impl Block1CacheFamily {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharedCacheFamily {
+    SystemConfigPublic,
+    NoticeList,
+    NoticeInfo,
+    UserProfile,
+    UserRankPage,
+    AllLanguages,
+    ContestRank,
+    AuthzDecision,
+    AllEnabledTags,
+    ProblemStaticDetail,
+    ProblemJudgeInfo,
+    ProblemTestcaseInfo,
+    ContestInfoStatic,
+    ContestAnnouncements,
+    ContestProblemListStatic,
+    ContestProblemDetailStatic,
+    MonitorOverviewShared,
+}
+
+impl SharedCacheFamily {
+    pub const ALL: [Self; 17] = [
+        Self::SystemConfigPublic,
+        Self::NoticeList,
+        Self::NoticeInfo,
+        Self::UserProfile,
+        Self::UserRankPage,
+        Self::AllLanguages,
+        Self::ContestRank,
+        Self::AuthzDecision,
+        Self::AllEnabledTags,
+        Self::ProblemStaticDetail,
+        Self::ProblemJudgeInfo,
+        Self::ProblemTestcaseInfo,
+        Self::ContestInfoStatic,
+        Self::ContestAnnouncements,
+        Self::ContestProblemListStatic,
+        Self::ContestProblemDetailStatic,
+        Self::MonitorOverviewShared,
+    ];
+
+    pub const fn tag_prefix(self) -> &'static str {
+        match self {
+            Self::SystemConfigPublic => Block1CacheFamily::SystemConfigPublic.tag_prefix(),
+            Self::NoticeList => Block1CacheFamily::NoticeList.tag_prefix(),
+            Self::NoticeInfo => Block1CacheFamily::NoticeInfo.tag_prefix(),
+            Self::UserProfile => Block1CacheFamily::UserProfile.tag_prefix(),
+            Self::UserRankPage => Block1CacheFamily::UserRankPage.tag_prefix(),
+            Self::AllLanguages => Block1CacheFamily::AllLanguages.tag_prefix(),
+            Self::ContestRank => Block1CacheFamily::ContestRank.tag_prefix(),
+            Self::AuthzDecision => "authz",
+            Self::AllEnabledTags => "tags_en",
+            Self::ProblemStaticDetail => "prob_st",
+            Self::ProblemJudgeInfo => "prob_judge",
+            Self::ProblemTestcaseInfo => "prob_tc",
+            Self::ContestInfoStatic => "c_info",
+            Self::ContestAnnouncements => "c_ann",
+            Self::ContestProblemListStatic => "c_plist",
+            Self::ContestProblemDetailStatic => "c_pdet",
+            Self::MonitorOverviewShared => "mon_ov",
+        }
+    }
+}
+
 impl<'a> RedisKey<'a> {
     pub fn is_lock_key(&self) -> bool {
         matches!(

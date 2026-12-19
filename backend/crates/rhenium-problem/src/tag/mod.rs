@@ -3,6 +3,7 @@ mod service;
 
 pub use dto::{AdminTagDto, TagDto, TagWrite};
 pub use service::validate_tag;
+pub(crate) use service::EnabledTag;
 
 use axum::{
     extract::{FromRef, Path, Query, State},
@@ -11,6 +12,7 @@ use axum::{
 };
 use rhenium_auth::{perm, CurrentUser};
 use rhenium_core::{ApiResponse, AppResult, RequestContext};
+use rhenium_infra::cache::CacheClient;
 use rhenium_infra::db::PgPool;
 use serde::Deserialize;
 
@@ -18,6 +20,7 @@ pub(crate) fn public_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
 {
     Router::new().route("/tags", get(list_public))
 }
@@ -43,10 +46,11 @@ pub struct TagSearch {
 #[utoipa::path(get, operation_id = "tag_list_public", path = "/api/tags", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(TagSearch), responses((status = 200, body = ApiResponse<Vec<dto::TagDto>>)))]
 pub async fn list_public(
     State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
     Query(query): Query<TagSearch>,
 ) -> AppResult<Json<ApiResponse<Vec<dto::TagDto>>>> {
     Ok(Json(ApiResponse::ok(
-        service::list(&pool, query.keyword.as_deref(), true).await?,
+        service::list(&pool, &cache, query.keyword.as_deref(), true).await?,
     )))
 }
 

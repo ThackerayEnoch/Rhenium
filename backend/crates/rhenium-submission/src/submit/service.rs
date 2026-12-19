@@ -13,7 +13,10 @@ use rhenium_infra::{
 };
 use sqlx::PgPool;
 
-use super::{load_cases, SubmitRequest, SubmitResponse, TaskMetadata};
+use super::{
+    task::{JudgeMetadata, SubmitContext},
+    SubmitRequest, SubmitResponse,
+};
 use crate::shared::{
     check_contest_visibility, contest_enrollment_required, contest_not_started,
     load_contest_access, problem_hidden, problem_not_found, ContestPhase, ContestStaffRole,
@@ -111,6 +114,7 @@ pub(crate) async fn submit(
     if let Some(contest) = input.contest_id {
         ContestPolicy::Submit.cached(Some(actor), contest).await?;
     }
+    let cached = JudgeMetadata::preload(services.pool, services.cache, input.problem_id).await?;
     let mut tx = services.pool.begin().await.map_err(AppError::internal)?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
         .execute(&mut *tx)
@@ -124,12 +128,13 @@ pub(crate) async fn submit(
             .map_err(AppError::internal)?
             .ok_or_else(crate::shared::contest_not_found)?;
     }
-    sqlx::query_scalar::<_, i64>("SELECT id FROM problem WHERE id = $1 FOR SHARE")
-        .bind(input.problem_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(AppError::internal)?
-        .ok_or_else(problem_not_found)?;
+    let locked_version =
+        sqlx::query_scalar::<_, i64>("SELECT judge_version FROM problem WHERE id = $1 FOR SHARE")
+            .bind(input.problem_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or_else(problem_not_found)?;
     // The authorization statement takes a fresh READ COMMITTED snapshot after both locks.
     let actor = tx_check::actor(&mut tx, actor).await?;
     if let Some(contest) = input.contest_id {
@@ -141,14 +146,13 @@ pub(crate) async fn submit(
             access.enrolled,
         )?;
     }
-    let mut metadata = TaskMetadata::load(
+    let metadata = SubmitContext::load(
         &mut tx,
-        &[input.problem_id],
-        &[input.contest_id],
-        &[input.language_id],
+        input.problem_id,
+        input.contest_id,
+        input.language_id,
     )
     .await?;
-    let metadata = metadata.pop().flatten().ok_or_else(problem_not_found)?;
     if input.contest_id.is_none() {
         check_practice_submission(
             metadata.visibility,
@@ -160,10 +164,9 @@ pub(crate) async fn submit(
         metadata.problem_language,
         input.contest_id.map(|_| metadata.contest_language),
     )?;
-    let mut cases = load_cases(&mut tx, &[input.problem_id]).await?;
-    let cases = cases
-        .remove(&input.problem_id)
-        .ok_or_else(|| AppError::internal("missing enabled case projection"))?;
+    let (judge, cases) =
+        JudgeMetadata::at_locked_version(cached, &mut tx, input.problem_id, locked_version).await?;
+    let metadata = metadata.into_metadata(&input, locked_version, judge);
     let (submit_id, judge_version) = sqlx::query_as(
         "INSERT INTO submission (problem_id, user_id, contest_id, language_id, status, code, code_bytes, client_ip)
               VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, judge_version",

@@ -117,6 +117,12 @@ pub(super) async fn create(
     let hash = password_hash(access_mode, contest.password.as_deref(), None).await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     let languages = validation::lock_references(&mut tx, &contest).await?;
+    // Serialize contest creation with the creator nickname and contest_meta update.
+    sqlx::query("SELECT id FROM user_account WHERE id=$1 FOR SHARE")
+        .bind(audit.actor.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
     let principal = rhenium_auth::authz::tx_check::actor(&mut tx, audit.actor).await?;
     rhenium_auth::PolicyGuard::require_permission(&principal, rhenium_auth::perm::CONTEST_CREATE)?;
     let collaborators = validation::active_users(
@@ -225,6 +231,7 @@ pub(super) async fn update(
     )
     .await?;
     bump_cache_epoch(&mut tx, "contest_meta", id.get()).await?;
+    bump_cache_epoch(&mut tx, "contest_problem_proj", id.get()).await?;
     bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     affected.extend(request.problems.iter().map(|problem| problem.problem_id));

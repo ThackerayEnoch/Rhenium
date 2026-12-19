@@ -20,7 +20,7 @@ pub struct MonitorRuntime {
     pub judger_urls: Vec<String>,
     pub http: Client,
     pub system_cache: Cache<(), system::dto::SystemHealthDto>,
-    pub overview_cache: Cache<i16, overview::dto::MonitorOverviewDto>,
+    pub(crate) overview_cache: Cache<(i16, i32), overview::service::LocalOverview>,
     pub storage_cache: Cache<(), system::dto::StorageHealthDto>,
     pub(crate) probe_permits: Arc<tokio::sync::Semaphore>,
 }
@@ -43,7 +43,7 @@ impl MonitorRuntime {
                 .build(),
             overview_cache: Cache::builder()
                 .max_capacity(64)
-                .time_to_live(Duration::from_secs(5))
+                .time_to_live(Duration::from_secs(2))
                 .build(),
             storage_cache: Cache::builder()
                 .max_capacity(1)

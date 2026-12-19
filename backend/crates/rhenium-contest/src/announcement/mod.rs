@@ -19,6 +19,7 @@ pub(crate) fn optional_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
 {
     Router::new().route(
         "/contests/{id}/announcements",
@@ -54,11 +55,12 @@ where
 )]
 pub async fn list_contest_announcements(
     State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
     OptionalUser(actor): OptionalUser,
     Path(id): Path<ContestId>,
 ) -> AppResult<ApiResponse<Vec<ContestAnnouncementDto>>> {
     Ok(ApiResponse::ok(
-        service::list(&pool, id, actor.as_ref()).await?,
+        service::list(&pool, &cache, id, actor.as_ref()).await?,
     ))
 }
 

@@ -24,6 +24,7 @@ pub fn problem_optional_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
 {
     problem::optional_routes()
 }

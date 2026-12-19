@@ -10,12 +10,13 @@ use axum::{
 };
 use rhenium_auth::OptionalUser;
 use rhenium_core::{ApiResponse, AppResult, ContestId};
-use rhenium_infra::db::PgPool;
+use rhenium_infra::{cache::CacheClient, db::PgPool};
 
 pub(crate) fn optional_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
 {
     Router::new()
         .route("/contests/{id}/problems", get(lineup))
@@ -30,11 +31,12 @@ where
 )]
 pub async fn lineup(
     State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
     OptionalUser(actor): OptionalUser,
     Path(id): Path<ContestId>,
 ) -> AppResult<ApiResponse<Vec<ContestProblemDto>>> {
     Ok(ApiResponse::ok(
-        service::lineup(&pool, id, actor.as_ref()).await?,
+        service::lineup(&pool, &cache, id, actor.as_ref()).await?,
     ))
 }
 
@@ -46,10 +48,11 @@ pub async fn lineup(
 )]
 pub async fn contest_problem_detail(
     State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
     OptionalUser(actor): OptionalUser,
     Path((id, seq)): Path<(ContestId, i32)>,
 ) -> AppResult<ApiResponse<ContestProblemDetailDto>> {
     Ok(ApiResponse::ok(
-        service::detail(&pool, id, seq, actor.as_ref()).await?,
+        service::detail(&pool, &cache, id, seq, actor.as_ref()).await?,
     ))
 }

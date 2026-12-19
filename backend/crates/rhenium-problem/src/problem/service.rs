@@ -1,6 +1,6 @@
 use rhenium_auth::authz::{tx_check, AuthzContext};
 use rhenium_auth::{perm, AuthSession, PolicyGuard};
-use rhenium_core::{AppError, AppResult, ErrorCode, ProblemId, RequestContext, UserId};
+use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, ProblemId, RequestContext, UserId};
 use rhenium_infra::{
     authz_read::AuthzResource,
     cache::{Block1CacheFamily, CacheClient, RedisKey},
@@ -309,27 +309,27 @@ pub(super) async fn update(
         request.spj_language.as_deref(),
     )
     .await?;
+    let contest_ids: Vec<ContestId> = sqlx::query_scalar(
+        "SELECT contest_id FROM contest_problem WHERE problem_id=$1 ORDER BY contest_id",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    let epoch_ids: Vec<_> = contest_ids.iter().map(|cid| cid.get()).collect();
+    bump_cache_epochs_batch(&mut tx, "contest_problem_proj", &epoch_ids).await?;
     let mut old_ranks = Vec::new();
-    if request.title != old_title {
-        let contest_ids: Vec<i64> = sqlx::query_scalar(
-            "SELECT contest_id FROM contest_problem WHERE problem_id=$1 ORDER BY contest_id",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
-        if !contest_ids.is_empty() {
-            let changed = bump_cache_epochs_batch(&mut tx, "contest_rank", &contest_ids).await?;
-            let sysadmins = load_cache_epochs(&mut *tx, &[("sysadmin_members", 0)]).await?[0];
-            for (cid, rank) in changed {
-                let id = rhenium_core::ContestId::try_from(cid).map_err(AppError::internal)?;
-                let tag = format!(
-                    "{}_{cid}_e{}_{sysadmins}",
-                    Block1CacheFamily::ContestRank.tag_prefix(),
-                    rank - 1
-                );
-                old_ranks.push((id, tag));
-            }
+    if request.title != old_title && !contest_ids.is_empty() {
+        let changed = bump_cache_epochs_batch(&mut tx, "contest_rank", &epoch_ids).await?;
+        let sysadmins = load_cache_epochs(&mut *tx, &[("sysadmin_members", 0)]).await?[0];
+        for (cid, rank) in changed {
+            let id = ContestId::try_from(cid).map_err(AppError::internal)?;
+            let tag = format!(
+                "{}_{cid}_e{}_{sysadmins}",
+                Block1CacheFamily::ContestRank.tag_prefix(),
+                rank - 1
+            );
+            old_ranks.push((id, tag));
         }
     }
     if old_visibility == 2 && request.visibility == 1 {
@@ -369,10 +369,15 @@ pub(super) async fn update(
     let item = catalog::list_item(&mut tx, id, Some(actor.user_id)).await?;
     bump_cache_epoch(&mut tx, "problem_display", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
-    let keys = old_ranks
+    let mut keys = old_ranks
         .iter()
         .flat_map(|(cid, tag)| [RedisKey::ContestRank(*cid), RedisKey::CacheV2Data(tag)])
         .collect::<Vec<_>>();
+    keys.extend(
+        contest_ids
+            .into_iter()
+            .map(|cid| RedisKey::ContestProblemLimits { cid, pid: id }),
+    );
     cache.invalidate_many(&keys).await;
     Ok(item)
 }

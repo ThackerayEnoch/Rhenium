@@ -1,6 +1,7 @@
 use super::{dto, import};
 use crate::audit::{record_operation_log, OperationLog};
 use crate::auth::{map_user_write_error, normalize_and_validate_username};
+use crate::profile::{bump_creator_contest_meta, invalidate_profile_and_contests};
 use crate::shared::{
     normalize_email, normalize_student_no, validate_nickname, RoleBadgeDto, UserProfileFields,
 };
@@ -8,7 +9,7 @@ use rhenium_auth::{
     authz::tx_check, perm, role, AuthSession, PasswordPolicyConfig, PolicyGuard, SessionStore,
 };
 use rhenium_core::{AppError, AppResult, ErrorCode, PageData, RequestContext, UserId, UtcDateTime};
-use rhenium_infra::cache::{CacheClient, RedisKey};
+use rhenium_infra::cache::CacheClient;
 use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
 use std::collections::HashMap;
 
@@ -396,7 +397,7 @@ pub(super) async fn update_user(
     };
     let actor_id = actor.user_id;
     let ip = context.client_ip.map(|value| value.to_string());
-    let (row, revocation_epoch) = in_transaction(&pool, move |transaction| Box::pin(async move {
+    let (row, revocation_epoch, contests) = in_transaction(&pool, move |transaction| Box::pin(async move {
         crate::shared::lock_sysadmin_role(transaction).await?;
         let current: AdminUserRow = sqlx::query_as("SELECT id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at FROM user_account WHERE id=$1 FOR UPDATE")
             .bind(id).fetch_optional(&mut **transaction).await.map_err(AppError::internal)?
@@ -445,10 +446,15 @@ pub(super) async fn update_user(
             None
         };
         bump_cache_epoch(transaction, "user_profile", id.get()).await?;
-        Ok((updated, epoch))
+        let contests = if current.nickname != updated.nickname {
+            bump_creator_contest_meta(transaction, id).await?
+        } else {
+            Vec::new()
+        };
+        Ok((updated, epoch, contests))
     })).await?;
 
-    cache.invalidate_many(&[RedisKey::UserProfile(id)]).await;
+    invalidate_profile_and_contests(&cache, id, contests).await;
     if let Some(epoch) = revocation_epoch {
         sessions.try_complete_session_revocation(id, epoch).await;
     }

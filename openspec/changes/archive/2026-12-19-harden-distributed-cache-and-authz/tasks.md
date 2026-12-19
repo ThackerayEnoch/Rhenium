@@ -28,12 +28,12 @@
 
 ## Block 3: Full Shared Static Data Cache Coverage & Final Multi-Instance Acceptance
 
-- [ ] 3.1 **Problem, Tag & Submission Judge-Metadata Static Caches (`rhenium-problem`, `rhenium-submission`)**:
+- [x] 3.1 **Problem, Tag & Submission Judge-Metadata Static Caches (`rhenium-problem`, `rhenium-submission`)**:
   - Implement locked epoch-backed caches for `AllEnabledTags` (`keyword=None, enabled_only=true`), `ProblemStaticDetail` (excluding requester `is_solved`, stats, `spj_code`, `compile_command`), and `ProblemJudgeInfo` / `ProblemTestcaseInfo` (keyed strictly by authoritative `problem.judge_version` read inside submit tx; testcase bytes never in Redis, `ARCH-独审-01`).
   - Ensure `PUT /api/admin/problems/{id}` bumps `problem_display(pid)`, `contest_problem_proj(cid)`, and (on title change) `contest_rank(cid)` for all contests bound in `contest_problem`; `POST /api/admin/problems` bumps `problem_create`; verify all 5 testcase mutation paths bump `problem.judge_version`.
-- [ ] 3.2 **Contest & Shared Monitor Overview Static Caches (`rhenium-contest`, `rhenium-monitor`)**:
+- [x] 3.2 **Contest & Shared Monitor Overview Static Caches (`rhenium-contest`, `rhenium-monitor`)**:
   - Implement locked epoch-backed caches for `ContestInfoStatic` (shared static fields only; caller projects `redact_protected`, `phase`, `can_join`, `solved_count`, `is_registered`), `ContestAnnouncements`, `ContestProblemListStatic` (preserving current `ContestProblemDto` schema; `B5-独审-03` explicitly deferred), `ContestProblemDetailStatic` (contest limit overrides isolated per `(cid, pid)`), and `MonitorOverviewShared` (keyed by `(tz_offset_mins, local_day_bucket)` with `ttl = min(3s, secs_to_midnight)` beneath `<= min(2s, secs_to_midnight)` local cache so combined age `<= 5s` and both layers clamp at local midnight while keeping node probes local).
   - Wire in-tx `bump_cache_epoch` across contest create/update, announcement CRUD, and creator profile nickname updates, keeping explicit post-commit `ContestProblemLimits` / `ContestInfo` invalidation calls intact.
-- [ ] 3.3 **Final Full-Matrix Multi-Instance Acceptance & Quality Gates**:
+- [x] 3.3 **Final Full-Matrix Multi-Instance Acceptance & Quality Gates**:
   - Run full offline gates (`make fmt-check`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo test --workspace --locked`, `make verify-contracts`, `make openspec-check`) and verify the automated 17-family cache registry check (zero bypasses).
   - Run the complete >=2-process `rhenium-api` acceptance & fault-injection matrix across all 17 families: 200-same-key coalescing, 200-distinct-user cold start, commit-crash, stale-lease publish, Redis outage & `FLUSHDB` + re-auth, cross-problem/contest/tag/sysadmin/testcase invalidation, create-after-404 negative cache invalidation, `MonitorOverviewShared` 2-process dedup & midnight boundary, controlled drain cutover + `v2_read` enable (`false` → `true`), and safe bypass rollback (`v2_read=false`).

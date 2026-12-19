@@ -1,29 +1,77 @@
 use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
-use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, UtcDateTime};
-use rhenium_infra::cache::{CacheClient, RedisKey};
+use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, UserId, UtcDateTime};
+use rhenium_infra::cache::{CacheClient, RedisKey, SharedCacheFamily};
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use super::dto::*;
 use crate::shared::{lock_access, read_access, record_admin_operation, validate_text, Audit};
 
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+struct Announcement {
+    id: i64,
+    contest_id: ContestId,
+    author_id: UserId,
+    title: String,
+    content: String,
+    created_at: UtcDateTime,
+    updated_at: UtcDateTime,
+}
+
+impl From<Announcement> for ContestAnnouncementDto {
+    fn from(row: Announcement) -> Self {
+        Self {
+            id: row.id,
+            contest_id: row.contest_id,
+            author_id: row.author_id,
+            title: row.title,
+            content: row.content,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+}
+
+fn tag_prefix(id: ContestId) -> String {
+    format!(
+        "{}:{id}:",
+        SharedCacheFamily::ContestAnnouncements.tag_prefix()
+    )
+}
+
 pub(super) async fn list(
     pool: &PgPool,
+    cache: &CacheClient,
     id: ContestId,
     actor: Option<&AuthSession>,
 ) -> AppResult<Vec<ContestAnnouncementDto>> {
     read_access(pool, id, actor, ContestPolicy::ContentRead)
         .await?
         .content(actor, UtcDateTime::now())?;
-    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    sqlx::query_as(
-        "SELECT id, contest_id, author_id, title, content, created_at, updated_at
-         FROM contest_notification WHERE contest_id = $1 ORDER BY created_at DESC, id DESC",
-    )
-    .bind(id)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(AppError::internal)
+    let rows: Vec<Announcement> = cache
+        .get_or_load_versioned(
+            pool,
+            &[("contest_announcements", id.get())],
+            &tag_prefix(id),
+            900_000,
+            (ErrorCode::ContestNotificationNotFound, "竞赛公告不存在"),
+            move |conn| {
+                Box::pin(async move {
+                    let rows = sqlx::query_as(
+                        "SELECT id, contest_id, author_id, title, content, created_at, updated_at
+                 FROM contest_notification WHERE contest_id = $1 ORDER BY created_at DESC, id DESC",
+                    )
+                    .bind(id)
+                    .fetch_all(conn)
+                    .await
+                    .map_err(AppError::internal)?;
+                    Ok(Some(rows))
+                })
+            },
+        )
+        .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
 }
 
 pub(super) async fn save(
@@ -88,9 +136,13 @@ pub(super) async fn save(
         None,
     )
     .await?;
-    rhenium_infra::db::bump_cache_epoch(&mut tx, "contest_announcements", id.get()).await?;
+    let epoch =
+        rhenium_infra::db::bump_cache_epoch(&mut tx, "contest_announcements", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
-    cache.invalidate_many(&[RedisKey::ContestInfo(id)]).await;
+    let old_tag = format!("{}e{}", tag_prefix(id), epoch - 1);
+    cache
+        .invalidate_many(&[RedisKey::ContestInfo(id), RedisKey::CacheV2Data(&old_tag)])
+        .await;
     Ok(row)
 }
 
@@ -130,9 +182,13 @@ pub(super) async fn remove(
         None,
     )
     .await?;
-    rhenium_infra::db::bump_cache_epoch(&mut tx, "contest_announcements", id.get()).await?;
+    let epoch =
+        rhenium_infra::db::bump_cache_epoch(&mut tx, "contest_announcements", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
-    cache.invalidate_many(&[RedisKey::ContestInfo(id)]).await;
+    let old_tag = format!("{}e{}", tag_prefix(id), epoch - 1);
+    cache
+        .invalidate_many(&[RedisKey::ContestInfo(id), RedisKey::CacheV2Data(&old_tag)])
+        .await;
     Ok(())
 }
 

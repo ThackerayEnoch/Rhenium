@@ -7,23 +7,23 @@ Define public site announcement delivery and administrative notice lifecycle man
 ## Requirements
 
 ### Requirement: Public notice listing and detail expose only visible announcements in pinned priority order
-`GET /api/notices` and `GET /api/notices/{id}` MUST be publicly accessible without authentication, expose only rows with `is_visible = TRUE`, order listings by `is_pinned DESC, pin_priority DESC, created_at DESC`, return HTTP 404 (`ErrorCode::NoticeNotFound`) when a notice does not exist or is hidden, and cache default-page listings and details via `RedisKey::NoticeList` and `RedisKey::NoticeInfo`.
+`GET /api/notices` and `GET /api/notices/{id}` MUST run behind the global login wall (`authenticated` tier), expose only rows with `is_visible = TRUE`, order listings by `is_pinned DESC, pin_priority DESC, created_at DESC`, return HTTP 404 (`ErrorCode::NoticeNotFound`) when missing or hidden, and load default-page listings and details via `CacheClient::get_or_load_locked` keyed by `notices_global` / `notice_item` epochs.
 
 #### Scenario: Public listing hides invisible notices and respects pin order
-- **WHEN** an anonymous client requests `GET /api/notices`
+- **WHEN** an authenticated caller requests `GET /api/notices`
 - **THEN** only visible notices are returned ordered by pinned status, descending `pin_priority`, and descending `created_at`
 
 #### Scenario: Hidden notice returns 404 on public detail endpoint
-- **WHEN** an anonymous client requests `GET /api/notices/{id}` for a notice with `is_visible = FALSE`
+- **WHEN** an authenticated caller requests `GET /api/notices/{id}` for a notice with `is_visible = FALSE`
 - **THEN** the API responds with HTTP 404 and `ErrorCode::NoticeNotFound`
 
 ### Requirement: Administrative notice management enforces permissions, uniqueness, cache invalidation, and audit logging
-`GET /api/admin/notices` MUST require `notice:view` and return all notices regardless of visibility. `POST /api/admin/notices`, `PUT /api/admin/notices/{id}`, and `DELETE /api/admin/notices/{id}` MUST require `notice:manage`, map duplicate notice titles (`uk_notice_title`) to HTTP 409 (`ErrorCode::NoticeAlreadyExists`), record an `operation_log` entry in the same transaction, and invalidate affected `NoticeList` and `NoticeInfo` cache keys after commit.
+`GET /api/admin/notices` MUST require `notice:view` and return all notices regardless of visibility. `POST /api/admin/notices`, `PUT /api/admin/notices/{id}`, and `DELETE /api/admin/notices/{id}` MUST require `notice:manage`, map duplicate notice titles (`uk_notice_title`) to HTTP 409 (`NoticeAlreadyExists`), record `operation_log` and bump `cache_epoch` (`notices_global`, `notice_item`) in the same transaction, and invalidate affected `NoticeList` and `NoticeInfo` keys post-commit.
 
 #### Scenario: Creating a notice with a duplicate title fails with conflict
 - **WHEN** an administrator with `notice:manage` posts a notice whose title already exists in `notice`
-- **THEN** the API rejects the request with HTTP 409 (`ErrorCode::NoticeAlreadyExists`) without leaving partial audit rows
+- **THEN** the API rejects the request with HTTP 409 (`ErrorCode::NoticeAlreadyExists`) without leaving partial audit rows or advancing `cache_epoch`
 
 #### Scenario: Updating or deleting a notice invalidates public caches
 - **WHEN** an administrator updates or deletes notice `N` via `/api/admin/notices/{N}`
-- **THEN** the database change and `operation_log` commit atomically and `RedisKey::NoticeInfo(N)` and `RedisKey::NoticeList` are invalidated post-commit
+- **THEN** the database change, `operation_log`, and `cache_epoch` bumps for `notices_global` and `notice_item(N)` commit atomically and `RedisKey::NoticeInfo(N)` and `RedisKey::NoticeList` are invalidated post-commit

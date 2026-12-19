@@ -127,8 +127,13 @@ impl CacheClient {
         let mut wait_deadline = None;
         for attempt in 1..=LAST_ATTEMPT {
             let tuple = epoch_tuple(&expected);
-            let tag = format!("{tag_prefix}_{tuple}");
-            let spec = CacheLoadSpec::new(&tag, &tuple, ttl_ms, not_found, config);
+            // Earlier families already use underscore-delimited tag prefixes.
+            let separator = if tag_prefix.ends_with(':') { "" } else { "_" };
+            let tag = format!("{tag_prefix}{separator}{tuple}");
+            let mut spec = CacheLoadSpec::new(&tag, &tuple, ttl_ms, not_found, config);
+            if separator.is_empty() {
+                spec.negative_ttl_secs = spec.negative_ttl_secs.min(30);
+            }
             let loaded = self
                 .get_or_load_checked(&spec, &mut wait_deadline, async {
                     let mut tx = begin_read_snapshot(pool).await?;
@@ -171,6 +176,66 @@ impl CacheClient {
             }
         }
         Err(AppError::internal("cache epoch attempts exhausted"))
+    }
+
+    /// Returns no projection on version drift. The caller then reads under its write lock.
+    pub async fn get_or_load_judge_version<T, F>(
+        &self,
+        pool: &PgPool,
+        family: super::SharedCacheFamily,
+        problem: rhenium_core::ProblemId,
+        expected: i64,
+        loader: F,
+    ) -> AppResult<Option<T>>
+    where
+        T: Serialize + DeserializeOwned,
+        F: for<'c> FnOnce(
+            &'c mut PgConnection,
+        )
+            -> std::pin::Pin<Box<dyn Future<Output = AppResult<T>> + Send + 'c>>,
+    {
+        let config = self.cache_config();
+        if !config.v2_read_enabled {
+            return Ok(None);
+        }
+        let tuple = format!("jv{expected}");
+        let tag = format!("{}:{problem}:{tuple}", family.tag_prefix());
+        let spec = CacheLoadSpec::new(
+            &tag,
+            &tuple,
+            1_800_000,
+            (ErrorCode::ProblemNotFound, "题目不存在"),
+            config,
+        );
+        let load = self
+            .get_or_load_checked(&spec, &mut None, async {
+                let mut tx = begin_read_snapshot(pool).await?;
+                self.metrics
+                    .count(CacheCounter::AuthoritativeEpochQuery, &tag);
+                let observed: Option<i64> =
+                    sqlx::query_scalar("SELECT judge_version FROM problem WHERE id=$1")
+                        .bind(problem)
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(AppError::internal)?;
+                if observed != Some(expected) {
+                    tx.commit().await.map_err(AppError::internal)?;
+                    return Ok(CacheLoad::EpochChanged {
+                        epochs: observed.into_iter().collect(),
+                        value: EpochDriftValue::Skipped,
+                    });
+                }
+                self.metrics.count(CacheCounter::BusinessLoaderCall, &tag);
+                let value = loader(&mut tx).await?;
+                tx.commit().await.map_err(AppError::internal)?;
+                Ok(CacheLoad::Envelope(local_envelope(&spec, Some(value))))
+            })
+            .await?;
+        match load {
+            CacheLoad::Envelope(envelope) => unwrap_loaded(envelope, spec.not_found).map(Some),
+            CacheLoad::EpochChanged { .. } => Ok(None),
+            CacheLoad::BoundaryElapsed => Err(unavailable()),
+        }
     }
 }
 

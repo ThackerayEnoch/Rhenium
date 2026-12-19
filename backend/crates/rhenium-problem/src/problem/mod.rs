@@ -22,6 +22,7 @@ pub(crate) fn optional_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
 {
     Router::new()
         .route("/problems", get(list_public))
@@ -75,20 +76,38 @@ pub async fn list_public(
 #[utoipa::path(get, operation_id = "problem_get_public", path = "/api/problems/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), responses((status = 200, body = ApiResponse<dto::ProblemDetailDto>)))]
 pub async fn get_public(
     State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
     Path(id): Path<i64>,
     OptionalUser(actor): OptionalUser,
 ) -> AppResult<Json<ApiResponse<dto::ProblemDetailDto>>> {
     let id = ProblemId::try_from(id)
         .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
-    let can_see_all = service::cached_view(actor.as_ref(), id)
-        .await?
-        .unwrap_or_else(|| {
-            actor.as_ref().is_some_and(|actor| {
-                rhenium_auth::PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
-            })
-        });
+    let can_see_all = match service::cached_view(actor.as_ref(), id).await {
+        Ok(Some(allowed)) => allowed,
+        Ok(None) => actor.as_ref().is_some_and(|actor| {
+            rhenium_auth::PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
+        }),
+        Err(
+            error @ AppError::Business {
+                code: ErrorCode::ProblemNotFound,
+                ..
+            },
+        ) => {
+            // Confirm the shared subject-independent miss independently of the authz cache.
+            let _ = catalog::static_detail(&pool, &cache, id).await;
+            return Err(error);
+        }
+        Err(error) => return Err(error),
+    };
     Ok(Json(ApiResponse::ok(
-        catalog::detail(&pool, id, actor.map(|user| user.user_id), can_see_all, true).await?,
+        catalog::detail(
+            &pool,
+            &cache,
+            id,
+            actor.map(|user| user.user_id),
+            can_see_all,
+        )
+        .await?,
     )))
 }
 

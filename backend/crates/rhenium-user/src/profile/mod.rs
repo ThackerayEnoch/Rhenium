@@ -20,11 +20,13 @@ use rhenium_auth::{
     CurrentUser, PasswordPolicyConfig, PolicyGuard, SessionConfig, SessionStore, VerifyOutcome,
 };
 use rhenium_core::{
-    ApiResponse, AppError, AppResult, ErrorCode, NormalizedPage, PageData, PageQuery, UserId,
-    UtcDateTime,
+    ApiResponse, AppError, AppResult, ContestId, ErrorCode, NormalizedPage, PageData, PageQuery,
+    UserId, UtcDateTime,
 };
 use rhenium_infra::cache::{Block1CacheFamily, CacheClient, CacheLoadSpec, RedisKey};
-use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
+use rhenium_infra::db::{
+    bump_cache_epoch, bump_cache_epochs_batch, enqueue_session_revocations, in_transaction, PgPool,
+};
 use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
@@ -135,8 +137,8 @@ pub async fn update_me(
     Json(request): Json<UpdateMyProfileRequest>,
 ) -> AppResult<ApiResponse<()>> {
     let id = session.user_id;
-    update_profile(&pool, session, request).await?;
-    cache.invalidate_many(&[RedisKey::UserProfile(id)]).await;
+    let contests = update_profile(&pool, session, request).await?;
+    invalidate_profile_and_contests(&cache, id, contests).await;
     Ok(ApiResponse::empty())
 }
 
@@ -144,7 +146,7 @@ async fn update_profile(
     pool: &PgPool,
     session: AuthSession,
     request: UpdateMyProfileRequest,
-) -> AppResult<()> {
+) -> AppResult<Vec<ContestId>> {
     let nickname = request
         .nickname
         .as_deref()
@@ -169,10 +171,10 @@ async fn update_profile(
             .map_err(AppError::internal)?
             .ok_or_else(user_not_found)?;
             let session = rhenium_auth::authz::tx_check::actor(transaction, &session).await?;
-            if nickname
+            let nickname_changed = nickname
                 .as_ref()
-                .is_some_and(|nickname| nickname != &old_nickname)
-            {
+                .is_some_and(|nickname| nickname != &old_nickname);
+            if nickname_changed {
                 PolicyGuard::require_permission(&session, perm::USER_UPDATE_NICKNAME)?;
             }
             if let Some(patch) = request.profile {
@@ -189,10 +191,39 @@ async fn update_profile(
             .await
             .map_err(map_user_write_error)?;
             bump_cache_epoch(transaction, "user_profile", session.user_id.get()).await?;
-            Ok(())
+            if nickname_changed {
+                bump_creator_contest_meta(transaction, session.user_id).await
+            } else {
+                Ok(Vec::new())
+            }
         })
     })
     .await
+}
+
+pub(crate) async fn bump_creator_contest_meta(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    creator: UserId,
+) -> AppResult<Vec<ContestId>> {
+    let contests: Vec<ContestId> =
+        sqlx::query_scalar("SELECT id FROM contest WHERE creator_id=$1 ORDER BY id")
+            .bind(creator)
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(AppError::internal)?;
+    let ids: Vec<_> = contests.iter().map(|id| id.get()).collect();
+    bump_cache_epochs_batch(transaction, "contest_meta", &ids).await?;
+    Ok(contests)
+}
+
+pub(crate) async fn invalidate_profile_and_contests(
+    cache: &CacheClient,
+    id: UserId,
+    contests: Vec<ContestId>,
+) {
+    let mut keys = vec![RedisKey::UserProfile(id)];
+    keys.extend(contests.into_iter().map(RedisKey::ContestInfo));
+    cache.invalidate_many(&keys).await;
 }
 
 #[utoipa::path(put, path = "/api/users/me/password", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = ChangePasswordRequest,

@@ -11,6 +11,7 @@ pub use dto::*;
 pub use management::*;
 pub use roster_routes::*;
 pub use validation::{validate_contest, validate_language_intersection, validate_lineup};
+pub(crate) use views::StaticContestLanguage;
 
 use crate::shared::{gated_permission, gated_permission_prefix, EmptyResponse};
 use axum::{
@@ -29,6 +30,7 @@ pub(crate) fn optional_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
 {
     Router::new()
         .route("/contests", get(hall))
@@ -132,11 +134,12 @@ pub async fn hall(
 )]
 pub async fn overview(
     State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
     OptionalUser(actor): OptionalUser,
     Path(id): Path<ContestId>,
 ) -> AppResult<ApiResponse<ContestOverviewDto>> {
     Ok(ApiResponse::ok(
-        views::overview(&pool, id, actor.as_ref()).await?,
+        views::overview(&pool, &cache, id, actor.as_ref()).await?,
     ))
 }
 
