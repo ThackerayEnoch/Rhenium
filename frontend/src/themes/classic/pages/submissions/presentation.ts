@@ -82,3 +82,17 @@ export function formatTimeAgo(value: string) {
   if (seconds < 31536000) return `${Math.floor(seconds / 86400)}天前`;
   return `${Math.floor(seconds / 31536000)}年前`;
 }
+
+const dateTimeFormatter = new Intl.DateTimeFormat('sv-SE', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+export function formatDateTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : dateTimeFormatter.format(date);
+}

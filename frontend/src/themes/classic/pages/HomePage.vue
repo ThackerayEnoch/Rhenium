@@ -4,7 +4,7 @@ import Button from 'primevue/button';
 import EmptyState from '@/shared/EmptyState.vue';
 import ErrorState from '@/shared/ErrorState.vue';
 import LoadingState from '@/shared/LoadingState.vue';
-import { useHomeNotices } from '@/features/portal/notices';
+import { formatNoticeDate, useHomeNotices } from '@/features/portal/notices';
 
 const { notices, loading, failed, loadNotices } = useHomeNotices();
 </script>
@@ -50,7 +50,7 @@ const { notices, loading, failed, loadNotices } = useHomeNotices();
                 notice.title
               }}</RouterLink>
               <span class="text-sm text-gray-500 dark:text-gray-400 ml-4">{{
-                notice.created_at
+                formatNoticeDate(notice.created_at)
               }}</span>
             </div>
           </li>

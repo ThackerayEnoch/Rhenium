@@ -10,7 +10,7 @@ import { useSubmissionCatalog, useSubmissionLanguages } from '@/features/submiss
 import {
   formatLength,
   formatMemory,
-  formatTimeAgo,
+  formatDateTime,
   statusClassMap,
   statusMap,
 } from './presentation';
@@ -113,7 +113,7 @@ const pageReport = computed(() => {
               :to="{ name: 'Problem', params: { problemId: slotProps.data.problem_id } }"
               class="text-blue-400 hover:text-blue-600 truncate"
             >
-              P{{ slotProps.data.problem_id }}
+              {{ slotProps.data.problem_title }}
             </RouterLink>
             <RouterLink
               v-else-if="contestId !== undefined && contestSequence.has(slotProps.data.problem_id)"
@@ -122,9 +122,9 @@ const pageReport = computed(() => {
                 params: { contestId, seq: contestSequence.get(slotProps.data.problem_id) },
               }"
               class="text-blue-400 hover:text-blue-600 truncate"
-              >P{{ slotProps.data.problem_id }}</RouterLink
+              >{{ slotProps.data.problem_title }}</RouterLink
             >
-            <span v-else>P{{ slotProps.data.problem_id }}</span>
+            <span v-else>{{ slotProps.data.problem_title }}</span>
           </template>
         </Column>
         <Column
@@ -192,7 +192,7 @@ const pageReport = computed(() => {
               :to="{ name: 'User', params: { userId: slotProps.data.user_id } }"
               class="text-blue-400 hover:text-blue-600 truncate"
             >
-              {{ slotProps.data.user_id }}
+              {{ slotProps.data.username }}
             </RouterLink>
           </template>
         </Column>
@@ -203,7 +203,7 @@ const pageReport = computed(() => {
           </template>
           <template #body="slotProps">
             <span>
-              {{ formatTimeAgo(slotProps.data.created_at) }}
+              {{ formatDateTime(slotProps.data.created_at) }}
             </span>
           </template>
         </Column>

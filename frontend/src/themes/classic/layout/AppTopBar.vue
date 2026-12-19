@@ -168,13 +168,6 @@ async function logout() {
             >
               <i :class="['pi', { 'pi-moon': isDarkTheme, 'pi-sun': !isDarkTheme }]"></i>
             </button>
-            <div class="relative hidden h-10 w-10 lg:block" aria-hidden="true"></div>
-          </div>
-
-          <div class="layout-topbar-menu hidden lg:block" aria-hidden="true">
-            <div class="layout-topbar-menu-content">
-              <div class="h-10 w-10"></div>
-            </div>
           </div>
           <div class="relative" @keydown.esc.stop="closeAccountMenu(true)">
             <button

@@ -27,7 +27,9 @@ const problem = {
 const submission = {
   submit_id: 80,
   problem_id: 42,
+  problem_title: '练习题',
   user_id: 7,
+  username: 'alice',
   language_id: 1,
   status: 0,
   time_ms: 3,
@@ -177,6 +179,9 @@ test('cursor navigation and the own-record filter use the surviving classic cont
     '用户',
     '提交时间',
   ]);
+  await expect(page.getByRole('link', { name: '练习题' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'alice' }).first()).toBeVisible();
+  await expect(page.getByText(/^2026-12-\d{2} \d{2}:\d{2}$/).first()).toBeVisible();
   await expect(page.getByText('显示 1 到 30 条')).toBeVisible();
   await page.getByRole('button', { name: '下一页' }).press('Enter');
   await expect(page).toHaveURL(/cursor=51/);

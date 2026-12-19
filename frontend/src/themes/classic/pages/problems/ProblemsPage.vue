@@ -19,9 +19,7 @@ const {
   tags,
   total,
   loading,
-  tagsLoading,
   failed,
-  tagsFailed,
   randomLoading,
   draftKeyword,
   query,
@@ -85,30 +83,6 @@ function onPage(event: DataTablePageEvent) {
             :disabled="randomLoading"
           />
         </div>
-        <div class="flex flex-col mb-0">
-          <div class="flex items-center mb-0">
-            <span class="mr-2 text-lg font-bold">题库</span>
-            <div class="ml-2 max-[767px]:flex max-[767px]:flex-wrap max-[767px]:gap-y-2">
-              <Button
-                label="全部"
-                @click="selectTag()"
-                class="p-button-outlined custom-button p-button-md mr-3"
-                :aria-pressed="!query.tag_id"
-              />
-              <Button
-                v-for="(tag, index) in tags"
-                :key="tag.id"
-                :label="tag.name"
-                class="p-button-outlined custom-button"
-                :class="{ 'mr-3': index < tags.length - 1 }"
-                :aria-pressed="query.tag_id === tag.id"
-                @click="selectTag(tag.id)"
-              />
-              <span v-if="tagsLoading" class="text-sm text-gray-500">正在加载标签…</span>
-              <span v-else-if="tagsFailed" class="text-sm text-gray-500">标签加载失败</span>
-            </div>
-          </div>
-        </div>
       </div>
       <div class="w-full h-[75%] p-4 shadow-lg bg-white dark:bg-gray-800" aria-live="polite">
         <LoadingState v-if="loading && !rows.length" />
@@ -145,8 +119,10 @@ function onPage(event: DataTablePageEvent) {
           </template>
 
           <Column header="状态" style="width: 5%">
-            <template #body>
-              <div class="flex-1 text-center font-bold"></div>
+            <template #body="slotProps">
+              <div class="flex-1 text-center font-bold text-green-500" aria-label="当前用户已AC">
+                {{ slotProps.data.is_solved ? '✓' : '' }}
+              </div>
             </template>
           </Column>
           <!-- ID Column -->
@@ -172,7 +148,7 @@ function onPage(event: DataTablePageEvent) {
                 <template v-for="tag in slotProps.data.tags" :key="tag.id">
                   <span
                     :style="{ backgroundColor: tagColor(tag) }"
-                    class="text-sm font-bold rounded px-2 py-1 text-white shadow-sm whitespace-nowrap transition-colors hover:brightness-110"
+                    class="text-sm font-bold rounded px-2 py-1 text-white shadow-sm whitespace-nowrap"
                   >
                     {{ tag.name }}
                   </span>
@@ -220,6 +196,23 @@ function onPage(event: DataTablePageEvent) {
               :value="selectedProblem ? acceptancePercentage(selectedProblem) : 0"
               class="w-full progress-80"
             />
+            <span class="ml-2">{{ selectedProblem?.ac_count ?? '' }}</span>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <Tag value="WA" severity="danger" class="mr-2 w-12 text-center" />
+            <span>{{ selectedProblem?.wa_count ?? '' }}</span>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <Tag value="TLE" severity="info" class="mr-2 w-12 text-center" />
+            <span>{{ selectedProblem?.tle_count ?? '' }}</span>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <Tag value="MLE" severity="warn" class="mr-2 w-12 text-center" />
+            <span>{{ selectedProblem?.mle_count ?? '' }}</span>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <Tag value="RE" severity="secondary" class="mr-2 w-12 text-center" />
+            <span>{{ selectedProblem?.re_count ?? '' }}</span>
           </div>
         </div>
       </div>
@@ -230,7 +223,7 @@ function onPage(event: DataTablePageEvent) {
           <template v-for="tag in selectedProblem?.tags" :key="tag.id">
             <span
               :style="{ backgroundColor: tagColor(tag) }"
-              class="inline-flex items-center text-sm font-bold rounded px-3 py-1 text-white shadow-sm transition-colors hover:brightness-110 max-w-full truncate"
+              class="inline-flex items-center text-sm font-bold rounded px-3 py-1 text-white shadow-sm max-w-full truncate"
             >
               {{ tag.name }}
             </span>
