@@ -9,6 +9,7 @@
 - `migrate_data_dir.sh`：旧数据目录（测试点与图片文件夹）无损复制迁移脚本（优先 `rsync -a`，自动校验文件数）。
 - `rewrite_media_urls.py` / `rewrite_media_urls.sql`：PostgreSQL 图片 URL 批量改写脚本（支持 `--dry-run` 预览与 `--legacy-origin` 去旧域名）。
 - `convert_problem_examples.py`：PostgreSQL `problem.examples` 存量样例格式原地转换脚本（将旧版 `{"0": "..."}` 索引 JSON 拆包为标准 `[{"input": "...", "output": "..."}]`，幂等、支持 `--dry-run`）。
+- `convert_problem_html_to_md.py`：PostgreSQL 旧版 HTML 题面转 Markdown 脚本（默认处理 `problem.id <= 2501` 的 `description`、`input_desc`、`output_desc`、`hint`，支持 `--dry-run`、幂等）。
 - `requirements.txt`：Python 脚本依赖（`pymysql`、`psycopg[binary]`）。
 
 ## 快速使用
@@ -61,6 +62,17 @@
 
    # 确认后单事务正式提交
    python3 db/legacy-migration/convert_problem_examples.py \
+     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
+   ```
+7. 将旧版 HTML 格式题面（`id <= 2501` 的 `description`、`input_desc`、`output_desc`、`hint`）转换为 Markdown（兼容 Rhenium `markdown-it` + KaTeX，无额外依赖，幂等）：
+   ```bash
+   # 先 dry-run 预览受影响题目与转换前后对比
+   python3 db/legacy-migration/convert_problem_html_to_md.py \
+     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium" \
+     --dry-run
+
+   # 确认后单事务正式提交
+   python3 db/legacy-migration/convert_problem_html_to_md.py \
      --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
    ```
 
