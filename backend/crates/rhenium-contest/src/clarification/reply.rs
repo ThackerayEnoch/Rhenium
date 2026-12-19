@@ -1,3 +1,4 @@
+use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, UtcDateTime};
 use sqlx::PgPool;
@@ -35,14 +36,19 @@ pub(super) async fn reply(
     actor: &AuthSession,
     request: ReplyClarificationRequest,
 ) -> AppResult<ClarificationMessageDto> {
+    ContestPolicy::ClarificationReply
+        .cached(Some(actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let access = lock_access(&mut tx, id, actor).await?;
-    let role = access.role(Some(actor));
+    let (access, initial_principal) = lock_access(&mut tx, id, actor).await?;
+    check_visibility(access.is_visible, access.role(Some(&initial_principal)))?;
+    let thread = lock_thread(&mut tx, id, thread_id).await?;
+    let principal = rhenium_auth::authz::tx_check::actor(&mut tx, actor).await?;
+    let role = access.role(Some(&principal));
     check_visibility(access.is_visible, role)?;
     if !role.can_manage() && !access.enrolled {
         return Err(not_found());
     }
-    let thread = lock_thread(&mut tx, id, thread_id).await?;
     let staff_reply = reply_as_admin(
         role,
         thread.user_id == actor.user_id,

@@ -337,7 +337,19 @@ async fn problem_routes_require_update_permission_and_omit_delete() {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy("postgresql://127.0.0.1/rhenium")
         .expect("lazy pool");
-    let app = problem::admin_routes().with_state(pool);
+    #[derive(Clone)]
+    struct RouteState(sqlx::PgPool);
+    impl axum::extract::FromRef<RouteState> for sqlx::PgPool {
+        fn from_ref(state: &RouteState) -> Self {
+            state.0.clone()
+        }
+    }
+    impl axum::extract::FromRef<RouteState> for rhenium_infra::cache::CacheClient {
+        fn from_ref(_: &RouteState) -> Self {
+            panic!("rejected requests must not extract the cache")
+        }
+    }
+    let app = problem::admin_routes().with_state(RouteState(pool));
     for (method, session, expected) in [
         (Method::PUT, None, StatusCode::UNAUTHORIZED),
         (Method::PUT, Some(perm::PROBLEM_VIEW), StatusCode::FORBIDDEN),

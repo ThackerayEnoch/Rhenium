@@ -1,8 +1,12 @@
-use rhenium_auth::AuthSession;
+use rhenium_auth::{
+    authz::{contest_decision, AuthzContext, ContestPolicy},
+    AuthSession,
+};
 use rhenium_core::{
     AppError, AppResult, ContestId, CursorPageData, JudgeStatus, ProblemId, SubmissionId, UserId,
     UtcDateTime,
 };
+use rhenium_infra::authz_read::AuthzResource;
 use sqlx::PgPool;
 
 use super::{SubmissionListItemDto, SubmissionListQuery};
@@ -55,13 +59,33 @@ pub(super) async fn list(
     };
     let pagination = query.pagination();
     let limit = pagination.fetch_limit()?;
-    let view_all = can_view_all(actor);
+    let decision = if let Some(contest) = query.contest_id {
+        AuthzContext::resource(
+            actor,
+            "submission:contest_list",
+            AuthzResource::Contest(contest),
+            move |conn, actor, _, at| {
+                Box::pin(async move {
+                    let view_all = can_view_all(Some(actor));
+                    if !view_all {
+                        contest_decision(conn, actor, contest, ContestPolicy::ContentRead, at)
+                            .await?;
+                    }
+                    Ok(view_all)
+                })
+            },
+        )
+        .await?
+    } else {
+        None
+    };
+    let view_all = decision.unwrap_or_else(|| can_view_all(actor));
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await
         .map_err(AppError::internal)?;
-    if let Some(contest) = query.contest_id.filter(|_| !view_all) {
+    if let Some(contest) = query.contest_id.filter(|_| decision.is_none() && !view_all) {
         load_contest_access(&mut tx, contest, actor)
             .await?
             .check_content(actor)?;

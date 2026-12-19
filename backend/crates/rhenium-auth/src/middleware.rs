@@ -3,7 +3,7 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::http::header::{AUTHORIZATION, COOKIE};
 use axum::http::request::Parts;
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use rhenium_core::{AppError, AppResult, ErrorCode, UserId};
 use rhenium_infra::cache::CacheClient;
 use std::convert::Infallible;
@@ -51,13 +51,14 @@ pub async fn require_auth_middleware(
 ) -> AppResult<Response> {
     let token = extract_token_from_headers(request.headers())
         .ok_or_else(|| AppError::biz(ErrorCode::AuthUnauthorized, "请先登录"))?;
-    let session = store
-        .get_and_renew(&token)
+    let context = store
+        .get_and_renew_with_context(&token)
         .await?
         .ok_or_else(|| AppError::biz(ErrorCode::AuthTokenExpired, "登录态已过期，请重新登录"))?;
-    let user_id = session.user_id;
-    request.extensions_mut().insert(session);
-    let mut response = next.run(request).await;
+    let user_id = context.actor().user_id;
+    request.extensions_mut().insert(context.actor().clone());
+    request.extensions_mut().insert(context.clone());
+    let mut response = context.scope(next.run(request)).await;
     response
         .extensions_mut()
         .insert(AuthenticatedUserId(user_id));
@@ -70,17 +71,26 @@ pub async fn optional_auth_middleware(
     next: Next,
 ) -> Response {
     if let Some(token) = extract_token_from_headers(request.headers()) {
-        match store.get_and_renew(&token).await {
-            Ok(Some(session)) => {
-                let user_id = session.user_id;
-                request.extensions_mut().insert(session);
-                let mut response = next.run(request).await;
+        match store.get_and_renew_with_context(&token).await {
+            Ok(Some(context)) => {
+                let user_id = context.actor().user_id;
+                request.extensions_mut().insert(context.actor().clone());
+                request.extensions_mut().insert(context.clone());
+                let mut response = context.scope(next.run(request)).await;
                 response
                     .extensions_mut()
                     .insert(AuthenticatedUserId(user_id));
                 return response;
             }
             Ok(None) => {}
+            Err(
+                error @ AppError::Business {
+                    code: ErrorCode::AuthTokenExpired | ErrorCode::ServiceUnavailable,
+                    ..
+                },
+            ) => {
+                return error.into_response();
+            }
             Err(error) => tracing::warn!(%error, "Ignoring unreadable optional auth session"),
         }
     }

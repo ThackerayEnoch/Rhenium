@@ -2,11 +2,12 @@ use super::dto;
 use crate::audit::{record_operation_log, OperationLog};
 use crate::ip_policy::{parse_whitelist, IpMode, IpScope};
 use crate::shared::{escape_like_pattern, validation_error};
+use rhenium_auth::authz::tx_check;
 use rhenium_auth::{AuthSession, SessionStore};
 use rhenium_core::{
     AppError, AppResult, CursorPageData, ErrorCode, PageData, RequestContext, UserId, UtcDateTime,
 };
-use rhenium_infra::db::{in_transaction, PgPool};
+use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
 use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
@@ -79,10 +80,22 @@ pub(super) async fn kick_online_user(
     user_id: UserId,
 ) -> AppResult<serde_json::Value> {
     let client_ip = context.client_ip;
-    sessions.revoke_user_sessions(user_id).await?;
     let ip = client_ip.map(|value| value.to_string());
-    in_transaction(&pool, move |tx| {
+    let epoch = in_transaction(&pool, move |tx| {
         Box::pin(async move {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM user_account WHERE id=$1 FOR UPDATE)",
+            )
+            .bind(user_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(AppError::internal)?;
+            if !exists {
+                return Err(AppError::biz(ErrorCode::UserNotFound, "用户不存在"));
+            }
+            tx_check::require(tx, &actor, rhenium_auth::perm::ONLINE_DELETE).await?;
+            let epoch = bump_cache_epoch(tx, "user_session", user_id.get()).await?;
+            enqueue_session_revocations(tx, &[(user_id.get(), epoch)]).await?;
             record_operation_log(
                 tx,
                 OperationLog {
@@ -96,10 +109,14 @@ pub(super) async fn kick_online_user(
                     is_success: true,
                 },
             )
-            .await
+            .await?;
+            Ok(epoch)
         })
     })
     .await?;
+    sessions
+        .try_complete_session_revocation(user_id, epoch)
+        .await;
     Ok(serde_json::Value::Null)
 }
 
@@ -187,6 +204,7 @@ pub(super) async fn update_ip_strategy(
     in_transaction(&pool,move|tx|Box::pin(async move{
         let user: Option<UserId> = sqlx::query_scalar("SELECT id FROM user_account WHERE id=$1 ORDER BY id FOR UPDATE").bind(id).fetch_optional(&mut **tx).await.map_err(AppError::internal)?;
         if user.is_none(){return Err(AppError::biz(ErrorCode::UserNotFound,"用户不存在"));}
+        tx_check::require(tx, &actor, rhenium_auth::perm::WHITELIST_MANAGE).await?;
         sqlx::query("INSERT INTO user_ip_strategy(user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,created_by,expire_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(user_id) DO UPDATE SET ipv4_mode=EXCLUDED.ipv4_mode,ipv6_mode=EXCLUDED.ipv6_mode,ip_scope=EXCLUDED.ip_scope,is_enabled=EXCLUDED.is_enabled,remark=EXCLUDED.remark,created_by=EXCLUDED.created_by,expire_at=EXCLUDED.expire_at")
             .bind(id).bind(request.ipv4_mode.as_db_str()).bind(request.ipv6_mode.as_db_str()).bind(request.ip_scope.as_db_str()).bind(request.is_enabled).bind(&request.remark).bind(actor_id).bind(request.expire_at).execute(&mut **tx).await.map_err(AppError::internal)?;
         sqlx::query("DELETE FROM user_ip_whitelist WHERE user_id=$1").bind(id).execute(&mut **tx).await.map_err(AppError::internal)?;
@@ -350,6 +368,7 @@ pub(super) async fn import_ip_strategies(
         let locked: Vec<UserId> = sqlx::query_scalar("SELECT id FROM user_account WHERE id=ANY($1) ORDER BY id FOR UPDATE")
             .bind(&target_ids).fetch_all(&mut **tx).await.map_err(AppError::internal)?;
         if locked.len() != target_ids.len() { return Err(AppError::biz(ErrorCode::UserNotFound,"导入用户不存在")); }
+        tx_check::require(tx, &actor, rhenium_auth::perm::WHITELIST_MANAGE).await?;
         sqlx::query("INSERT INTO user_ip_strategy(user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,created_by,expire_at) SELECT user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,$7,expire_at FROM UNNEST($1::bigint[],$2::text[],$3::text[],$4::text[],$5::boolean[],$6::text[],$8::timestamptz[]) AS input(user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,expire_at) ON CONFLICT(user_id) DO UPDATE SET ipv4_mode=EXCLUDED.ipv4_mode,ipv6_mode=EXCLUDED.ipv6_mode,ip_scope=EXCLUDED.ip_scope,is_enabled=EXCLUDED.is_enabled,remark=EXCLUDED.remark,created_by=EXCLUDED.created_by,expire_at=EXCLUDED.expire_at")
             .bind(&target_ids).bind(&ipv4_modes).bind(&ipv6_modes).bind(&ip_scopes).bind(&enabled).bind(&remarks).bind(actor_id).bind(&expiries).execute(&mut **tx).await.map_err(AppError::internal)?;
         sqlx::query("DELETE FROM user_ip_whitelist WHERE user_id=ANY($1)").bind(&target_ids).execute(&mut **tx).await.map_err(AppError::internal)?;

@@ -62,7 +62,7 @@ pub async fn upload_zip(
     let directory = storage.problem_testcase_dir(problem);
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     lock_problem(&mut tx, problem_id).await?;
-    require_case_owner_in(&mut *tx, problem_id, &actor).await?;
+    require_locked_case_owner(&mut tx, problem_id, &actor).await?;
     tokio::fs::create_dir_all(&directory)
         .await
         .map_err(AppError::internal)?;
@@ -212,7 +212,7 @@ pub async fn replace_files(
     let directory = storage.problem_testcase_dir(problem);
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     lock_problem(&mut tx, problem_id).await?;
-    require_case_owner_in(&mut *tx, problem_id, &actor).await?;
+    require_locked_case_owner(&mut tx, problem_id, &actor).await?;
     let old = testcase_row(&mut *tx, problem_id, case_id).await?;
     tokio::fs::create_dir_all(&directory)
         .await

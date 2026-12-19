@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ErrorCode};
-use rhenium_infra::cache::{CacheClient, RedisKey};
-use rhenium_infra::db::{in_transaction, PgPool};
+use rhenium_infra::cache::{Block1CacheFamily, CacheClient, RedisKey};
+use rhenium_infra::db::{bump_cache_epoch, in_transaction, PgPool};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
@@ -86,19 +86,26 @@ pub(super) async fn list_public(
     pool: PgPool,
     cache: CacheClient,
 ) -> AppResult<BTreeMap<String, Value>> {
-    if let Some(cached) = cache.get_json(RedisKey::SystemConfigPublic).await {
-        return Ok(cached);
-    }
-    let rows: Vec<(String, Value)> =
-        sqlx::query_as("SELECT key, value FROM system_config WHERE is_public = TRUE")
-            .fetch_all(&pool)
-            .await
-            .map_err(AppError::internal)?;
-    let configs = rows.into_iter().collect();
     cache
-        .set_json(RedisKey::SystemConfigPublic, &configs)
-        .await?;
-    Ok(configs)
+        .get_or_load_versioned(
+            &pool,
+            &[("config_public", 0)],
+            Block1CacheFamily::SystemConfigPublic.tag_prefix(),
+            600_000,
+            (ErrorCode::ConfigNotFound, "公开配置不存在"),
+            |conn| {
+                Box::pin(async move {
+                    let rows: Vec<(String, Value)> = sqlx::query_as(
+                        "SELECT key, value FROM system_config WHERE is_public = TRUE",
+                    )
+                    .fetch_all(conn)
+                    .await
+                    .map_err(AppError::internal)?;
+                    Ok(Some(rows.into_iter().collect()))
+                })
+            },
+        )
+        .await
 }
 
 pub(super) async fn list_admin(pool: PgPool) -> AppResult<Vec<SystemConfigDto>> {
@@ -118,6 +125,7 @@ pub(super) async fn update(
         sqlx::query_scalar::<_, String>("SELECT key FROM system_config WHERE key = $1 FOR UPDATE")
             .bind(&key).fetch_optional(&mut **tx).await.map_err(AppError::internal)?
             .ok_or_else(|| AppError::biz(ErrorCode::ConfigNotFound, "配置项不存在"))?;
+        rhenium_auth::authz::tx_check::require(tx, &actor, rhenium_auth::perm::SYSTEM_CONFIG_UPDATE).await?;
         validate_system_config_value(&key, &request.value)?;
         if request.description.as_ref().is_some_and(|text| text.chars().count() > 255 || text.contains('\0')) {
             return Err(validation_error("配置说明长度或格式无效"));
@@ -138,6 +146,7 @@ pub(super) async fn update(
             },
         )
         .await?;
+        bump_cache_epoch(tx, "config_public", 0).await?;
         Ok(updated)
     })).await?;
     cache.invalidate_many(&[RedisKey::SystemConfigPublic]).await;

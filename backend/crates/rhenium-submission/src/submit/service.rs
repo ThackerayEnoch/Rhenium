@@ -1,4 +1,7 @@
-use rhenium_auth::{perm, AuthSession, PolicyGuard};
+use rhenium_auth::{
+    authz::{tx_check, ContestPolicy},
+    perm, AuthSession, PolicyGuard,
+};
 use rhenium_core::{
     AppError, AppResult, ErrorCode, InternalJudgeTask, JudgeStatus, RequestContext, UtcDateTime,
 };
@@ -105,13 +108,36 @@ pub(crate) async fn submit(
     {
         return Err(AppError::biz(ErrorCode::RateLimitExceeded, "提交过于频繁"));
     }
-    let mut tx = services.pool.begin().await.map_err(AppError::internal)?;
     if let Some(contest) = input.contest_id {
-        let access = load_contest_access(&mut tx, contest, Some(actor)).await?;
+        ContestPolicy::Submit.cached(Some(actor), contest).await?;
+    }
+    let mut tx = services.pool.begin().await.map_err(AppError::internal)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    if let Some(contest) = input.contest_id {
+        sqlx::query_scalar::<_, i64>("SELECT id FROM contest WHERE id = $1 FOR SHARE")
+            .bind(contest)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or_else(crate::shared::contest_not_found)?;
+    }
+    sqlx::query_scalar::<_, i64>("SELECT id FROM problem WHERE id = $1 FOR SHARE")
+        .bind(input.problem_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::internal)?
+        .ok_or_else(problem_not_found)?;
+    // The authorization statement takes a fresh READ COMMITTED snapshot after both locks.
+    let actor = tx_check::actor(&mut tx, actor).await?;
+    if let Some(contest) = input.contest_id {
+        let access = load_contest_access(&mut tx, contest, Some(&actor)).await?;
         check_contest_submission(
             access.visible,
             access.phase(),
-            access.role(Some(actor)),
+            access.role(Some(&actor)),
             access.enrolled,
         )?;
     }
@@ -126,7 +152,7 @@ pub(crate) async fn submit(
     if input.contest_id.is_none() {
         check_practice_submission(
             metadata.visibility,
-            PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL),
+            PolicyGuard::has_permission(&actor, perm::PROBLEM_VIEW_ALL),
         )?;
     }
     check_language(

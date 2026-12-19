@@ -244,6 +244,50 @@ pub struct SubmissionConfig {
     pub max_per_minute: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CacheConfig {
+    pub v2_read_enabled: bool,
+    pub lock_lease_ms: u64,
+    pub lock_renew_interval_ms: u64,
+    pub lock_wait_budget_ms: u64,
+    pub loader_deadline_ms: u64,
+    pub negative_ttl_secs: u64,
+    pub authz_max_ttl_secs: u64,
+}
+
+impl Default for CacheConfig {
+    fn default() -> Self {
+        Self {
+            v2_read_enabled: true,
+            lock_lease_ms: 5_000,
+            lock_renew_interval_ms: 1_500,
+            lock_wait_budget_ms: 3_000,
+            loader_deadline_ms: 8_000,
+            negative_ttl_secs: 30,
+            authz_max_ttl_secs: 900,
+        }
+    }
+}
+
+impl CacheConfig {
+    pub fn validate(&self) -> rhenium_core::AppResult<()> {
+        if !(2_000..=60_000).contains(&self.lock_lease_ms)
+            || self.lock_renew_interval_ms < 250
+            || self.lock_renew_interval_ms.saturating_mul(2) >= self.lock_lease_ms
+            || !(100..=30_000).contains(&self.lock_wait_budget_ms)
+            || !(500..=60_000).contains(&self.loader_deadline_ms)
+            || !(1..=300).contains(&self.negative_ttl_secs)
+            || !(1..=900).contains(&self.authz_max_ttl_secs)
+        {
+            return Err(rhenium_core::AppError::internal(
+                "invalid cache configuration",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Default for SubmissionConfig {
     fn default() -> Self {
         Self {
@@ -265,6 +309,7 @@ pub struct ApiConfig {
     pub auth: AuthConfig,
     pub http: HttpConfig,
     pub submission: SubmissionConfig,
+    pub cache: CacheConfig,
     pub bootstrap_admin: Option<BootstrapAdminConfig>,
 }
 
@@ -282,6 +327,7 @@ impl std::fmt::Debug for ApiConfig {
             .field("auth", &self.auth)
             .field("http", &self.http)
             .field("submission", &self.submission)
+            .field("cache", &self.cache)
             .field("bootstrap_admin", &self.bootstrap_admin)
             .finish()
     }
@@ -325,6 +371,7 @@ struct ApiFileConfig {
     storage: StorageFileConfig,
     auth: AuthFileConfig,
     submission: SubmissionConfig,
+    cache: CacheConfig,
 }
 #[derive(Debug, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -481,6 +528,23 @@ where
 {
     match lookup(key) {
         Some(raw) => raw.parse().map_err(rhenium_core::AppError::internal),
+        None => Ok(toml_or_default),
+    }
+}
+
+fn env_bool(
+    lookup: &impl Fn(&str) -> Option<String>,
+    key: &str,
+    toml_or_default: bool,
+) -> rhenium_core::AppResult<bool> {
+    match lookup(key) {
+        Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(rhenium_core::AppError::internal(format!(
+                "invalid {key} boolean"
+            ))),
+        },
         None => Ok(toml_or_default),
     }
 }
@@ -722,6 +786,41 @@ impl ApiConfig {
                 file.submission.max_per_minute,
             )?,
         };
+        let file_cache = file.cache;
+        let cache = CacheConfig {
+            v2_read_enabled: env_bool(
+                &lookup,
+                "CACHE_V2_READ_ENABLED",
+                file_cache.v2_read_enabled,
+            )?,
+            lock_lease_ms: env_or(&lookup, "CACHE_LOCK_LEASE_MS", file_cache.lock_lease_ms)?,
+            lock_renew_interval_ms: env_or(
+                &lookup,
+                "CACHE_LOCK_RENEW_INTERVAL_MS",
+                file_cache.lock_renew_interval_ms,
+            )?,
+            lock_wait_budget_ms: env_or(
+                &lookup,
+                "CACHE_LOCK_WAIT_BUDGET_MS",
+                file_cache.lock_wait_budget_ms,
+            )?,
+            loader_deadline_ms: env_or(
+                &lookup,
+                "CACHE_LOADER_DEADLINE_MS",
+                file_cache.loader_deadline_ms,
+            )?,
+            negative_ttl_secs: env_or(
+                &lookup,
+                "CACHE_NEGATIVE_TTL_SECS",
+                file_cache.negative_ttl_secs,
+            )?,
+            authz_max_ttl_secs: env_or(
+                &lookup,
+                "CACHE_AUTHZ_MAX_TTL_SECS",
+                file_cache.authz_max_ttl_secs,
+            )?,
+        };
+        cache.validate()?;
         let config = Self {
             bind_addr: value(
                 &lookup,
@@ -746,6 +845,7 @@ impl ApiConfig {
             auth,
             http,
             submission,
+            cache,
             bootstrap_admin: bootstrap_admin_config(&lookup)?,
         };
         config.validate()?;
@@ -758,6 +858,7 @@ impl ApiConfig {
         self.storage.validate()?;
         self.auth.validate()?;
         self.http.validate()?;
+        self.cache.validate()?;
         if self.submission.cooldown_secs > 3600
             || !(1..=10_000).contains(&self.submission.max_per_minute)
         {

@@ -1,3 +1,4 @@
+use crate::authz::{require_policy, AuthzPolicyId};
 use axum::{
     extract::{Request, State},
     middleware::Next,
@@ -123,13 +124,6 @@ impl PolicyGuard {
     }
 }
 
-fn extract_session(request: &Request) -> AppResult<&crate::AuthSession> {
-    request
-        .extensions()
-        .get::<crate::AuthSession>()
-        .ok_or_else(|| AppError::biz(ErrorCode::AuthUnauthorized, "请先登录"))
-}
-
 fn forbidden() -> AppError {
     AppError::biz(ErrorCode::PermForbidden, "无权执行此操作")
 }
@@ -139,8 +133,7 @@ pub async fn require_permission_middleware(
     request: Request,
     next: Next,
 ) -> AppResult<Response> {
-    let session = extract_session(&request)?;
-    PolicyGuard::require_permission(session, permission)?;
+    require_policy(&request, AuthzPolicyId::Exact(permission)).await?;
     Ok(next.run(request).await)
 }
 
@@ -149,8 +142,7 @@ pub async fn require_permission_prefix_middleware(
     request: Request,
     next: Next,
 ) -> AppResult<Response> {
-    let session = extract_session(&request)?;
-    PolicyGuard::require_permission_prefix(session, prefix)?;
+    require_policy(&request, AuthzPolicyId::Prefix(prefix)).await?;
     Ok(next.run(request).await)
 }
 

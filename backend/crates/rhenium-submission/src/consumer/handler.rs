@@ -177,6 +177,10 @@ async fn finish(pool: &PgPool, result: &InternalJudgeResult) -> AppResult<Option
         upsert_cases(&mut tx, result).await?;
         stats::update(&mut tx, result, fact).await?;
     }
+    if let Some(fact) = &fact {
+        let contests = fact.contest_id.into_iter().collect::<Vec<_>>();
+        crate::shared::bump_statistics_epochs(&mut tx, &[fact.user_id], &contests).await?;
+    }
     tx.commit().await.map_err(AppError::internal)?;
     Ok(fact)
 }

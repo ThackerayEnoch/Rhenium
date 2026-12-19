@@ -90,6 +90,39 @@ pub(super) async fn lock_targets(
     Ok(targets)
 }
 
+pub(super) async fn check_scope(
+    conn: &mut PgConnection,
+    actor: &AuthSession,
+    scope: &RejudgeScope,
+    first: Option<&Target>,
+) -> AppResult<()> {
+    let allowed = match *scope {
+        RejudgeScope::Submission { .. } => {
+            let target = first.ok_or_else(submission_not_found)?;
+            match target.contest_id {
+                Some(id) => can_manage_contest(actor, contest_owner(conn, id).await?),
+                None => can_manage_problem(conn, actor, target.problem_id).await?,
+            }
+        }
+        RejudgeScope::Problem {
+            problem_id,
+            include_contest,
+        } => {
+            can_manage_problem(conn, actor, problem_id).await?
+                && (!include_contest
+                    || PolicyGuard::has_permission(actor, perm::CONTEST_UPDATE_ALL))
+        }
+        RejudgeScope::Contest { contest_id } | RejudgeScope::ContestProblem { contest_id, .. } => {
+            can_manage_contest(actor, contest_owner(conn, contest_id).await?)
+        }
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(forbidden())
+    }
+}
+
 async fn can_manage_problem(
     conn: &mut PgConnection,
     actor: &AuthSession,

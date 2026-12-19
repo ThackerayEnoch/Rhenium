@@ -4,10 +4,12 @@ use crate::auth::{map_user_write_error, normalize_and_validate_username};
 use crate::shared::{
     normalize_email, normalize_student_no, validate_nickname, RoleBadgeDto, UserProfileFields,
 };
-use rhenium_auth::{role, AuthSession, PasswordPolicyConfig, PolicyGuard, SessionStore};
+use rhenium_auth::{
+    authz::tx_check, perm, role, AuthSession, PasswordPolicyConfig, PolicyGuard, SessionStore,
+};
 use rhenium_core::{AppError, AppResult, ErrorCode, PageData, RequestContext, UserId, UtcDateTime};
 use rhenium_infra::cache::{CacheClient, RedisKey};
-use rhenium_infra::db::{in_transaction, PgPool};
+use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
 use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
@@ -141,12 +143,14 @@ pub(super) async fn create_user(
     let creator = actor.user_id;
     let ip = context.client_ip.map(|ip| ip.to_string());
     let user = in_transaction(&pool, move |transaction| Box::pin(async move {
+        tx_check::require(transaction, &actor, perm::USER_CREATE).await?;
         let row: AdminUserRow = sqlx::query_as("INSERT INTO user_account (username,password_hash,nickname,email,student_no,profile,password_initialized,expire_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at")
             .bind(&username).bind(hash).bind(&nickname).bind(email).bind(student_no).bind(profile).bind(password_initialized).bind(expire_at)
             .fetch_one(&mut **transaction).await.map_err(map_user_write_error)?;
         sqlx::query("INSERT INTO user_statistics (user_id) VALUES ($1)").bind(row.id).execute(&mut **transaction).await.map_err(AppError::internal)?;
         let assigned = sqlx::query("INSERT INTO user_role (user_id, role_id) SELECT $1, id FROM role WHERE code = 'user' AND is_enabled = TRUE").bind(row.id).execute(&mut **transaction).await.map_err(AppError::internal)?;
         if assigned.rows_affected() != 1 { return Err(AppError::internal("default user role is missing or disabled")); }
+        bump_cache_epoch(transaction, "user_create", 0).await?;
         record_operation_log(transaction, OperationLog { user_id: creator, op_type: "CREATE", target_type: Some("user"), target_id: Some(row.id.get()), summary: Some("创建用户"), detail: None, ip_address: ip.as_deref(), is_success: true }).await?;
         Ok(row)
     })).await?;
@@ -298,6 +302,7 @@ pub(super) async fn import_users(
         .map(|item| item.expire_at)
         .collect::<Vec<_>>();
     let rows = in_transaction(&pool, move |transaction| Box::pin(async move {
+        tx_check::require(transaction, &actor, perm::USER_CREATE).await?;
         let rows: Vec<AdminUserRow> = sqlx::query_as("WITH input AS (SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::jsonb[], $6::boolean[], $7::timestamptz[], $8::text[]) WITH ORDINALITY AS i(username,nickname,email,student_no,profile,password_initialized,expire_at,password_hash,ordinal)), inserted AS (INSERT INTO user_account(username,password_hash,nickname,email,student_no,profile,password_initialized,expire_at) SELECT username,password_hash,nickname,email,student_no,profile,password_initialized,expire_at FROM input ORDER BY ordinal RETURNING id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at) SELECT inserted.* FROM inserted JOIN input USING(username) ORDER BY input.ordinal")
             .bind(&usernames).bind(&nicknames).bind(&emails).bind(&student_numbers).bind(&profiles).bind(&initialized).bind(&expiries).bind(&password_hashes)
             .fetch_all(&mut **transaction).await.map_err(map_user_write_error)?;
@@ -309,6 +314,7 @@ pub(super) async fn import_users(
         let names = rows.iter().map(|row| row.username.as_str()).collect::<Vec<_>>().join(",");
         let detail = serde_json::json!({"created_count": rows.len(), "usernames": names});
         record_operation_log(transaction, OperationLog { user_id: creator, op_type: "IMPORT", target_type: Some("user"), target_id: None, summary: Some("批量导入用户"), detail: Some(&detail), ip_address: ip.as_deref(), is_success: true }).await?;
+        bump_cache_epoch(transaction, "user_create", 0).await?;
         Ok(rows)
     })).await?;
     let user_role_name: String = sqlx::query_scalar("SELECT name FROM role WHERE code=$1")
@@ -388,14 +394,16 @@ pub(super) async fn update_user(
         Some(password) => Some(rhenium_auth::hash_password(password).await?),
         None => None,
     };
-    let is_sysadmin = PolicyGuard::is_sysadmin(&actor);
     let actor_id = actor.user_id;
     let ip = context.client_ip.map(|value| value.to_string());
-    let row = in_transaction(&pool, move |transaction| Box::pin(async move {
+    let (row, revocation_epoch) = in_transaction(&pool, move |transaction| Box::pin(async move {
         crate::shared::lock_sysadmin_role(transaction).await?;
         let current: AdminUserRow = sqlx::query_as("SELECT id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at FROM user_account WHERE id=$1 FOR UPDATE")
             .bind(id).fetch_optional(&mut **transaction).await.map_err(AppError::internal)?
             .ok_or_else(|| AppError::biz(ErrorCode::UserNotFound, "用户不存在"))?;
+        let actor = tx_check::actor(transaction, &actor).await?;
+        PolicyGuard::require_permission(&actor, perm::USER_UPDATE)?;
+        let is_sysadmin = PolicyGuard::is_sysadmin(&actor);
         let protected: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE ur.user_id=$1 AND r.code=ANY($2))")
             .bind(id).bind([role::SYSADMIN, role::ADMIN]).fetch_one(&mut **transaction).await.map_err(AppError::internal)?;
         if protected && !is_sysadmin { return Err(AppError::biz(ErrorCode::PermForbidden, "无权修改管理员用户")); }
@@ -409,6 +417,9 @@ pub(super) async fn update_user(
             request.expire_at.or(current.expire_at)
         };
         let makes_inactive = resulting_disabled || resulting_expire_at.is_some_and(|expiry| expiry <= UtcDateTime::now());
+        if resulting_disabled != current.is_disabled || resulting_expire_at != current.expire_at {
+            bump_cache_epoch(transaction, "user_authz", id.get()).await?;
+        }
         if sysadmin_target && makes_inactive {
             let active_sysadmins = crate::shared::active_sysadmins(transaction).await?;
             crate::shared::require_another_active_sysadmin(&active_sysadmins, id)?;
@@ -420,18 +431,26 @@ pub(super) async fn update_user(
             .bind(id).bind(nickname).bind(email_present).bind(email).bind(student_no_present).bind(student_no).bind(profile).bind(request.is_disabled).bind(request.clear_expire_at.unwrap_or(false)).bind(request.expire_at.is_some()).bind(request.expire_at).bind(password_hash)
             .fetch_one(&mut **transaction).await.map_err(map_user_write_error)?;
         record_operation_log(transaction, OperationLog { user_id: actor_id, op_type: "UPDATE", target_type: Some("user"), target_id: Some(id.get()), summary: Some("更新用户"), detail: None, ip_address: ip.as_deref(), is_success: true }).await?;
-        Ok(updated)
+        let should_revoke = crate::shared::should_revoke_admin_sessions(
+            updated.is_disabled,
+            updated.expire_at,
+            UtcDateTime::now(),
+            reset_password,
+        );
+        let epoch = if should_revoke {
+            let epoch = bump_cache_epoch(transaction, "user_session", id.get()).await?;
+            enqueue_session_revocations(transaction, &[(id.get(), epoch)]).await?;
+            Some(epoch)
+        } else {
+            None
+        };
+        bump_cache_epoch(transaction, "user_profile", id.get()).await?;
+        Ok((updated, epoch))
     })).await?;
 
     cache.invalidate_many(&[RedisKey::UserProfile(id)]).await;
-    let should_revoke = crate::shared::should_revoke_admin_sessions(
-        row.is_disabled,
-        row.expire_at,
-        UtcDateTime::now(),
-        reset_password,
-    );
-    if should_revoke {
-        sessions.revoke_user_sessions(id).await?;
+    if let Some(epoch) = revocation_epoch {
+        sessions.try_complete_session_revocation(id, epoch).await;
     }
     let roles = crate::auth::load_role_badges(&pool, &[id])
         .await?

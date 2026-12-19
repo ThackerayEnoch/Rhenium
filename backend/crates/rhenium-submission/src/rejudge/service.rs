@@ -2,7 +2,7 @@ mod scope;
 
 use std::collections::BTreeSet;
 
-use rhenium_auth::AuthSession;
+use rhenium_auth::{authz::tx_check, perm, AuthSession, PolicyGuard};
 use rhenium_core::{
     AppError, AppResult, ContestId, ErrorCode, ProblemId, RequestContext, SubmissionId, UserId,
 };
@@ -34,7 +34,9 @@ pub(super) async fn rejudge(
     request: RejudgeRequest,
 ) -> AppResult<RejudgeResponse> {
     let mut tx = services.pool.begin().await.map_err(AppError::internal)?;
-    let targets = scope::lock_targets(&mut tx, actor, &request).await?;
+    let initial_actor = tx_check::actor(&mut tx, actor).await?;
+    PolicyGuard::require_permission(&initial_actor, perm::JUDGE_REJUDGE)?;
+    let targets = scope::lock_targets(&mut tx, &initial_actor, &request).await?;
     if targets.is_empty() {
         return Err(submission_not_found());
     }
@@ -66,6 +68,9 @@ pub(super) async fn rejudge(
         .collect();
     let contests: BTreeSet<_> = contest_ids.iter().copied().flatten().collect();
     lock_statistics_inputs(&mut tx, &problems, &users).await?;
+    let principal = tx_check::actor(&mut tx, actor).await?;
+    PolicyGuard::require_permission(&principal, perm::JUDGE_REJUDGE)?;
+    scope::check_scope(&mut tx, &principal, &request, targets.first()).await?;
     let cases = load_cases(&mut tx, &problems).await?;
     let metadata = TaskMetadata::load(&mut tx, &problem_ids, &contest_ids, &language_ids)
         .await?
@@ -86,6 +91,8 @@ pub(super) async fn rejudge(
         serde_json::json!({"scope": request, "total_count": total_count}),
     )
     .await?;
+    let contests: Vec<_> = contests.iter().copied().collect();
+    crate::shared::bump_statistics_epochs(&mut tx, &users, &contests).await?;
     tx.commit().await.map_err(AppError::internal)?;
     invalidate_statistics(services.cache, users, contests).await;
     let mut failed_count = 0;

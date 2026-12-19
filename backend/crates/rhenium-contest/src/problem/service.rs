@@ -1,9 +1,10 @@
+use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, ProblemId, UtcDateTime};
 use sqlx::{types::Json, PgPool};
 
 use super::dto::*;
-use crate::shared::load_access;
+use crate::shared::read_access;
 
 #[derive(sqlx::FromRow)]
 struct LineupRow {
@@ -24,8 +25,8 @@ pub(super) async fn lineup(
     id: ContestId,
     actor: Option<&AuthSession>,
 ) -> AppResult<Vec<ContestProblemDto>> {
+    let access = read_access(pool, id, actor, ContestPolicy::ContentRead).await?;
     let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    let access = load_access(&mut conn, id, actor).await?;
     access.content(actor, UtcDateTime::now())?;
     let rows: Vec<LineupRow> = sqlx::query_as(
         "SELECT cp.problem_id, cp.display_seq, p.title,
@@ -85,10 +86,10 @@ pub(super) async fn detail(
     seq: i32,
     actor: Option<&AuthSession>,
 ) -> AppResult<ContestProblemDetailDto> {
-    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    load_access(&mut conn, id, actor)
+    read_access(pool, id, actor, ContestPolicy::ContentRead)
         .await?
         .content(actor, UtcDateTime::now())?;
+    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
     let row: DetailRow = sqlx::query_as(
         "SELECT cp.problem_id, p.title, p.description, p.input_desc, p.output_desc, p.examples, p.hint,
           COALESCE(cp.time_limit_ms, p.time_limit_ms) AS time_limit_ms,

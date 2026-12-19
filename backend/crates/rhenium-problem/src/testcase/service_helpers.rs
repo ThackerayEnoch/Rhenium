@@ -139,6 +139,7 @@ pub(super) async fn bump_problem_version(
         .execute(&mut **tx)
         .await
         .map_err(AppError::internal)?;
+    rhenium_infra::db::bump_cache_epoch(tx, "problem_display", problem_id).await?;
     Ok(())
 }
 
@@ -235,7 +236,25 @@ pub(super) async fn require_case_owner(
     problem_id: i64,
     actor: &AuthSession,
 ) -> AppResult<()> {
+    let id = ProblemId::try_from(problem_id)
+        .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    if crate::problem::cached_owner(actor, id, true)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
     require_case_owner_in(pool, problem_id, actor).await
+}
+
+pub(super) async fn require_locked_case_owner(
+    connection: &mut sqlx::PgConnection,
+    problem_id: i64,
+    actor: &AuthSession,
+) -> AppResult<()> {
+    let actor = rhenium_auth::authz::tx_check::actor(connection, actor).await?;
+    PolicyGuard::require_permission_prefix(&actor, perm::PROBLEM_TESTCASE_MANAGE)?;
+    require_case_owner_in(connection, problem_id, &actor).await
 }
 
 pub(super) async fn require_case_owner_in<'e>(

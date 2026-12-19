@@ -32,6 +32,7 @@ pub fn admin_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
     StoragePaths: FromRef<S>,
 {
     tag::admin_routes()

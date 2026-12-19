@@ -1,8 +1,9 @@
+use rhenium_auth::authz::ContestPolicy;
 use std::collections::HashSet;
 
 use rhenium_auth::{role::SYSADMIN, AuthSession};
-use rhenium_core::{AppError, AppResult, ContestId, UserId, UtcDateTime};
-use rhenium_infra::cache::{CacheClient, RedisKey};
+use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, UserId, UtcDateTime};
+use rhenium_infra::cache::{Block1CacheFamily, CacheClient};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
@@ -10,9 +11,9 @@ use super::{
     dto::*,
     scoreboard::{compute_acm_scoreboard, RankSubmission},
 };
-use crate::shared::{load_access, ContestAccess};
+use crate::shared::{load_access, read_access};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct CachedRank {
     problems: Vec<RankProblemDto>,
     rows: Vec<RankRowDto>,
@@ -24,14 +25,23 @@ pub(super) async fn rank(
     id: ContestId,
     actor: Option<&AuthSession>,
 ) -> AppResult<ContestRankDto> {
-    let access = {
-        let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-        let access = load_access(&mut conn, id, actor).await?;
-        access.content(actor, UtcDateTime::now())?;
-        access
-    };
+    read_access(pool, id, actor, ContestPolicy::ContentRead)
+        .await?
+        .content(actor, UtcDateTime::now())?;
+    let tag = format!(
+        "{}_{}",
+        Block1CacheFamily::ContestRank.tag_prefix(),
+        id.get()
+    );
     let cached = cache
-        .get_or_load(RedisKey::ContestRank(id), || load_rank(pool, id, access))
+        .get_or_load_versioned(
+            pool,
+            &[("contest_rank", id.get()), ("sysadmin_members", 0)],
+            &tag,
+            15_000,
+            (ErrorCode::ContestNotFound, "竞赛不存在"),
+            |conn| Box::pin(async move { Ok(Some(load_rank(conn, id).await?)) }),
+        )
         .await?;
     Ok(ContestRankDto {
         server_time: UtcDateTime::now(),
@@ -40,8 +50,8 @@ pub(super) async fn rank(
     })
 }
 
-async fn load_rank(pool: &PgPool, id: ContestId, access: ContestAccess) -> AppResult<CachedRank> {
-    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
+async fn load_rank(conn: &mut sqlx::PgConnection, id: ContestId) -> AppResult<CachedRank> {
+    let access = load_access(conn, id, None).await?;
     let problems = sqlx::query_as(
         "SELECT cp.problem_id, cp.display_seq, p.title FROM contest_problem cp
          JOIN problem p ON p.id = cp.problem_id WHERE cp.contest_id = $1 ORDER BY cp.display_seq",
@@ -91,8 +101,8 @@ pub(super) async fn statistics(
     id: ContestId,
     actor: &AuthSession,
 ) -> AppResult<ContestStatisticsDto> {
+    let access = read_access(pool, id, Some(actor), ContestPolicy::StaffView).await?;
     let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    let access = load_access(&mut conn, id, Some(actor)).await?;
     let role = access.role(Some(actor));
     role.require_view()?;
     let problems = sqlx::query_as(

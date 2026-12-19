@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ErrorCode};
 use rhenium_infra::cache::CacheClient;
-use rhenium_infra::db::{in_transaction, PgPool};
+use rhenium_infra::db::{bump_cache_epoch, in_transaction, PgPool};
 use rhenium_infra::storage::{
     resolve_existing_file_within, resolve_safe_write_path, ImageFormat, StoragePaths,
     UploadCategory,
@@ -215,6 +215,9 @@ pub(super) async fn upload_site(
     let filename = result.filename.clone();
     let audit = in_transaction(&pool, move |transaction| {
         Box::pin(async move {
+            rhenium_auth::authz::CompositePolicy::SiteUpload
+                .require_in_transaction(transaction, &actor)
+                .await?;
             crate::shared::record_admin_operation(
                 transaction,
                 actor.user_id,
@@ -258,12 +261,14 @@ pub(super) async fn upload_avatar(
                     .map_err(AppError::internal)?;
             let prior =
                 prior.ok_or_else(|| AppError::biz(ErrorCode::UserNotFound, "用户不存在"))?;
+            rhenium_auth::authz::tx_check::actor(transaction, &actor).await?;
             sqlx::query("UPDATE user_account SET avatar_url = $2 WHERE id = $1")
                 .bind(user_id)
                 .bind(url)
                 .execute(&mut **transaction)
                 .await
                 .map_err(AppError::internal)?;
+            bump_cache_epoch(transaction, "user_profile", user_id.get()).await?;
             Ok(prior)
         })
     })
@@ -276,7 +281,7 @@ pub(super) async fn upload_avatar(
         }
     };
     cache
-        .invalidate_many(&[rhenium_infra::cache::RedisKey::UserProfile(actor.user_id)])
+        .invalidate_many(&[rhenium_infra::cache::RedisKey::UserProfile(user_id)])
         .await;
     if let Some(filename) = prior.as_deref().and_then(extract_local_avatar_filename) {
         let _ = remove_upload(storage, UploadCategory::Avatar, filename).await;

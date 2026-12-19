@@ -16,6 +16,9 @@ pub(super) async fn upload(
     let image = read_image(storage, multipart).await?;
     let audit_result = async {
         let mut tx = pool.begin().await.map_err(AppError::internal)?;
+        rhenium_auth::authz::CompositePolicy::ContestUpload
+            .require_in_transaction(&mut tx, audit.actor)
+            .await?;
         record_admin_operation(
             &mut tx,
             audit,

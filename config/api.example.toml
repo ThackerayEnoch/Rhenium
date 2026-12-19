@@ -59,3 +59,14 @@ max_len = 64
 cooldown_secs = 3
 # Override with SUBMISSION_MAX_PER_MINUTE (1–10000).
 max_per_minute = 20
+
+# Shared cache epoch reads and distributed lock bounds. Millisecond fields use ms.
+# Override through CACHE_* environment variables for a service deployment.
+[cache]
+v2_read_enabled = true
+lock_lease_ms = 5000
+lock_renew_interval_ms = 1500
+lock_wait_budget_ms = 3000
+loader_deadline_ms = 8000
+negative_ttl_secs = 30
+authz_max_ttl_secs = 900

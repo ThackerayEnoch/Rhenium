@@ -6,7 +6,28 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+pub use crate::epoch::{
+    bump_cache_epoch, bump_cache_epochs_batch, confirm_session_revocations_batch,
+    due_session_revocations, enqueue_session_revocations, load_cache_epochs,
+    retry_session_revocation, retry_session_revocations_batch, SessionRevocation,
+};
+
 pub type PgPool = sqlx::PgPool;
+
+/// Keep related reads on one PostgreSQL snapshot.
+pub async fn begin_read_snapshot(
+    pool: &PgPool,
+) -> rhenium_core::AppResult<Transaction<'static, Postgres>> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(rhenium_core::AppError::internal)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .map_err(rhenium_core::AppError::internal)?;
+    Ok(tx)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PgErrorKind {

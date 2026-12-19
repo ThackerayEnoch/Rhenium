@@ -6,6 +6,7 @@ mod openapi;
 mod router_tests;
 
 use std::time::Duration;
+mod revocation_sweep;
 
 use axum::extract::FromRef;
 use axum::middleware;
@@ -72,7 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool: pool.clone(),
         cache: cache.clone(),
         session_config: config.auth.session,
-        sessions: SessionStore::with_config(cache.clone(), config.auth.session)?,
+        sessions: SessionStore::with_config(cache.clone(), config.auth.session)?
+            .with_epoch_pool(pool.clone()),
         login_guard: LoginGuard::with_config(cache.clone(), config.auth.login_guard)?,
         password_policy: config.auth.password,
         mq: mq.clone(),
@@ -88,10 +90,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         error_logger: error_logger.clone(),
     };
 
+    let sweep_sessions = app_state.sessions.clone();
     let app = build_router(app_state, &config.http)?;
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     let (judge_shutdown_tx, judge_shutdown_rx) = tokio::sync::watch::channel(false);
+    let (revocation_shutdown_tx, revocation_shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut revocation_sweep = revocation_sweep::spawn(
+        pool.clone(),
+        cache.clone(),
+        sweep_sessions,
+        revocation_shutdown_rx,
+    );
     let mut judge_consumer = rhenium_submission::spawn_judge_result_consumer(
         pool.clone(),
         cache.clone(),
@@ -108,6 +118,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await;
 
     let _ = judge_shutdown_tx.send(true);
+    let _ = revocation_shutdown_tx.send(true);
     let shutdown_timeout = Duration::from_secs(5);
     match tokio::time::timeout(shutdown_timeout, &mut judge_consumer).await {
         Ok(Ok(())) => {}
@@ -120,6 +131,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             judge_consumer.abort();
             let _ = judge_consumer.await;
         }
+    }
+    if tokio::time::timeout(shutdown_timeout, &mut revocation_sweep)
+        .await
+        .is_err()
+    {
+        revocation_sweep.abort();
     }
     drop(error_logger);
     error_log_worker.shutdown(shutdown_timeout).await;
@@ -476,7 +493,7 @@ async fn connect_dependencies(config: &ApiConfig) -> AppResult<(PgPool, CacheCli
             db::ping(&pool).await?;
             Ok(pool)
         },
-        connect_redis(&config.redis_url),
+        connect_redis(&config.redis_url, config.cache),
         config.mq.connect(),
     )
     .await
@@ -493,12 +510,15 @@ async fn assemble_dependencies<P, C, M>(
     Ok((pool, cache, mq))
 }
 
-async fn connect_redis(url: &str) -> AppResult<CacheClient> {
+async fn connect_redis(
+    url: &str,
+    cache_config: rhenium_infra::config::CacheConfig,
+) -> AppResult<CacheClient> {
     let client = redis::Client::open(url).map_err(rhenium_core::AppError::internal)?;
     let conn_mgr = redis::aio::ConnectionManager::new(client)
         .await
         .map_err(rhenium_core::AppError::internal)?;
-    let cache = CacheClient::new(conn_mgr);
+    let cache = CacheClient::new_with_config(conn_mgr, cache_config);
     cache.ping().await?;
     Ok(cache)
 }

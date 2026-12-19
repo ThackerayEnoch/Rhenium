@@ -5,12 +5,62 @@ use axum::extract::{Extension, FromRef, Path, Query, State};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 pub use dto::IssueEditRole;
-use rhenium_auth::{perm, CurrentUser, OptionalUser};
-use rhenium_core::{ApiResponse, AppResult, IssueId, PageData, RequestContext};
+use rhenium_auth::authz::AuthzContext;
+use rhenium_auth::{perm, AuthSession, CurrentUser, OptionalUser, PolicyGuard};
+use rhenium_core::{
+    ApiResponse, AppError, AppResult, ErrorCode, IssueId, PageData, RequestContext, UserId,
+};
+use rhenium_infra::authz_read::AuthzResource;
 use rhenium_infra::db::PgPool;
 pub use service::{
     can_update_issue, can_view_issue, validate_comment, validate_issue, validate_issue_status,
 };
+
+#[derive(Clone, Copy)]
+enum IssuePolicy {
+    View,
+    Update,
+    Comment,
+}
+
+async fn cached_issue_role(
+    actor: Option<&AuthSession>,
+    id: IssueId,
+    policy: IssuePolicy,
+) -> AppResult<Option<bool>> {
+    let name = match policy {
+        IssuePolicy::View => "issue:view",
+        IssuePolicy::Update => "issue:edit_role",
+        IssuePolicy::Comment => "issue:comment_role",
+    };
+    AuthzContext::resource(
+        actor,
+        name,
+        AuthzResource::Issue(id),
+        move |conn, actor, _, _| {
+            Box::pin(async move {
+                let not_found = || AppError::biz(ErrorCode::IssueNotFound, "工单不存在");
+                let (owner, visible): (UserId, bool) =
+                    sqlx::query_as("SELECT user_id, is_visible FROM issue WHERE id = $1")
+                        .bind(id)
+                        .fetch_optional(conn)
+                        .await
+                        .map_err(AppError::internal)?
+                        .ok_or_else(not_found)?;
+                if matches!(policy, IssuePolicy::Update) {
+                    return service::issue_edit_role(actor, owner)
+                        .map(|role| role == IssueEditRole::Manager);
+                }
+                if !can_view_issue(Some(actor), owner, visible) {
+                    return Err(not_found());
+                }
+                Ok(matches!(policy, IssuePolicy::Comment)
+                    && PolicyGuard::has_permission(actor, perm::ISSUE_MANAGE))
+            })
+        },
+    )
+    .await
+}
 
 pub(super) fn optional_routes<S>() -> Router<S>
 where

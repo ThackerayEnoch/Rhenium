@@ -1,10 +1,11 @@
+use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ContestId, UserId, UtcDateTime};
 use sqlx::{PgConnection, PgPool};
 
 use super::dto::*;
 use crate::shared::{
-    check_visibility, load_access, require_enrolled, ContestAccessMode, ContestPhase,
+    check_visibility, read_access, require_enrolled, ContestAccessMode, ContestPhase,
     ContestStaffRole,
 };
 
@@ -57,8 +58,8 @@ pub(super) async fn overview(
     id: ContestId,
     actor: Option<&AuthSession>,
 ) -> AppResult<ContestOverviewDto> {
+    let access = read_access(pool, id, actor, ContestPolicy::Overview).await?;
     let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    let access = load_access(&mut conn, id, actor).await?;
     let role = access.role(actor);
     check_visibility(access.is_visible, role)?;
     let mode = ContestAccessMode::from_db(&access.access_mode)?;
@@ -127,8 +128,8 @@ pub(super) async fn admin_detail(
     id: ContestId,
     actor: &AuthSession,
 ) -> AppResult<AdminContestDetailDto> {
+    let access = read_access(pool, id, Some(actor), ContestPolicy::StaffView).await?;
     let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    let access = load_access(&mut conn, id, Some(actor)).await?;
     let role = access.role(Some(actor));
     role.require_view()?;
     let now = UtcDateTime::now();

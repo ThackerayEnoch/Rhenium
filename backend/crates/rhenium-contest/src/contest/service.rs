@@ -1,8 +1,9 @@
+use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::{hash_password, verify_password, AuthSession, VerifyOutcome};
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, ProblemId, UtcDateTime};
 use rhenium_infra::{
     cache::{CacheClient, RedisKey},
-    db::is_unique_violation,
+    db::{bump_cache_epoch, is_unique_violation},
 };
 use sqlx::{PgConnection, PgPool};
 
@@ -20,7 +21,7 @@ pub(super) async fn join(
     request: JoinContestRequest,
 ) -> AppResult<()> {
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let access = lock_access(&mut tx, id, actor).await?;
+    let (access, _) = lock_access(&mut tx, id, actor).await?;
     if !access.is_visible {
         return Err(contest_not_found());
     }
@@ -73,6 +74,8 @@ pub(super) async fn join(
                 AppError::internal(error)
             }
         })?;
+    bump_cache_epoch(&mut tx, "contest_rel", id.get()).await?;
+    bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     cache.invalidate_many(&[RedisKey::ContestRank(id)]).await;
     Ok(())
@@ -114,6 +117,8 @@ pub(super) async fn create(
     let hash = password_hash(access_mode, contest.password.as_deref(), None).await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     let languages = validation::lock_references(&mut tx, &contest).await?;
+    let principal = rhenium_auth::authz::tx_check::actor(&mut tx, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission(&principal, rhenium_auth::perm::CONTEST_CREATE)?;
     let collaborators = validation::active_users(
         &mut tx,
         &request.collaborator_ids,
@@ -145,6 +150,8 @@ pub(super) async fn create(
         None,
     )
     .await?;
+    bump_cache_epoch(&mut tx, "contest_create", 0).await?;
+    bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     Ok(ContestCreatedDto { id })
 }
@@ -156,10 +163,16 @@ pub(super) async fn update(
     audit: Audit<'_>,
     request: SaveContestRequest,
 ) -> AppResult<()> {
+    ContestPolicy::StaffFull
+        .cached(Some(audit.actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let access = lock_access(&mut tx, id, audit.actor).await?;
-    let role = access.role(Some(audit.actor));
-    role.require_full_manage()?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_full_manage()?;
     let previously_protected = access.access_mode == ContestAccessMode::Protected.as_str();
     let access_mode = validation::validate_contest(&request, previously_protected)?;
     let previous = if access_mode == ContestAccessMode::Protected && request.password.is_none() {
@@ -211,6 +224,8 @@ pub(super) async fn update(
         None,
     )
     .await?;
+    bump_cache_epoch(&mut tx, "contest_meta", id.get()).await?;
+    bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     affected.extend(request.problems.iter().map(|problem| problem.problem_id));
     affected.sort_unstable();

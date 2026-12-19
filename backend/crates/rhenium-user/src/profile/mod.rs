@@ -23,8 +23,8 @@ use rhenium_core::{
     ApiResponse, AppError, AppResult, ErrorCode, NormalizedPage, PageData, PageQuery, UserId,
     UtcDateTime,
 };
-use rhenium_infra::cache::{CacheClient, RedisKey};
-use rhenium_infra::db::{in_transaction, PgPool};
+use rhenium_infra::cache::{Block1CacheFamily, CacheClient, CacheLoadSpec, RedisKey};
+use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
 use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
@@ -168,6 +168,7 @@ async fn update_profile(
             .await
             .map_err(AppError::internal)?
             .ok_or_else(user_not_found)?;
+            let session = rhenium_auth::authz::tx_check::actor(transaction, &session).await?;
             if nickname
                 .as_ref()
                 .is_some_and(|nickname| nickname != &old_nickname)
@@ -187,6 +188,7 @@ async fn update_profile(
             .execute(&mut **transaction)
             .await
             .map_err(map_user_write_error)?;
+            bump_cache_epoch(transaction, "user_profile", session.user_id.get()).await?;
             Ok(())
         })
     })
@@ -203,15 +205,19 @@ pub async fn change_password(
     CurrentUser(session): CurrentUser,
     Json(request): Json<ChangePasswordRequest>,
 ) -> AppResult<Response> {
-    replace_password(
+    let epoch = replace_password(
         &pool,
-        session.user_id,
+        &session,
         Some(request.old_password),
         request.new_password,
         policy,
     )
     .await?;
-    store.revoke_user_sessions(session.user_id).await?;
+    if let Some(epoch) = epoch {
+        store
+            .try_complete_session_revocation(session.user_id, epoch)
+            .await;
+    }
     Ok((
         [(SET_COOKIE, build_clear_session_cookie(config))],
         ApiResponse::empty(),
@@ -227,47 +233,94 @@ pub async fn first_password(
     CurrentUser(session): CurrentUser,
     Json(request): Json<FirstPasswordRequest>,
 ) -> AppResult<ApiResponse<()>> {
-    replace_password(&pool, session.user_id, None, request.new_password, policy).await?;
-    // AuthSession contains identity and access only, so no session payload update is required.
+    replace_password(&pool, &session, None, request.new_password, policy).await?;
     Ok(ApiResponse::empty())
 }
 
 async fn replace_password(
     pool: &PgPool,
-    id: UserId,
+    session: &AuthSession,
     old_password: Option<String>,
     new_password: String,
     policy: PasswordPolicyConfig,
-) -> AppResult<()> {
+) -> AppResult<Option<i64>> {
+    let id = session.user_id;
     validate_strong_password_with_policy(&new_password, policy)?;
-    in_transaction(pool, move |transaction| Box::pin(async move {
-        let (stored, initialized): (String, bool) = sqlx::query_as("SELECT password_hash, password_initialized FROM user_account WHERE id = $1 FOR UPDATE")
-            .bind(id).fetch_optional(&mut **transaction).await.map_err(AppError::internal)?.ok_or_else(user_not_found)?;
-        match old_password {
-            Some(password) => {
-                if matches!(verify_password(password, stored).await?, VerifyOutcome::Invalid) { return Err(AppError::biz(ErrorCode::UserPasswordMismatch, "原密码错误")); }
-            }
-            None if initialized => return Err(AppError::biz(ErrorCode::BadRequest, "密码已完成初始化")),
-            None => {}
+    let (stored, initialized): (String, bool) = sqlx::query_as(
+        "SELECT password_hash, password_initialized FROM user_account WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(AppError::internal)?
+    .ok_or_else(user_not_found)?;
+    let revoke = old_password.is_some();
+    if let Some(password) = old_password {
+        if matches!(
+            verify_password(password, stored.clone()).await?,
+            VerifyOutcome::Invalid
+        ) {
+            return Err(password_mismatch());
         }
-        let hash = hash_password(new_password).await?;
+    } else if initialized {
+        return Err(password_already_initialized());
+    }
+    let hash = hash_password(new_password).await?;
+    let session = session.clone();
+    in_transaction(pool, move |tx| Box::pin(async move {
+        let (current, initialized): (String, bool) =
+            sqlx::query_as("SELECT password_hash, password_initialized FROM user_account WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(AppError::internal)?
+                .ok_or_else(user_not_found)?;
+        rhenium_auth::authz::tx_check::actor(tx, &session).await?;
+        if !revoke && initialized {
+            return Err(password_already_initialized());
+        }
+        if current != stored {
+            return Err(password_mismatch());
+        }
         sqlx::query("UPDATE user_account SET password_hash = $1, password_initialized = TRUE WHERE id = $2")
-            .bind(hash).bind(id).execute(&mut **transaction).await.map_err(AppError::internal)?;
-        Ok(())
+            .bind(hash)
+            .bind(id)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::internal)?;
+        bump_cache_epoch(tx, "user_profile", id.get()).await?;
+        if revoke {
+            let epoch = bump_cache_epoch(tx, "user_session", id.get()).await?;
+            enqueue_session_revocations(tx, &[(id.get(), epoch)]).await?;
+            Ok(Some(epoch))
+        } else {
+            Ok(None)
+        }
     })).await
 }
 
-async fn load_public_profile(pool: &PgPool, id: UserId) -> AppResult<Option<PublicUserProfileDto>> {
+fn password_mismatch() -> AppError {
+    AppError::biz(ErrorCode::UserPasswordMismatch, "原密码错误")
+}
+
+fn password_already_initialized() -> AppError {
+    AppError::biz(ErrorCode::BadRequest, "密码已完成初始化")
+}
+
+async fn load_public_profile(
+    conn: &mut sqlx::PgConnection,
+    id: UserId,
+) -> AppResult<Option<PublicUserProfileDto>> {
     let row: Option<ProfileRow> = sqlx::query_as(PROFILE_QUERY)
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(AppError::internal)?;
     let Some(row) = row else {
         return Ok(None);
     };
     let stats = row.stats()?;
-    let roles = load_role_badges(pool, &[id])
+    let roles = load_role_badges(&mut *conn, &[id])
         .await?
         .into_iter()
         .map(|(_, badge)| badge)
@@ -305,15 +358,25 @@ pub async fn rank(
 ) -> AppResult<ApiResponse<PageData<UserRankItemDto>>> {
     let page = query.validate()?;
     let data = if page.page_size == PageQuery::default().page_size {
-        let key = RedisKey::UserRankPage(page.page);
-        match cache.get_json(key).await {
-            Some(data) => data,
-            None => {
-                let data = load_rank_page(&pool, page).await?;
-                cache.set_json(key, &data).await?;
-                data
-            }
-        }
+        let epoch_tuple = "e0".to_owned();
+        let tag = format!(
+            "{}_{}_{}",
+            Block1CacheFamily::UserRankPage.tag_prefix(),
+            page.page,
+            epoch_tuple
+        );
+        cache
+            .get_or_load_locked(
+                CacheLoadSpec::new(
+                    &tag,
+                    &epoch_tuple,
+                    15_000,
+                    (ErrorCode::UserNotFound, "排行榜不存在"),
+                    cache.cache_config(),
+                ),
+                move || async move { Ok(Some(load_rank_page(&pool, page).await?)) },
+            )
+            .await?
     } else {
         load_rank_page(&pool, page).await?
     };
@@ -324,9 +387,10 @@ async fn load_rank_page(
     pool: &PgPool,
     page: NormalizedPage,
 ) -> AppResult<PageData<UserRankItemDto>> {
+    let mut tx = rhenium_infra::db::begin_read_snapshot(pool).await?;
     let total: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM user_account WHERE is_disabled = FALSE")
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(AppError::internal)?;
     let rows: Vec<RankRow> = sqlx::query_as("SELECT ua.id, ua.username, ua.nickname, ua.avatar_url,
@@ -335,14 +399,15 @@ async fn load_rank_page(
         LEFT JOIN user_statistics us ON us.user_id = ua.id WHERE ua.is_disabled = FALSE
         ORDER BY COALESCE(us.solved_count,0) DESC, COALESCE(us.submission_count,0) ASC,
         us.last_solved_at ASC NULLS LAST, ua.id ASC LIMIT $1 OFFSET $2")
-        .bind(page.limit).bind(page.offset).fetch_all(pool).await.map_err(AppError::internal)?;
+        .bind(page.limit).bind(page.offset).fetch_all(&mut *tx).await.map_err(AppError::internal)?;
     let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
     let mut badges: HashMap<UserId, Vec<RoleBadgeDto>> = HashMap::new();
     if !ids.is_empty() {
-        for (id, badge) in load_role_badges(pool, &ids).await? {
+        for (id, badge) in load_role_badges(&mut *tx, &ids).await? {
             badges.entry(id).or_default().push(badge);
         }
     }
+    tx.commit().await.map_err(AppError::internal)?;
     let items = rows
         .into_iter()
         .enumerate()
@@ -369,13 +434,20 @@ pub async fn get_public_profile(
     State(cache): State<CacheClient>,
     Path(id): Path<UserId>,
 ) -> AppResult<ApiResponse<PublicUserProfileDto>> {
-    let key = RedisKey::UserProfile(id);
-    if let Some(profile) = cache.get_json::<PublicUserProfileDto>(key).await {
-        return Ok(ApiResponse::ok(profile));
-    }
-    let profile = load_public_profile(&pool, id)
-        .await?
-        .ok_or_else(user_not_found)?;
-    cache.set_json(key, &profile).await?;
+    let tag = format!(
+        "{}_{}",
+        Block1CacheFamily::UserProfile.tag_prefix(),
+        id.get()
+    );
+    let profile = cache
+        .get_or_load_versioned(
+            &pool,
+            &[("user_create", 0), ("user_profile", id.get())],
+            &tag,
+            600_000,
+            (ErrorCode::UserNotFound, "用户不存在"),
+            |conn| Box::pin(load_public_profile(conn, id)),
+        )
+        .await?;
     Ok(ApiResponse::ok(profile))
 }

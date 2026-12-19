@@ -7,8 +7,9 @@ use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{middleware, Json, Router};
-use rhenium_auth::{perm, AuthSession, CurrentUser, PolicyGuard};
-use rhenium_core::{ApiResponse, AppError, AppResult, ErrorCode, RequestContext};
+use rhenium_auth::authz::{require_policy, AuthzPolicyId, CompositePolicy};
+use rhenium_auth::CurrentUser;
+use rhenium_core::{ApiResponse, AppResult, RequestContext};
 use rhenium_infra::cache::CacheClient;
 use rhenium_infra::db::PgPool;
 use rhenium_infra::storage::{StoragePaths, UploadCategory};
@@ -40,15 +41,11 @@ where
 }
 
 async fn require_site_upload_permission(request: Request<Body>, next: Next) -> AppResult<Response> {
-    let actor = request
-        .extensions()
-        .get::<AuthSession>()
-        .ok_or_else(|| AppError::biz(ErrorCode::AuthUnauthorized, "请先登录"))?;
-    if !PolicyGuard::has_permission(actor, perm::NOTICE_MANAGE)
-        && !PolicyGuard::has_permission(actor, perm::SYSTEM_CONFIG_UPDATE)
-    {
-        return Err(AppError::biz(ErrorCode::PermForbidden, "无权上传站点图片"));
-    }
+    require_policy(
+        &request,
+        AuthzPolicyId::Composite(CompositePolicy::SiteUpload),
+    )
+    .await?;
     Ok(next.run(request).await)
 }
 #[utoipa::path(get,path="/api/uploads/{category}/{filename}",tag="media_uploads", security(("bearer_auth" = []), ("cookie_auth" = [])),params(("category"=String,Path),("filename"=String,Path)),responses((status=200,body=String)))]

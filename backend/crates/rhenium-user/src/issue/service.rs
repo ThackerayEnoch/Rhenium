@@ -1,16 +1,17 @@
 use std::collections::BTreeMap;
 
-use rhenium_auth::{perm, AuthSession, PolicyGuard};
+use rhenium_auth::{authz::tx_check, perm, AuthSession, PolicyGuard};
 use rhenium_core::{
     AppError, AppResult, ErrorCode, IssueId, PageData, PageQuery, UserId, UtcDateTime,
 };
-use rhenium_infra::db::{in_transaction, PgPool};
+use rhenium_infra::db::{bump_cache_epoch, in_transaction, PgPool};
 use sqlx::{PgConnection, PgExecutor};
 
 use super::dto::{
     CreateCommentRequest, CreateIssueRequest, IssueCommentDto, IssueDetailDto, IssueDto,
     IssueEditRole, IssueListQuery, IssueTagDto, UpdateIssueRequest,
 };
+use super::{cached_issue_role, IssuePolicy};
 use crate::shared::{
     escape_like_pattern, record_admin_operation, validation_error, AdminOperationContext,
     AuthorSummaryDto,
@@ -33,13 +34,18 @@ pub fn can_update_issue(
     author_id: UserId,
     current_status: i16,
 ) -> AppResult<IssueEditRole> {
+    let role = issue_edit_role(actor, author_id)?;
+    if role == IssueEditRole::Owner && current_status == CLOSED_STATUS {
+        return Err(AppError::biz(ErrorCode::BadRequest, "已关闭工单不可修改"));
+    }
+    Ok(role)
+}
+
+pub(super) fn issue_edit_role(actor: &AuthSession, author_id: UserId) -> AppResult<IssueEditRole> {
     if PolicyGuard::has_permission(actor, perm::ISSUE_MANAGE) {
         return Ok(IssueEditRole::Manager);
     }
     PolicyGuard::require_owner_or_permission(actor, author_id, perm::ISSUE_MANAGE)?;
-    if current_status == CLOSED_STATUS {
-        return Err(AppError::biz(ErrorCode::BadRequest, "已关闭工单不可修改"));
-    }
     Ok(IssueEditRole::Owner)
 }
 
@@ -265,6 +271,7 @@ pub(super) async fn detail(
     actor: Option<AuthSession>,
     id: IssueId,
 ) -> AppResult<IssueDetailDto> {
+    cached_issue_role(actor.as_ref(), id, IssuePolicy::View).await?;
     let row = find_issue(&pool, id).await?;
     if !can_view_issue(actor.as_ref(), row.user_id, row.is_visible) {
         return Err(not_found());
@@ -336,6 +343,7 @@ pub(super) async fn create(
     )?;
     in_transaction(&pool, move |tx| {
         Box::pin(async move {
+            tx_check::actor(tx, &actor).await?;
             let id = sqlx::query_scalar(
                 "INSERT INTO issue (user_id, title, description, priority, is_visible)
              VALUES ($1, $2, $3, $4, $5) RETURNING id",
@@ -349,6 +357,7 @@ pub(super) async fn create(
             .await
             .map_err(AppError::internal)?;
             insert_tags(tx, id, &tags).await?;
+            bump_cache_epoch(tx, "issue_create", 0).await?;
             read_written_issue(tx, id).await
         })
     })
@@ -362,8 +371,10 @@ pub(super) async fn update(
     request: UpdateIssueRequest,
     ip_address: Option<String>,
 ) -> AppResult<IssueDto> {
+    cached_issue_role(Some(&actor), id, IssuePolicy::Update).await?;
     in_transaction(&pool, move |tx| Box::pin(async move {
         let (owner, status, _) = lock_issue(tx, id).await?;
+        let actor = tx_check::actor(tx, &actor).await?;
         let role = can_update_issue(&actor, owner, status)?;
         if role == IssueEditRole::Owner && (request.priority.is_some() || request.status.is_some_and(|value| value != CLOSED_STATUS)) {
             return Err(AppError::biz(ErrorCode::PermForbidden, "作者只能关闭工单，不能修改优先级或其他状态"));
@@ -396,6 +407,7 @@ pub(super) async fn update(
             )
             .await?;
         }
+        bump_cache_epoch(tx, "issue_meta", id.get()).await?;
         read_written_issue(tx, id).await
     })).await
 }
@@ -409,6 +421,8 @@ pub(super) async fn remove(
     in_transaction(&pool, move |tx| {
         Box::pin(async move {
             lock_issue(tx, id).await?;
+            let actor = tx_check::actor(tx, &actor).await?;
+            PolicyGuard::require_permission(&actor, perm::ISSUE_MANAGE)?;
             sqlx::query("DELETE FROM issue_comment WHERE issue_id = $1")
                 .bind(id)
                 .execute(&mut **tx)
@@ -424,6 +438,7 @@ pub(super) async fn remove(
                 .execute(&mut **tx)
                 .await
                 .map_err(AppError::internal)?;
+            bump_cache_epoch(tx, "issue_meta", id.get()).await?;
             record_admin_operation(
                 tx,
                 actor.user_id,
@@ -448,9 +463,11 @@ pub(super) async fn comment(
     id: IssueId,
     request: CreateCommentRequest,
 ) -> AppResult<IssueCommentDto> {
+    cached_issue_role(Some(&actor), id, IssuePolicy::Comment).await?;
     in_transaction(&pool, move |tx| {
         Box::pin(async move {
             let (author_id, status, visible) = lock_issue(tx, id).await?;
+            let actor = tx_check::actor(tx, &actor).await?;
             if !can_view_issue(Some(&actor), author_id, visible) {
                 return Err(not_found());
             }
@@ -481,6 +498,8 @@ pub(super) async fn remove_comment(
     in_transaction(&pool, move |tx| {
         Box::pin(async move {
             lock_issue(tx, id).await?;
+            let actor = tx_check::actor(tx, &actor).await?;
+            PolicyGuard::require_permission(&actor, perm::ISSUE_MANAGE)?;
             let result = sqlx::query("DELETE FROM issue_comment WHERE id = $1 AND issue_id = $2")
                 .bind(comment_id)
                 .bind(id)

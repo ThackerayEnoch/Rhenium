@@ -1,13 +1,15 @@
+use rhenium_auth::authz::ContestPolicy;
 use std::collections::HashSet;
 
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ContestId, UserId};
 use rhenium_infra::cache::{CacheClient, RedisKey};
+use rhenium_infra::db::bump_cache_epoch;
 use sqlx::{PgConnection, PgPool};
 
 use super::{dto::*, validation::active_users};
 use crate::shared::{
-    load_access, lock_access, record_admin_operation, validate_text, validation_error, Audit,
+    lock_access, read_access, record_admin_operation, validate_text, validation_error, Audit,
 };
 
 pub(super) async fn resolve(
@@ -62,10 +64,10 @@ pub(super) async fn list(
     id: ContestId,
     actor: &AuthSession,
 ) -> AppResult<Vec<ContestUserDto>> {
-    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    let role = load_access(&mut conn, id, Some(actor))
+    let role = read_access(pool, id, Some(actor), ContestPolicy::StaffView)
         .await?
         .role(Some(actor));
+    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
     role.require_view()?;
     sqlx::query_as(
         "SELECT u.id AS user_id, u.username, u.nickname, u.student_no FROM contest_user cu
@@ -84,11 +86,16 @@ pub(super) async fn add(
     audit: Audit<'_>,
     users: &[UserId],
 ) -> AppResult<()> {
+    ContestPolicy::StaffManage
+        .cached(Some(audit.actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let role = lock_access(&mut tx, id, audit.actor)
-        .await?
-        .role(Some(audit.actor));
-    role.require_manage()?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_manage()?;
     let users = active_users(&mut tx, users, 1, 1000, None).await?;
     insert_participants(&mut tx, id, &users).await?;
     record_admin_operation(
@@ -101,6 +108,8 @@ pub(super) async fn add(
         Some(serde_json::json!({"user_ids": users})),
     )
     .await?;
+    bump_cache_epoch(&mut tx, "contest_rel", id.get()).await?;
+    bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     cache.invalidate_many(&[RedisKey::ContestRank(id)]).await;
     Ok(())
@@ -113,11 +122,16 @@ pub(super) async fn remove(
     audit: Audit<'_>,
     user: UserId,
 ) -> AppResult<()> {
+    ContestPolicy::StaffManage
+        .cached(Some(audit.actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let role = lock_access(&mut tx, id, audit.actor)
-        .await?
-        .role(Some(audit.actor));
-    role.require_manage()?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_manage()?;
     sqlx::query("DELETE FROM contest_user WHERE contest_id=$1 AND user_id=$2")
         .bind(id)
         .bind(user)
@@ -134,6 +148,8 @@ pub(super) async fn remove(
         Some(serde_json::json!({"user_id": user})),
     )
     .await?;
+    bump_cache_epoch(&mut tx, "contest_rel", id.get()).await?;
+    bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     cache.invalidate_many(&[RedisKey::ContestRank(id)]).await;
     Ok(())
@@ -146,10 +162,16 @@ pub(super) async fn replace_collaborators(
     audit: Audit<'_>,
     users: &[UserId],
 ) -> AppResult<()> {
+    ContestPolicy::StaffFull
+        .cached(Some(audit.actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let access = lock_access(&mut tx, id, audit.actor).await?;
-    let role = access.role(Some(audit.actor));
-    role.require_full_manage()?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_full_manage()?;
     let users = active_users(&mut tx, users, 0, 50, Some(access.creator_id)).await?;
     sqlx::query("DELETE FROM contest_collaborator WHERE contest_id=$1")
         .bind(id)
@@ -167,6 +189,8 @@ pub(super) async fn replace_collaborators(
         Some(serde_json::json!({"user_ids": users})),
     )
     .await?;
+    bump_cache_epoch(&mut tx, "contest_rel", id.get()).await?;
+    bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     cache.invalidate_many(&[RedisKey::ContestRank(id)]).await;
     Ok(())

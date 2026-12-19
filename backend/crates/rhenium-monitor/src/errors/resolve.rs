@@ -46,6 +46,13 @@ pub async fn resolve(
         return Err(invalid("invalid error log id"));
     }
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    sqlx::query_scalar::<_, i64>("SELECT id FROM system_error_log WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    rhenium_auth::authz::tx_check::require(&mut tx, actor, rhenium_auth::perm::MONITOR_MANAGE)
+        .await?;
     let row = sqlx::query_as::<_, SystemErrorLogSummaryDto>(
         "UPDATE system_error_log SET is_resolved=$1 WHERE id=$2
          RETURNING id,service,level,trace_id,error_code,message,is_resolved,created_at",
@@ -106,6 +113,24 @@ pub async fn resolve_batch(
     let request = normalize_batch(request)?;
     let target = request.is_resolved.unwrap_or(true);
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    sqlx::query(
+        "SELECT id FROM system_error_log WHERE is_resolved IS DISTINCT FROM $1 AND
+        (($2::bigint[] IS NOT NULL AND id=ANY($2)) OR
+         ($2::bigint[] IS NULL AND ($3::text IS NULL OR service=$3)
+          AND ($4::text IS NULL OR level=$4) AND ($5::text IS NULL OR error_code=$5)
+          AND ($6::timestamptz IS NULL OR created_at<$6))) ORDER BY id FOR UPDATE",
+    )
+    .bind(target)
+    .bind(request.ids.as_deref())
+    .bind(&request.service)
+    .bind(&request.level)
+    .bind(&request.error_code)
+    .bind(request.before)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    rhenium_auth::authz::tx_check::require(&mut tx, actor, rhenium_auth::perm::MONITOR_MANAGE)
+        .await?;
     let result = if let Some(ids) = request.ids.as_ref() {
         sqlx::query("UPDATE system_error_log SET is_resolved=$1 WHERE is_resolved IS DISTINCT FROM $1 AND id=ANY($2)")
             .bind(target).bind(ids).execute(&mut *tx).await

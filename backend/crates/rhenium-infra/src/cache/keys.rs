@@ -1,6 +1,21 @@
 use rhenium_core::{ContestId, JudgeStatus, NoticeId, ProblemId, SubmissionId, UserId};
 use std::time::Duration;
 
+pub(super) fn authz_decision_tag(
+    policy: &str,
+    user: i64,
+    resource: Option<i64>,
+    epochs: &str,
+    phase: i64,
+) -> String {
+    let resource = resource.unwrap_or(0);
+    if phase < 0 {
+        format!("authz:{policy}:{user}:{resource}:{epochs}")
+    } else {
+        format!("authz:{policy}:{user}:{resource}:{epochs}:p{phase}")
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum TtlPolicy {
     Fixed(Duration),
@@ -28,6 +43,7 @@ impl TtlPolicy {
 pub enum RedisKey<'a> {
     LoginToken(&'a str),
     LoginUser(UserId),
+    UserMinEpoch(UserId),
     OnlineTokenIndex,
     LoginFailCount(&'a str),
     IpLoginSpeed(&'a str),
@@ -64,6 +80,8 @@ pub enum RedisKey<'a> {
     SubmissionMinuteWindow(UserId),
 
     SystemConfigPublic,
+    CacheV2Data(&'a str),
+    CacheV2Lock(&'a str),
     ImageBytes {
         parent_dir: &'a str,
         file_name: &'a str,
@@ -74,9 +92,47 @@ pub enum RedisKey<'a> {
     CacheInvalidatePubSub,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Block1CacheFamily {
+    SystemConfigPublic,
+    NoticeList,
+    NoticeInfo,
+    UserProfile,
+    UserRankPage,
+    AllLanguages,
+    ContestRank,
+}
+
+impl Block1CacheFamily {
+    pub const ALL: [Self; 7] = [
+        Self::SystemConfigPublic,
+        Self::NoticeList,
+        Self::NoticeInfo,
+        Self::UserProfile,
+        Self::UserRankPage,
+        Self::AllLanguages,
+        Self::ContestRank,
+    ];
+
+    pub const fn tag_prefix(self) -> &'static str {
+        match self {
+            Self::SystemConfigPublic => "config_public",
+            Self::NoticeList => "notices_global",
+            Self::NoticeInfo => "notice_info",
+            Self::UserProfile => "user_profile",
+            Self::UserRankPage => "user_rank_page",
+            Self::AllLanguages => "languages_global",
+            Self::ContestRank => "contest_rank",
+        }
+    }
+}
+
 impl<'a> RedisKey<'a> {
     pub fn is_lock_key(&self) -> bool {
-        matches!(self, Self::LockContestRank(_) | Self::LockCronJob(_))
+        matches!(
+            self,
+            Self::LockContestRank(_) | Self::LockCronJob(_) | Self::CacheV2Lock(_)
+        )
     }
 
     pub const TOKEN_TTL_SECS: u64 = 3600;
@@ -88,6 +144,7 @@ impl<'a> RedisKey<'a> {
         match self {
             Self::LoginToken(token) => format!("rhenium:auth:token:{token}"),
             Self::LoginUser(uid) => format!("rhenium:auth:user:{uid}"),
+            Self::UserMinEpoch(uid) => format!("rhenium:auth:user_min_epoch:{uid}"),
             Self::OnlineTokenIndex => "rhenium:auth:online_tokens".to_owned(),
             Self::LoginFailCount(username) => format!("rhenium:auth:fail:{username}"),
             Self::IpLoginSpeed(ip) => format!("rhenium:auth:ip_speed:{ip}"),
@@ -121,6 +178,8 @@ impl<'a> RedisKey<'a> {
             }
 
             Self::SystemConfigPublic => "rhenium:system:config:public".to_owned(),
+            Self::CacheV2Data(tag) => format!("rhenium:cache:v2:{{{tag}}}:d"),
+            Self::CacheV2Lock(tag) => format!("rhenium:cache:v2:{{{tag}}}:l"),
             Self::ImageBytes {
                 parent_dir,
                 file_name,
@@ -137,7 +196,7 @@ impl<'a> RedisKey<'a> {
             Self::LoginToken(_) | Self::LoginUser(_) => {
                 TtlPolicy::Fixed(Duration::from_secs(Self::TOKEN_TTL_SECS))
             }
-            Self::OnlineTokenIndex => TtlPolicy::KeepTtl,
+            Self::OnlineTokenIndex | Self::UserMinEpoch(_) => TtlPolicy::KeepTtl,
             Self::LoginFailCount(_) => TtlPolicy::Fixed(Duration::from_secs(600)),
             Self::IpLoginSpeed(_) => TtlPolicy::Fixed(Duration::from_secs(60)),
 
@@ -178,7 +237,9 @@ impl<'a> RedisKey<'a> {
             Self::LockContestRank(_) | Self::LockCronJob(_) => {
                 TtlPolicy::Fixed(Duration::from_secs(10))
             }
-            Self::CacheInvalidatePubSub => TtlPolicy::KeepTtl,
+            Self::CacheInvalidatePubSub | Self::CacheV2Data(_) | Self::CacheV2Lock(_) => {
+                TtlPolicy::KeepTtl
+            }
         }
     }
 
@@ -196,10 +257,27 @@ impl<'a> RedisKey<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{RedisKey, TtlPolicy};
+    use super::{Block1CacheFamily, RedisKey, TtlPolicy};
     use rhenium_core::{JudgeStatus, SubmissionId};
     use std::num::NonZeroI64;
     use std::time::Duration;
+
+    #[test]
+    fn authorization_data_and_lease_use_the_same_operation_and_phase_tag() {
+        let tag = super::authz_decision_tag("contest:clarify_create", 7, Some(9), "e3_4", 2);
+        assert_eq!(
+            RedisKey::CacheV2Data(&tag).as_key(),
+            "rhenium:cache:v2:{authz:contest:clarify_create:7:9:e3_4:p2}:d"
+        );
+        assert_eq!(
+            RedisKey::CacheV2Lock(&tag).as_key(),
+            "rhenium:cache:v2:{authz:contest:clarify_create:7:9:e3_4:p2}:l"
+        );
+        assert_ne!(
+            tag,
+            super::authz_decision_tag("contest:clarify_list", 7, Some(9), "e3_4", 2)
+        );
+    }
 
     #[test]
     fn contest_rank_has_fixed_ttl() {
@@ -208,6 +286,22 @@ mod tests {
             RedisKey::ContestRank(id).default_ttl(),
             TtlPolicy::Fixed(ttl) if ttl == Duration::from_secs(15)
         ));
+    }
+
+    #[test]
+    fn block_one_cache_registry_contains_exactly_the_seven_migrated_families() {
+        assert_eq!(
+            Block1CacheFamily::ALL.map(Block1CacheFamily::tag_prefix),
+            [
+                "config_public",
+                "notices_global",
+                "notice_info",
+                "user_profile",
+                "user_rank_page",
+                "languages_global",
+                "contest_rank",
+            ]
+        );
     }
 
     #[test]
@@ -223,6 +317,21 @@ mod tests {
         assert!(!RedisKey::SubmissionStatus(SubmissionId(std::num::NonZeroI64::MIN)).is_lock_key());
         assert!(!RedisKey::JudgePendingQueue.is_lock_key());
         assert!(!RedisKey::CacheInvalidatePubSub.is_lock_key());
+    }
+
+    #[test]
+    fn cache_v2_keys_share_a_hash_slot_and_session_epoch_floor_is_stable() {
+        let user = rhenium_core::UserId(std::num::NonZeroI64::new(42).unwrap());
+        let data = RedisKey::CacheV2Data("profile_u42_e3");
+        let lock = RedisKey::CacheV2Lock("profile_u42_e3");
+        assert_eq!(data.as_key(), "rhenium:cache:v2:{profile_u42_e3}:d");
+        assert_eq!(lock.as_key(), "rhenium:cache:v2:{profile_u42_e3}:l");
+        assert!(lock.is_lock_key());
+        assert!(!data.is_lock_key());
+        assert_eq!(
+            RedisKey::UserMinEpoch(user).as_key(),
+            "rhenium:auth:user_min_epoch:42"
+        );
     }
 
     #[test]

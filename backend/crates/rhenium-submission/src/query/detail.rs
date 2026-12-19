@@ -1,5 +1,9 @@
-use rhenium_auth::{perm, AuthSession, PolicyGuard};
+use rhenium_auth::{
+    authz::{contest_decision, AuthzContext, ContestPolicy},
+    perm, AuthSession, PolicyGuard,
+};
 use rhenium_core::{AppError, AppResult, JudgeStatus, SubmissionId, UtcDateTime};
+use rhenium_infra::authz_read::AuthzResource;
 use rhenium_infra::cache::CacheClient;
 use sqlx::{PgPool, Postgres, Transaction};
 
@@ -28,6 +32,45 @@ async fn load(
     actor: Option<&AuthSession>,
     id: SubmissionId,
 ) -> AppResult<(Transaction<'static, Postgres>, Projection, DetailVisibility)> {
+    let decision = AuthzContext::resource(
+        actor,
+        "submission:detail",
+        AuthzResource::Submission(id),
+        |conn, actor, routing, at| {
+            Box::pin(async move {
+                let author = routing.author_id.ok_or_else(submission_not_found)?;
+                let is_author = actor.user_id == author;
+                if can_view_all(Some(actor)) {
+                    return Ok((true, true, true));
+                }
+                let (problem_flags, contest_flags) = if let Some(contest) = routing.contest_id {
+                    let decision =
+                        contest_decision(conn, actor, contest, ContestPolicy::ContentRead, at)
+                            .await?;
+                    (
+                        (false, false),
+                        Some((decision.facts.code_share, decision.facts.open_case_result)),
+                    )
+                } else {
+                    let metadata: Option<(i16, bool, bool)> = sqlx::query_as(
+                    "SELECT visibility, code_share, open_case_result FROM problem WHERE id = $1",
+                ).bind(routing.problem_id).fetch_optional(conn).await.map_err(AppError::internal)?;
+                    let (visibility, code_share, open_cases) = metadata.unwrap_or_default();
+                    if visibility != 1
+                        && !is_author
+                        && !PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
+                    {
+                        return Err(problem_hidden());
+                    }
+                    ((code_share, open_cases), None)
+                };
+                let visibility =
+                    resolve_detail_visibility(is_author, false, problem_flags, contest_flags);
+                Ok((visibility.code, visibility.cases, visibility.error))
+            })
+        },
+    )
+    .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -49,6 +92,9 @@ async fn load(
     .await
     .map_err(AppError::internal)?
     .ok_or_else(submission_not_found)?;
+    if let Some((code, cases, error)) = decision {
+        return Ok((tx, row, DetailVisibility { code, cases, error }));
+    }
     let is_author = actor.is_some_and(|actor| actor.user_id == row.submission.user_id);
     let view_all = can_view_all(actor);
     if !view_all {

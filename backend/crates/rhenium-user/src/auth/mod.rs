@@ -24,7 +24,9 @@ use rhenium_auth::{
 use rhenium_core::{
     ApiResponse, AppError, AppResult, ErrorCode, RequestContext, UserId, UtcDateTime,
 };
-use rhenium_infra::db::{in_transaction, is_unique_violation, PgPool};
+use rhenium_infra::db::{
+    bump_cache_epoch, in_transaction, is_unique_violation, load_cache_epochs, PgPool,
+};
 use serde::{Deserialize, Serialize};
 
 pub fn normalize_and_validate_username(raw: &str) -> AppResult<String> {
@@ -101,8 +103,6 @@ struct LoginAccount {
     nickname: String,
     password_hash: String,
     password_initialized: bool,
-    is_disabled: bool,
-    expire_at: Option<UtcDateTime>,
 }
 
 async fn login_user(
@@ -154,7 +154,7 @@ async fn login_user(
         record_login_log(pool, event).await?;
         return Err(error);
     }
-    let account = sqlx::query_as::<_, LoginAccount>("SELECT id, username, nickname, password_hash, password_initialized, is_disabled, expire_at FROM user_account WHERE username = $1")
+    let account = sqlx::query_as::<_, LoginAccount>("SELECT id, username, nickname, password_hash, password_initialized FROM user_account WHERE username = $1")
         .bind(&username).fetch_optional(pool).await.map_err(AppError::internal)?;
     let Some(account) = account else {
         guard.record_login_failure(&username).await?;
@@ -171,14 +171,6 @@ async fn login_user(
         return Err(invalid_credentials());
     }
     let now = UtcDateTime::now();
-    if account.is_disabled || account.expire_at.is_some_and(|expiry| expiry <= now) {
-        event.failure_reason = Some("账户已禁用或过期");
-        record_login_log(pool, event).await?;
-        return Err(AppError::biz(
-            ErrorCode::AuthAccountLocked,
-            "账户已禁用或过期",
-        ));
-    }
     let (strategy, whitelist) = load_ip_policy(pool, account.id, now).await?;
     let ip_result = match context.client_ip {
         Some(ip) => evaluate_ip_login_policy(ip, now, strategy.as_ref(), &whitelist),
@@ -195,24 +187,58 @@ async fn login_user(
         record_login_log(pool, event).await?;
         return Err(error);
     }
-    if matches!(verified, VerifyOutcome::VerifiedNeedsRehash) {
-        let hash = hash_password(request.password).await?;
-        sqlx::query(
-            "UPDATE user_account SET password_hash = $1 WHERE id = $2 AND password_hash = $3",
-        )
-        .bind(hash)
-        .bind(account.id)
-        .bind(&account.password_hash)
-        .execute(pool)
-        .await
-        .map_err(AppError::internal)?;
+    let upgraded_hash = if matches!(verified, VerifyOutcome::VerifiedNeedsRehash) {
+        Some(hash_password(request.password).await?)
+    } else {
+        None
+    };
+    let mut transaction = pool.begin().await.map_err(AppError::internal)?;
+    let (disabled, expire_at, password_hash): (bool, Option<UtcDateTime>, String) = sqlx::query_as(
+        "SELECT is_disabled, expire_at, password_hash FROM user_account WHERE id=$1 FOR UPDATE",
+    )
+    .bind(account.id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(AppError::internal)?;
+    let now = UtcDateTime::now();
+    if disabled || expire_at.is_some_and(|expiry| expiry <= now) {
+        transaction.rollback().await.map_err(AppError::internal)?;
+        event.failure_reason = Some("账户已禁用或过期");
+        record_login_log(pool, event).await?;
+        return Err(AppError::biz(
+            ErrorCode::AuthAccountLocked,
+            "账户已禁用或过期",
+        ));
     }
-    let roles = load_role_badges(pool, &[account.id])
-        .await?
-        .into_iter()
-        .map(|(_, role)| role.code)
-        .collect::<Vec<_>>();
-    let perms = load_permissions(pool, account.id).await?;
+    if password_hash != account.password_hash {
+        transaction.rollback().await.map_err(AppError::internal)?;
+        return Err(invalid_credentials());
+    }
+    if let Some(hash) = upgraded_hash {
+        sqlx::query("UPDATE user_account SET password_hash=$1 WHERE id=$2")
+            .bind(hash)
+            .bind(account.id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(AppError::internal)?;
+    }
+    let roles: Vec<String> = sqlx::query_scalar(
+        "SELECT COALESCE(array_agg(r.code ORDER BY r.code), ARRAY[]::text[]) FROM user_role ur JOIN role r ON r.id=ur.role_id AND r.is_enabled=TRUE WHERE ur.user_id=$1",
+    )
+    .bind(account.id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(AppError::internal)?;
+    let perms: Vec<String> = sqlx::query_scalar(
+        "SELECT COALESCE(array_agg(DISTINCT p.code ORDER BY p.code), ARRAY[]::text[]) FROM user_role ur JOIN role r ON r.id=ur.role_id AND r.is_enabled=TRUE JOIN role_permission rp ON rp.role_id=r.id JOIN permission p ON p.id=rp.permission_id AND p.is_enabled=TRUE WHERE ur.user_id=$1",
+    )
+    .bind(account.id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(AppError::internal)?;
+    let session_epoch =
+        load_cache_epochs(&mut *transaction, &[("user_session", account.id.get())]).await?[0];
+    transaction.commit().await.map_err(AppError::internal)?;
     let session = AuthSession {
         user_id: account.id,
         username: account.username.clone(),
@@ -221,7 +247,17 @@ async fn login_user(
         login_ip: context.client_ip.map(|ip| ip.to_string()),
         login_at: Some(now.unix_timestamp()),
     };
-    let issued = store.issue_session(&session).await?;
+    let issued = store.issue_with_epoch(&session, session_epoch).await?;
+    let post_issue_epoch = store.authoritative_user_epoch(account.id).await?;
+    if post_issue_epoch > session_epoch {
+        store
+            .try_complete_session_revocation(account.id, post_issue_epoch)
+            .await;
+        return Err(AppError::biz(
+            ErrorCode::AuthTokenExpired,
+            "登录状态已更新，请重新登录",
+        ));
+    }
     guard.clear_login_failures(&username).await?;
     event.is_success = true;
     record_login_log(pool, event).await?;
@@ -286,12 +322,12 @@ async fn load_ip_policy(
     Ok((Some(strategy), whitelist))
 }
 
-pub(crate) async fn load_role_badges(
-    pool: &PgPool,
+pub(crate) async fn load_role_badges<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
     ids: &[UserId],
 ) -> AppResult<Vec<(UserId, RoleBadgeDto)>> {
     let rows: Vec<(UserId, String, String)> = sqlx::query_as("SELECT ur.user_id, r.code, r.name FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = ANY($1) AND r.is_enabled = TRUE ORDER BY ur.user_id, r.code")
-        .bind(ids).fetch_all(pool).await.map_err(AppError::internal)?;
+        .bind(ids).fetch_all(executor).await.map_err(AppError::internal)?;
     Ok(rows
         .into_iter()
         .map(|(id, code, name)| (id, RoleBadgeDto { code, name }))
@@ -363,6 +399,7 @@ async fn register_user(
         let assigned = sqlx::query("INSERT INTO user_role (user_id, role_id) SELECT $1, id FROM role WHERE code = 'user' AND is_enabled = TRUE")
             .bind(id).execute(&mut **transaction).await.map_err(AppError::internal)?;
         if assigned.rows_affected() != 1 { return Err(AppError::internal("default user role is missing or disabled")); }
+        bump_cache_epoch(transaction, "user_create", 0).await?;
         Ok(RegisteredUserDto { id, username, nickname, created_at })
     })).await
 }

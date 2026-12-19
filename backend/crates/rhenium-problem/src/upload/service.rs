@@ -94,6 +94,9 @@ pub(super) async fn audit_upload(
     filename: &str,
 ) -> AppResult<()> {
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    rhenium_auth::authz::CompositePolicy::ProblemUpload
+        .require_in_transaction(&mut tx, actor)
+        .await?;
     crate::shared::record_admin_operation(
         &mut tx,
         actor.user_id,

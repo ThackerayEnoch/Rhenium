@@ -6,6 +6,7 @@ pub use dto::{
     AdminProblemDetailDto, AdminProblemListQuery, ProblemDetailDto, ProblemExampleDto,
     ProblemListItemDto, ProblemListQuery, ProblemPageDto, ProblemWrite,
 };
+pub(crate) use service::cached_owner;
 pub use service::{judge_configuration_changed, validate_problem};
 
 use axum::{
@@ -15,7 +16,7 @@ use axum::{
 };
 use rhenium_auth::{perm, CurrentUser, OptionalUser};
 use rhenium_core::{ApiResponse, AppError, AppResult, ErrorCode, ProblemId, RequestContext};
-use rhenium_infra::db::PgPool;
+use rhenium_infra::{cache::CacheClient, db::PgPool};
 
 pub(crate) fn optional_routes<S>() -> Router<S>
 where
@@ -31,6 +32,7 @@ pub fn admin_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
 {
     crate::shared::gated_permission(
         Router::new()
@@ -43,7 +45,7 @@ where
         perm::PROBLEM_CREATE,
     ))
     .merge(crate::shared::gated_permission_prefix(
-        Router::new().route("/problems/{id}", axum::routing::put(update)),
+        Router::new().route("/problems/{id}", axum::routing::put(update::<S>)),
         perm::PROBLEM_UPDATE,
     ))
 }
@@ -78,9 +80,13 @@ pub async fn get_public(
 ) -> AppResult<Json<ApiResponse<dto::ProblemDetailDto>>> {
     let id = ProblemId::try_from(id)
         .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
-    let can_see_all = actor.as_ref().is_some_and(|actor| {
-        rhenium_auth::PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
-    });
+    let can_see_all = service::cached_view(actor.as_ref(), id)
+        .await?
+        .unwrap_or_else(|| {
+            actor.as_ref().is_some_and(|actor| {
+                rhenium_auth::PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
+            })
+        });
     Ok(Json(ApiResponse::ok(
         catalog::detail(&pool, id, actor.map(|user| user.user_id), can_see_all, true).await?,
     )))
@@ -128,17 +134,24 @@ pub async fn create(
 }
 
 #[utoipa::path(put, operation_id = "problem_update", path = "/api/admin/problems/{id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path)), request_body = dto::ProblemWrite, responses((status = 200, body = ApiResponse<dto::ProblemListItemDto>)))]
-pub async fn update(
-    State(pool): State<PgPool>,
+pub async fn update<S>(
+    State(state): State<S>,
     Path(id): Path<i64>,
     CurrentUser(actor): CurrentUser,
     Extension(context): Extension<RequestContext>,
     Json(request): Json<dto::ProblemWrite>,
-) -> AppResult<Json<ApiResponse<dto::ProblemListItemDto>>> {
+) -> AppResult<Json<ApiResponse<dto::ProblemListItemDto>>>
+where
+    S: Send + Sync,
+    PgPool: FromRef<S>,
+    CacheClient: FromRef<S>,
+{
     rhenium_auth::PolicyGuard::require_permission_prefix(&actor, perm::PROBLEM_UPDATE)?;
     let id = ProblemId::try_from(id)
         .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    let pool = PgPool::from_ref(&state);
+    let cache = CacheClient::from_ref(&state);
     Ok(Json(ApiResponse::ok(
-        service::update(&pool, id, &actor, &context, request).await?,
+        service::update(&pool, &cache, id, &actor, &context, request).await?,
     )))
 }

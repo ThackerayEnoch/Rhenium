@@ -1,20 +1,21 @@
+use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, UtcDateTime};
 use rhenium_infra::cache::{CacheClient, RedisKey};
 use sqlx::PgPool;
 
 use super::dto::*;
-use crate::shared::{load_access, lock_access, record_admin_operation, validate_text, Audit};
+use crate::shared::{lock_access, read_access, record_admin_operation, validate_text, Audit};
 
 pub(super) async fn list(
     pool: &PgPool,
     id: ContestId,
     actor: Option<&AuthSession>,
 ) -> AppResult<Vec<ContestAnnouncementDto>> {
-    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    load_access(&mut conn, id, actor)
+    read_access(pool, id, actor, ContestPolicy::ContentRead)
         .await?
         .content(actor, UtcDateTime::now())?;
+    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
     sqlx::query_as(
         "SELECT id, contest_id, author_id, title, content, created_at, updated_at
          FROM contest_notification WHERE contest_id = $1 ORDER BY created_at DESC, id DESC",
@@ -33,11 +34,16 @@ pub(super) async fn save(
     audit: Audit<'_>,
     request: SaveContestAnnouncementRequest,
 ) -> AppResult<ContestAnnouncementDto> {
+    ContestPolicy::StaffManage
+        .cached(Some(audit.actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let role = lock_access(&mut tx, id, audit.actor)
-        .await?
-        .role(Some(audit.actor));
-    role.require_manage()?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_manage()?;
     if let Some(announcement_id) = announcement_id {
         sqlx::query_scalar::<_, i64>(
             "SELECT id FROM contest_notification WHERE contest_id=$1 AND id=$2 FOR UPDATE",
@@ -82,6 +88,7 @@ pub(super) async fn save(
         None,
     )
     .await?;
+    rhenium_infra::db::bump_cache_epoch(&mut tx, "contest_announcements", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     cache.invalidate_many(&[RedisKey::ContestInfo(id)]).await;
     Ok(row)
@@ -94,11 +101,16 @@ pub(super) async fn remove(
     announcement_id: i64,
     audit: Audit<'_>,
 ) -> AppResult<()> {
+    ContestPolicy::StaffManage
+        .cached(Some(audit.actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let role = lock_access(&mut tx, id, audit.actor)
-        .await?
-        .role(Some(audit.actor));
-    role.require_manage()?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_manage()?;
     let result = sqlx::query("DELETE FROM contest_notification WHERE contest_id=$1 AND id=$2")
         .bind(id)
         .bind(announcement_id)
@@ -118,6 +130,7 @@ pub(super) async fn remove(
         None,
     )
     .await?;
+    rhenium_infra::db::bump_cache_epoch(&mut tx, "contest_announcements", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
     cache.invalidate_many(&[RedisKey::ContestInfo(id)]).await;
     Ok(())

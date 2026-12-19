@@ -1,7 +1,17 @@
 mod lock;
+mod locked;
+mod locked_authz;
+mod locked_versioned;
+mod metrics;
+mod singleflight;
 pub use lock::LockLease;
 pub mod client;
 pub mod keys;
 
 pub use client::{CacheClient, JudgeStatusCache};
-pub use keys::{RedisKey, TtlPolicy};
+pub use keys::{Block1CacheFamily, RedisKey, TtlPolicy};
+pub use locked::{CacheEntry, CacheEnvelope};
+pub(crate) use locked_authz::authz_db_error;
+pub use locked_authz::{authz_unavailable, AuthzCacheKey, AuthzEvaluation};
+pub use locked_versioned::CacheLoadSpec;
+pub use metrics::{CacheMetrics, CacheMetricsSnapshot};

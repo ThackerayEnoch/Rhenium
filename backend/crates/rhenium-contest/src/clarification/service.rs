@@ -1,10 +1,11 @@
+use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, ProblemId, UserId, UtcDateTime};
 use sqlx::{PgConnection, PgPool};
 
 use super::dto::*;
 use crate::shared::{
-    check_visibility, load_access, lock_access, record_admin_operation, require_enrolled,
+    check_visibility, lock_access, read_access, record_admin_operation, require_enrolled,
     validate_text, validation_error, Audit, ContestPhase, ContestStaffRole,
 };
 
@@ -14,8 +15,8 @@ pub(super) async fn list(
     actor: &AuthSession,
     query: ClarificationsQuery,
 ) -> AppResult<Vec<ClarificationThreadDto>> {
+    let access = read_access(pool, id, Some(actor), ContestPolicy::ClarificationList).await?;
     let mut conn = pool.acquire().await.map_err(AppError::internal)?;
-    let access = load_access(&mut conn, id, Some(actor)).await?;
     let role = access.role(Some(actor));
     access.content(Some(actor), UtcDateTime::now())?;
     if role == ContestStaffRole::None {
@@ -43,9 +44,12 @@ pub(super) async fn create(
     actor: &AuthSession,
     request: CreateClarificationRequest,
 ) -> AppResult<ClarificationDetailDto> {
+    ContestPolicy::ClarificationCreate
+        .cached(Some(actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let access = lock_access(&mut tx, id, actor).await?;
-    check_visibility(access.is_visible, access.role(Some(actor)))?;
+    let (access, principal) = lock_access(&mut tx, id, actor).await?;
+    check_visibility(access.is_visible, access.role(Some(&principal)))?;
     require_enrolled(true, access.enrolled)?;
     require_running(access.phase(UtcDateTime::now()))?;
     let title = validate_text(&request.title, 128, true)?;
@@ -87,8 +91,8 @@ pub(super) async fn detail(
     actor: &AuthSession,
 ) -> AppResult<ClarificationDetailDto> {
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let access = lock_access(&mut tx, id, actor).await?;
-    let role = access.role(Some(actor));
+    let (access, principal) = lock_access(&mut tx, id, actor).await?;
+    let role = access.role(Some(&principal));
     check_visibility(access.is_visible, role)?;
     if role == ContestStaffRole::None {
         if !access.enrolled {
@@ -141,11 +145,16 @@ pub(super) async fn set_status(
     audit: Audit<'_>,
     request: SetClarificationStatusRequest,
 ) -> AppResult<()> {
+    ContestPolicy::StaffManage
+        .cached(Some(audit.actor), id)
+        .await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let role = lock_access(&mut tx, id, audit.actor)
-        .await?
-        .role(Some(audit.actor));
-    role.require_manage()?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_manage()?;
     lock_thread(&mut tx, id, thread_id).await?;
     validate_status(request.status)?;
     sqlx::query("UPDATE contest_clarification_thread SET status=$3 WHERE contest_id=$1 AND id=$2")

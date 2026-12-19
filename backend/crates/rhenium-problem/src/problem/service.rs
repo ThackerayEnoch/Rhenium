@@ -1,12 +1,79 @@
+use rhenium_auth::authz::{tx_check, AuthzContext};
 use rhenium_auth::{perm, AuthSession, PolicyGuard};
 use rhenium_core::{AppError, AppResult, ErrorCode, ProblemId, RequestContext, UserId};
-use rhenium_infra::db::{is_unique_violation, PgPool};
+use rhenium_infra::{
+    authz_read::AuthzResource,
+    cache::{Block1CacheFamily, CacheClient, RedisKey},
+    db::{
+        bump_cache_epoch, bump_cache_epochs_batch, is_unique_violation, load_cache_epochs, PgPool,
+    },
+};
 use sqlx::{Postgres, Transaction};
 
 use super::{
     catalog,
     dto::{ProblemListItemDto, ProblemWrite},
 };
+
+pub(super) async fn cached_view(
+    actor: Option<&AuthSession>,
+    id: ProblemId,
+) -> AppResult<Option<bool>> {
+    AuthzContext::resource(
+        actor,
+        "problem:view",
+        AuthzResource::Problem(id),
+        move |conn, actor, _, _| {
+            Box::pin(async move {
+                let visibility: i16 =
+                    sqlx::query_scalar("SELECT visibility FROM problem WHERE id = $1")
+                        .bind(id)
+                        .fetch_optional(conn)
+                        .await
+                        .map_err(AppError::internal)?
+                        .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+                let can_see_all = PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL);
+                if visibility == 2 && !can_see_all {
+                    return Err(AppError::biz(ErrorCode::ProblemHidden, "题目不可见"));
+                }
+                Ok(can_see_all)
+            })
+        },
+    )
+    .await
+}
+
+pub(crate) async fn cached_owner(
+    actor: &AuthSession,
+    id: ProblemId,
+    testcase: bool,
+) -> AppResult<Option<()>> {
+    let (policy, permission) = if testcase {
+        (
+            "problem:owner_manage:testcase",
+            perm::PROBLEM_TESTCASE_MANAGE_ALL,
+        )
+    } else {
+        ("problem:owner_manage:update", perm::PROBLEM_UPDATE_ALL)
+    };
+    AuthzContext::resource(
+        Some(actor),
+        policy,
+        AuthzResource::Problem(id),
+        move |conn, actor, _, _| {
+            Box::pin(async move {
+                let owner = sqlx::query_scalar("SELECT created_by FROM problem WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(conn)
+                    .await
+                    .map_err(AppError::internal)?
+                    .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+                PolicyGuard::require_owner_or_permission(actor, owner, permission)
+            })
+        },
+    )
+    .await
+}
 
 pub fn validate_problem(input: &ProblemWrite) -> AppResult<ProblemWrite> {
     let display_id = input
@@ -178,6 +245,8 @@ pub(super) async fn create(
 ) -> AppResult<ProblemListItemDto> {
     let request = validate_problem(&request)?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    let actor = tx_check::actor(&mut tx, actor).await?;
+    PolicyGuard::require_permission(&actor, perm::PROBLEM_CREATE)?;
     validate_references(&mut tx, &request).await?;
     check_spj_language(
         &mut tx,
@@ -185,6 +254,7 @@ pub(super) async fn create(
         request.spj_language.as_deref(),
     )
     .await?;
+    bump_cache_epoch(&mut tx, "problem_create", 0).await?;
     let examples = serde_json::to_value(&request.examples).map_err(AppError::internal)?;
     let id = sqlx::query_scalar::<_, ProblemId>("INSERT INTO problem (display_id,title,description,input_desc,output_desc,examples,hint,visibility,judge_mode,spj_code,spj_language,time_limit_ms,memory_limit_mb,stack_limit_mb,remove_end_blank,code_share,open_case_result,created_by,updated_by,judge_case_mode) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19) RETURNING id")
         .bind(&request.display_id).bind(&request.title).bind(&request.description).bind(&request.input_desc).bind(&request.output_desc).bind(examples).bind(&request.hint).bind(request.visibility).bind(&request.judge_mode).bind(&request.spj_code).bind(&request.spj_language).bind(request.time_limit_ms).bind(request.memory_limit_mb).bind(request.stack_limit_mb).bind(request.remove_end_blank).bind(request.code_share).bind(request.open_case_result).bind(actor.user_id).bind(request.judge_case_mode.as_str())
@@ -213,20 +283,24 @@ pub(super) async fn create(
 
 pub(super) async fn update(
     pool: &PgPool,
+    cache: &CacheClient,
     id: ProblemId,
     actor: &AuthSession,
     context: &RequestContext,
     request: ProblemWrite,
 ) -> AppResult<ProblemListItemDto> {
+    cached_owner(actor, id, false).await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
-    let (owner, old_visibility): (UserId, i16) =
-        sqlx::query_as("SELECT created_by, visibility FROM problem WHERE id=$1 FOR UPDATE")
+    let (owner, old_visibility, old_title): (UserId, i16, String) =
+        sqlx::query_as("SELECT created_by, visibility, title FROM problem WHERE id=$1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(AppError::internal)?
             .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
-    PolicyGuard::require_owner_or_permission(actor, owner, perm::PROBLEM_UPDATE_ALL)?;
+    let actor = tx_check::actor(&mut tx, actor).await?;
+    PolicyGuard::require_permission_prefix(&actor, perm::PROBLEM_UPDATE)?;
+    PolicyGuard::require_owner_or_permission(&actor, owner, perm::PROBLEM_UPDATE_ALL)?;
     let request = validate_problem(&request)?;
     validate_references(&mut tx, &request).await?;
     check_spj_language(
@@ -235,6 +309,29 @@ pub(super) async fn update(
         request.spj_language.as_deref(),
     )
     .await?;
+    let mut old_ranks = Vec::new();
+    if request.title != old_title {
+        let contest_ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT contest_id FROM contest_problem WHERE problem_id=$1 ORDER BY contest_id",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+        if !contest_ids.is_empty() {
+            let changed = bump_cache_epochs_batch(&mut tx, "contest_rank", &contest_ids).await?;
+            let sysadmins = load_cache_epochs(&mut *tx, &[("sysadmin_members", 0)]).await?[0];
+            for (cid, rank) in changed {
+                let id = rhenium_core::ContestId::try_from(cid).map_err(AppError::internal)?;
+                let tag = format!(
+                    "{}_{cid}_e{}_{sysadmins}",
+                    Block1CacheFamily::ContestRank.tag_prefix(),
+                    rank - 1
+                );
+                old_ranks.push((id, tag));
+            }
+        }
+    }
     if old_visibility == 2 && request.visibility == 1 {
         let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM contest_problem cp JOIN contest c ON c.id=cp.contest_id WHERE cp.problem_id=$1 AND c.is_visible=TRUE AND c.end_time>NOW())").bind(id).fetch_one(&mut *tx).await.map_err(AppError::internal)?;
         if active {
@@ -270,7 +367,13 @@ pub(super) async fn update(
     )
     .await?;
     let item = catalog::list_item(&mut tx, id, Some(actor.user_id)).await?;
+    bump_cache_epoch(&mut tx, "problem_display", id.get()).await?;
     tx.commit().await.map_err(AppError::internal)?;
+    let keys = old_ranks
+        .iter()
+        .flat_map(|(cid, tag)| [RedisKey::ContestRank(*cid), RedisKey::CacheV2Data(tag)])
+        .collect::<Vec<_>>();
+    cache.invalidate_many(&keys).await;
     Ok(item)
 }
 

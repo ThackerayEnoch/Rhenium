@@ -74,6 +74,7 @@ pub(super) async fn create(
 ) -> AppResult<AdminTagDto> {
     let (name, color, description) = validate_tag(&request)?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    rhenium_auth::authz::tx_check::require(&mut tx, actor, rhenium_auth::perm::TAG_MANAGE).await?;
     let row = sqlx::query_as::<_, AdminTagDto>("INSERT INTO tag (name,color,description,is_enabled) VALUES ($1,$2,$3,$4) RETURNING id,name,color,description,is_enabled")
         .bind(name).bind(color).bind(description).bind(request.is_enabled).fetch_one(&mut *tx).await.map_err(duplicate)?;
     crate::shared::record_admin_operation(
@@ -100,6 +101,12 @@ pub(super) async fn update(
 ) -> AppResult<AdminTagDto> {
     let (name, color, description) = validate_tag(&request)?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    sqlx::query_scalar::<_, i64>("SELECT id FROM tag WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    rhenium_auth::authz::tx_check::require(&mut tx, actor, rhenium_auth::perm::TAG_MANAGE).await?;
     let row = sqlx::query_as::<_, AdminTagDto>("UPDATE tag SET name=$1,color=$2,description=$3,is_enabled=$4 WHERE id=$5 RETURNING id,name,color,description,is_enabled")
         .bind(name).bind(color).bind(description).bind(request.is_enabled).bind(id).fetch_optional(&mut *tx).await.map_err(duplicate)?
         .ok_or_else(|| AppError::biz(ErrorCode::TagNotFound, "标签不存在"))?;
@@ -134,6 +141,7 @@ pub(super) async fn remove(
     if !exists {
         return Err(AppError::biz(ErrorCode::TagNotFound, "标签不存在"));
     }
+    rhenium_auth::authz::tx_check::require(&mut tx, actor, rhenium_auth::perm::TAG_MANAGE).await?;
     sqlx::query("DELETE FROM problem_tag WHERE tag_id=$1")
         .bind(id)
         .execute(&mut *tx)

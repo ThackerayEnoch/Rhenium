@@ -20,8 +20,9 @@ use axum::{
     routing::{delete, get, post, put},
     Json, Router,
 };
-use rhenium_auth::{perm, AuthSession, CurrentUser, OptionalUser, PolicyGuard};
-use rhenium_core::{ApiResponse, AppError, AppResult, ContestId, ErrorCode, PageData};
+use rhenium_auth::authz::{require_policy, AuthzPolicyId, CompositePolicy};
+use rhenium_auth::{perm, CurrentUser, OptionalUser};
+use rhenium_core::{ApiResponse, AppResult, ContestId, PageData};
 use rhenium_infra::{cache::CacheClient, db::PgPool};
 
 pub(crate) fn optional_routes<S>() -> Router<S>
@@ -90,35 +91,21 @@ where
 }
 
 async fn allow_contest_admin_read(request: Request, next: Next) -> AppResult<Response> {
-    let actor = contest_admin_actor(&request)?;
-    let allowed = PolicyGuard::has_permission(actor, perm::CONTEST_CREATE)
-        || PolicyGuard::has_permission_prefix(actor, perm::CONTEST_UPDATE)
-        || PolicyGuard::has_permission(actor, perm::CONTEST_VIEW_ALL);
-    ensure_contest_admin_permission(allowed)?;
+    require_policy(
+        &request,
+        AuthzPolicyId::Composite(CompositePolicy::ContestAdminRead),
+    )
+    .await?;
     Ok(next.run(request).await)
 }
 
 async fn allow_contest_admin_write(request: Request, next: Next) -> AppResult<Response> {
-    let actor = contest_admin_actor(&request)?;
-    let allowed = PolicyGuard::has_permission(actor, perm::CONTEST_CREATE)
-        || PolicyGuard::has_permission_prefix(actor, perm::CONTEST_UPDATE);
-    ensure_contest_admin_permission(allowed)?;
+    require_policy(
+        &request,
+        AuthzPolicyId::Composite(CompositePolicy::ContestAdminWrite),
+    )
+    .await?;
     Ok(next.run(request).await)
-}
-
-fn contest_admin_actor(request: &Request) -> AppResult<&AuthSession> {
-    request
-        .extensions()
-        .get::<AuthSession>()
-        .ok_or_else(|| AppError::biz(ErrorCode::AuthUnauthorized, "请先登录"))
-}
-
-fn ensure_contest_admin_permission(allowed: bool) -> AppResult<()> {
-    if allowed {
-        Ok(())
-    } else {
-        Err(AppError::biz(ErrorCode::PermForbidden, "无权执行此操作"))
-    }
 }
 
 #[utoipa::path(

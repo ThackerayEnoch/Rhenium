@@ -9,11 +9,17 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::cache::keys::RedisKey;
+use crate::cache::metrics::CacheMetrics;
+use crate::config::CacheConfig;
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct CacheClient {
     redis: ConnectionManager,
     l1_json: Cache<String, String>,
+    pub(super) metrics: Arc<CacheMetrics>,
+    pub(super) singleflight: Arc<super::singleflight::FlightTable>,
+    config: CacheConfig,
 }
 
 /// Bounded judge progress metadata. Source code and diagnostics are intentionally absent.
@@ -184,11 +190,29 @@ impl CacheClient {
     }
 
     pub fn new(redis: ConnectionManager) -> Self {
+        Self::new_with_config(redis, CacheConfig::default())
+    }
+
+    pub fn new_with_config(redis: ConnectionManager, config: CacheConfig) -> Self {
         let l1_json = Cache::builder()
             .max_capacity(10_000)
             .time_to_live(Duration::from_secs(2))
             .build();
-        Self { redis, l1_json }
+        Self {
+            redis,
+            l1_json,
+            metrics: Arc::new(CacheMetrics::default()),
+            singleflight: Arc::new(super::singleflight::FlightTable::default()),
+            config,
+        }
+    }
+
+    pub fn cache_config(&self) -> CacheConfig {
+        self.config
+    }
+
+    pub fn metrics(&self) -> Arc<CacheMetrics> {
+        Arc::clone(&self.metrics)
     }
 
     pub fn redis_conn(&self) -> ConnectionManager {

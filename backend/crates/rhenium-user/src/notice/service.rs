@@ -2,8 +2,8 @@ use super::dto::{AdminNoticeQuery, CreateNoticeRequest, NoticeDto, UpdateNoticeR
 use crate::shared::{record_admin_operation, validation_error, AdminOperationContext};
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ErrorCode, NoticeId, PageData, PageQuery};
-use rhenium_infra::cache::{CacheClient, RedisKey};
-use rhenium_infra::db::{in_transaction, PgPool};
+use rhenium_infra::cache::{Block1CacheFamily, CacheClient, RedisKey};
+use rhenium_infra::db::{bump_cache_epoch, in_transaction, PgPool};
 use serde_json::json;
 
 #[derive(sqlx::FromRow)]
@@ -81,18 +81,35 @@ pub(super) async fn list_public(
 ) -> AppResult<PageData<NoticeDto>> {
     let page = page.validate()?;
     if page.page == 1 && page.page_size == 20 {
-        if let Some(data) = cache.get_json(RedisKey::NoticeList).await {
-            return Ok(data);
-        }
+        return cache
+            .get_or_load_versioned(
+                &pool,
+                &[("notices_global", 0)],
+                Block1CacheFamily::NoticeList.tag_prefix(),
+                600_000,
+                (ErrorCode::NoticeNotFound, "公告不存在"),
+                |conn| Box::pin(async move { Ok(Some(load_public_list(conn, page).await?)) }),
+            )
+            .await;
     }
+    let mut tx = rhenium_infra::db::begin_read_snapshot(&pool).await?;
+    let data = load_public_list(&mut tx, page).await?;
+    tx.commit().await.map_err(AppError::internal)?;
+    Ok(data)
+}
+
+async fn load_public_list(
+    conn: &mut sqlx::PgConnection,
+    page: rhenium_core::NormalizedPage,
+) -> AppResult<PageData<NoticeDto>> {
     let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notice WHERE is_visible=TRUE")
-        .fetch_one(&pool)
+        .fetch_one(&mut *conn)
         .await
         .map_err(AppError::internal)?;
     let rows: Vec<NoticeRow> = sqlx::query_as("SELECT n.id,n.title,n.content,n.author_id,n.is_visible,n.is_pinned,n.pin_priority,n.created_at,n.updated_at,u.username,u.nickname FROM notice n LEFT JOIN user_account u ON u.id=n.author_id WHERE n.is_visible=TRUE ORDER BY n.is_pinned DESC,n.pin_priority DESC,n.created_at DESC,n.id DESC LIMIT $1 OFFSET $2")
         .bind(page.limit)
         .bind(page.offset)
-        .fetch_all(&pool)
+        .fetch_all(&mut *conn)
         .await
         .map_err(AppError::internal)?;
     let data = PageData::new(
@@ -101,9 +118,6 @@ pub(super) async fn list_public(
         page.page,
         page.page_size,
     );
-    if page.page == 1 && page.page_size == 20 {
-        cache.set_json(RedisKey::NoticeList, &data).await?;
-    }
     Ok(data)
 }
 pub(super) async fn get_public(
@@ -111,19 +125,33 @@ pub(super) async fn get_public(
     cache: CacheClient,
     id: NoticeId,
 ) -> AppResult<NoticeDto> {
-    if let Some(data) = cache.get_json(RedisKey::NoticeInfo(id)).await {
-        return Ok(data);
-    }
+    let tag = format!(
+        "{}_{}",
+        Block1CacheFamily::NoticeInfo.tag_prefix(),
+        id.get()
+    );
+    cache
+        .get_or_load_versioned(
+            &pool,
+            &[("notices_global", 0), ("notice_item", id.get())],
+            &tag,
+            600_000,
+            (ErrorCode::NoticeNotFound, "公告不存在"),
+            |conn| Box::pin(load_public_notice(conn, id)),
+        )
+        .await
+}
+
+async fn load_public_notice(
+    conn: &mut sqlx::PgConnection,
+    id: NoticeId,
+) -> AppResult<Option<NoticeDto>> {
     let row: Option<NoticeRow> = sqlx::query_as("SELECT n.id,n.title,n.content,n.author_id,n.is_visible,n.is_pinned,n.pin_priority,n.created_at,n.updated_at,u.username,u.nickname FROM notice n LEFT JOIN user_account u ON u.id=n.author_id WHERE n.id=$1 AND n.is_visible=TRUE")
         .bind(id)
-        .fetch_optional(&pool)
+        .fetch_optional(conn)
         .await
         .map_err(AppError::internal)?;
-    let dto = row
-        .map(Into::into)
-        .ok_or_else(|| AppError::biz(ErrorCode::NoticeNotFound, "公告不存在"))?;
-    cache.set_json(RedisKey::NoticeInfo(id), &dto).await?;
-    Ok(dto)
+    Ok(row.map(Into::into))
 }
 pub(super) async fn list_admin(
     pool: PgPool,
@@ -186,6 +214,7 @@ pub(super) async fn create(
     )?;
     let item = in_transaction(&pool, move |tx| {
         Box::pin(async move {
+            rhenium_auth::authz::tx_check::require(tx, &actor, rhenium_auth::perm::NOTICE_MANAGE).await?;
             let row: NoticeRow = sqlx::query_as(
                 "WITH inserted AS (
                     INSERT INTO notice (title, content, author_id, is_visible, is_pinned, pin_priority)
@@ -217,6 +246,8 @@ pub(super) async fn create(
                 },
             )
             .await?;
+            bump_cache_epoch(tx, "notices_global", 0).await?;
+            bump_cache_epoch(tx, "notice_item", row.id.get()).await?;
             Ok(row.into())
         })
     }).await?;
@@ -241,6 +272,8 @@ pub(super) async fn update(
             .await
             .map_err(AppError::internal)?
             .ok_or_else(|| AppError::biz(ErrorCode::NoticeNotFound, "公告不存在"))?;
+            rhenium_auth::authz::tx_check::require(tx, &actor, rhenium_auth::perm::NOTICE_MANAGE)
+                .await?;
             let pinned = request.is_pinned.unwrap_or(pinned);
             let (title, content, pin_priority) = validate_notice(
                 &request.title,
@@ -280,6 +313,8 @@ pub(super) async fn update(
                 },
             )
             .await?;
+            bump_cache_epoch(tx, "notices_global", 0).await?;
+            bump_cache_epoch(tx, "notice_item", id.get()).await?;
             Ok(row.into())
         })
     })
@@ -298,6 +333,14 @@ pub(super) async fn remove(
 ) -> AppResult<()> {
     in_transaction(&pool, move |tx| {
         Box::pin(async move {
+            sqlx::query_scalar::<_, i64>("SELECT id FROM notice WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(AppError::internal)?
+                .ok_or_else(|| AppError::biz(ErrorCode::NoticeNotFound, "公告不存在"))?;
+            rhenium_auth::authz::tx_check::require(tx, &actor, rhenium_auth::perm::NOTICE_MANAGE)
+                .await?;
             let result = sqlx::query("DELETE FROM notice WHERE id=$1")
                 .bind(id)
                 .execute(&mut **tx)
@@ -318,7 +361,10 @@ pub(super) async fn remove(
                     ip_address: ip_address.as_deref(),
                 },
             )
-            .await
+            .await?;
+            bump_cache_epoch(tx, "notices_global", 0).await?;
+            bump_cache_epoch(tx, "notice_item", id.get()).await?;
+            Ok(())
         })
     })
     .await?;

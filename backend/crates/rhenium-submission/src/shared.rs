@@ -1,6 +1,7 @@
 use rhenium_auth::{perm, AuthSession, PolicyGuard};
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, JudgeStatus, UserId, UtcDateTime};
 use rhenium_infra::cache::{CacheClient, RedisKey};
+use rhenium_infra::db::bump_cache_epochs_batch;
 use sqlx::{PgConnection, Postgres, Transaction};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +204,22 @@ pub(crate) async fn invalidate_statistics(
         .chain(contests.into_iter().map(RedisKey::ContestRank))
         .collect();
     cache.invalidate_many(&keys).await;
+}
+
+pub(crate) async fn bump_statistics_epochs(
+    tx: &mut Transaction<'_, Postgres>,
+    users: &[UserId],
+    contests: &[ContestId],
+) -> AppResult<()> {
+    let mut user_ids: Vec<_> = users.iter().map(|user| user.get()).collect();
+    user_ids.sort_unstable();
+    user_ids.dedup();
+    let mut contest_ids: Vec<_> = contests.iter().map(|contest| contest.get()).collect();
+    contest_ids.sort_unstable();
+    contest_ids.dedup();
+    bump_cache_epochs_batch(tx, "user_profile", &user_ids).await?;
+    bump_cache_epochs_batch(tx, "contest_rank", &contest_ids).await?;
+    Ok(())
 }
 
 // Lock in the same order for rejudge recomputation and terminal-result increments.

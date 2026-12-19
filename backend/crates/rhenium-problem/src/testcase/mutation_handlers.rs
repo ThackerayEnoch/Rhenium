@@ -34,10 +34,11 @@ pub async fn create(
             "输入和输出文件名必须使用相同编号",
         ));
     }
-    let mut tx = pool.begin().await.map_err(AppError::internal)?;
     let problem_id_value = i64::from(problem_id);
+    crate::problem::cached_owner(&actor, problem_id, true).await?;
+    let mut tx = pool.begin().await.map_err(AppError::internal)?;
     lock_problem(&mut tx, problem_id_value).await?;
-    require_case_owner_in(&mut *tx, problem_id_value, &actor).await?;
+    require_locked_case_owner(&mut tx, problem_id_value, &actor).await?;
     let directory = storage.problem_testcase_dir(problem_id);
     tokio::fs::create_dir_all(&directory)
         .await
@@ -84,7 +85,7 @@ pub async fn create(
         changes.install(&stage, &directory, &output_name).await?;
         let row = sqlx::query_as::<_, dto::TestcaseDto>("INSERT INTO problem_case(problem_id,input_file,output_file,sort_order,is_enabled) VALUES($1,$2,$3,$4,$5) RETURNING id,problem_id,input_file,output_file,sort_order,is_enabled,created_at,updated_at")
             .bind(problem_id).bind(&input_name).bind(&output_name).bind(request.sort_order).bind(request.is_enabled).fetch_one(&mut *tx).await.map_err(AppError::internal)?;
-        sqlx::query("UPDATE problem SET judge_version=judge_version+1 WHERE id=$1").bind(problem_id).execute(&mut *tx).await.map_err(AppError::internal)?;
+        bump_problem_version(&mut tx, problem_id_value).await?;
         crate::shared::record_admin_operation(&mut tx, actor.user_id, "CREATE", "problem_case", Some(row.id), "新增测试点", None, &context).await?;
         tx.commit().await.map_err(AppError::internal)?;
         Ok::<_, AppError>(row)
@@ -135,9 +136,10 @@ pub async fn update(
     }
     let typed_problem_id = ProblemId::try_from(problem_id)
         .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    crate::problem::cached_owner(&actor, typed_problem_id, true).await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     lock_problem(&mut tx, problem_id).await?;
-    require_case_owner_in(&mut *tx, problem_id, &actor).await?;
+    require_locked_case_owner(&mut tx, problem_id, &actor).await?;
     let old = testcase_row(&mut *tx, problem_id, case_id).await?;
     let directory = storage.problem_testcase_dir(typed_problem_id);
     tokio::fs::create_dir_all(&directory)
@@ -199,9 +201,12 @@ pub async fn remove(
     CurrentUser(actor): CurrentUser,
     Extension(context): Extension<RequestContext>,
 ) -> AppResult<Json<crate::shared::EmptyResponse>> {
+    let id = ProblemId::try_from(problem_id)
+        .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    crate::problem::cached_owner(&actor, id, true).await?;
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     lock_problem(&mut tx, problem_id).await?;
-    require_case_owner_in(&mut *tx, problem_id, &actor).await?;
+    require_locked_case_owner(&mut tx, problem_id, &actor).await?;
     let row = testcase_row(&mut *tx, problem_id, case_id).await?;
     sqlx::query("DELETE FROM problem_case WHERE problem_id=$1 AND id=$2")
         .bind(problem_id)

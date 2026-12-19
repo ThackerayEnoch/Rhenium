@@ -1,10 +1,11 @@
 use axum::Router;
+use rhenium_auth::authz::{tx_check, ContestPolicy, ContestRole};
 use rhenium_auth::{perm, AuthSession, PolicyGuard};
 use rhenium_core::{
     AppError, AppResult, ContestId, ErrorCode, RequestContext, UserId, UtcDateTime,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -176,6 +177,8 @@ pub(crate) struct ContestAccess {
     pub hide_admin_in_rank: bool,
     pub enrolled: bool,
     collaborator: bool,
+    #[sqlx(skip)]
+    cached_role: Option<ContestStaffRole>,
 }
 
 impl ContestAccess {
@@ -184,7 +187,8 @@ impl ContestAccess {
     }
 
     pub fn role(&self, actor: Option<&AuthSession>) -> ContestStaffRole {
-        ContestStaffRole::resolve(actor, self.creator_id, self.collaborator)
+        self.cached_role
+            .unwrap_or_else(|| ContestStaffRole::resolve(actor, self.creator_id, self.collaborator))
     }
 
     pub fn content(&self, actor: Option<&AuthSession>, now: UtcDateTime) -> AppResult<()> {
@@ -222,7 +226,7 @@ pub(crate) async fn lock_access(
     tx: &mut Transaction<'_, Postgres>,
     id: ContestId,
     actor: &AuthSession,
-) -> AppResult<ContestAccess> {
+) -> AppResult<(ContestAccess, AuthSession)> {
     sqlx::query_scalar::<_, ContestId>("SELECT id FROM contest WHERE id = $1 FOR UPDATE")
         .bind(id)
         .fetch_optional(&mut **tx)
@@ -230,7 +234,38 @@ pub(crate) async fn lock_access(
         .map_err(AppError::internal)?
         .ok_or_else(contest_not_found)?;
     // Read the roster after acquiring the contest lock so a waiting write sees committed changes.
-    load_access(tx, id, Some(actor)).await
+    let actor = tx_check::actor(tx, actor).await?;
+    let access = load_access(tx, id, Some(&actor)).await?;
+    Ok((access, actor))
+}
+
+pub(crate) async fn read_access(
+    pool: &PgPool,
+    id: ContestId,
+    actor: Option<&AuthSession>,
+    policy: ContestPolicy,
+) -> AppResult<ContestAccess> {
+    if let Some(decision) = policy.cached(actor, id).await? {
+        let facts = decision.facts;
+        return Ok(ContestAccess {
+            creator_id: facts.creator_id,
+            access_mode: facts.access_mode,
+            is_visible: facts.is_visible,
+            start_time: facts.start_time,
+            end_time: facts.end_time,
+            hide_admin_in_rank: facts.hide_admin_in_rank,
+            enrolled: facts.enrolled,
+            collaborator: facts.collaborator,
+            cached_role: Some(match decision.role {
+                ContestRole::FullManage => ContestStaffRole::FullManage,
+                ContestRole::Collaborator => ContestStaffRole::Collaborator,
+                ContestRole::Viewer => ContestStaffRole::Viewer,
+                ContestRole::None => ContestStaffRole::None,
+            }),
+        });
+    }
+    let mut conn = pool.acquire().await.map_err(AppError::internal)?;
+    load_access(&mut conn, id, actor).await
 }
 
 pub(crate) fn gated_permission<S>(router: Router<S>, permission: &'static str) -> Router<S>

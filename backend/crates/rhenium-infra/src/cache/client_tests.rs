@@ -4,6 +4,78 @@ use super::{
 use rhenium_core::{JudgeStatus, SubmissionId};
 use std::num::NonZeroI64;
 
+#[test]
+fn cache_503_redacts_redis_error_detail() {
+    use rhenium_core::{AppError, ErrorCode};
+
+    let error = redis::RedisError::from((
+        redis::ErrorKind::ResponseError,
+        "Redis operation failed",
+        "sensitive-server-detail".to_owned(),
+    ));
+    let metrics = crate::cache::CacheMetrics::default();
+    let public_error = crate::cache::locked::redis_unavailable(&metrics, "test_e1", "read", &error);
+    assert_eq!(metrics.snapshot().redis_errors, 1);
+    assert!(matches!(
+        public_error,
+        AppError::Business { code: ErrorCode::ServiceUnavailable, message, details: None }
+            if message == "cache service temporarily unavailable"
+    ));
+}
+
+fn locked_cache_spec() -> crate::cache::CacheLoadSpec<'static> {
+    crate::cache::CacheLoadSpec::new(
+        "user_7_e3",
+        "e3",
+        15_000,
+        (rhenium_core::ErrorCode::UserNotFound, "missing"),
+        crate::config::CacheConfig::default(),
+    )
+}
+
+fn cache_envelope(
+    epoch_tuple: &str,
+    valid_until_ms: Option<i64>,
+) -> crate::cache::CacheEnvelope<serde_json::Value> {
+    crate::cache::CacheEnvelope {
+        schema_ver: 1,
+        epoch_tuple: epoch_tuple.to_owned(),
+        published_at_ms: 100,
+        valid_until_ms,
+        entry: crate::cache::CacheEntry::Found(serde_json::json!({"id": 7})),
+    }
+}
+
+#[test]
+fn cache_envelope_accepts_only_supported_schema_and_expected_epoch() {
+    let expected = locked_cache_spec();
+    let valid = serde_json::to_string(&cache_envelope("e3", None)).unwrap();
+    assert_eq!(
+        crate::cache::CacheEnvelope::decode::<serde_json::Value>(&valid, &expected)
+            .unwrap()
+            .entry,
+        crate::cache::CacheEntry::Found(serde_json::json!({"id": 7}))
+    );
+    let wrong_epoch = serde_json::to_string(&cache_envelope("e2", None)).unwrap();
+    assert!(
+        crate::cache::CacheEnvelope::decode::<serde_json::Value>(&wrong_epoch, &expected).is_none()
+    );
+    let mut unsupported = cache_envelope("e3", None);
+    unsupported.schema_ver = 2;
+    let unsupported = serde_json::to_string(&unsupported).unwrap();
+    assert!(
+        crate::cache::CacheEnvelope::decode::<serde_json::Value>(&unsupported, &expected).is_none()
+    );
+    assert!(crate::cache::CacheEnvelope::decode::<serde_json::Value>("{bad", &expected).is_none());
+}
+
+#[test]
+fn cache_envelope_rejects_a_crossed_validity_boundary() {
+    let expected = locked_cache_spec();
+    let raw = serde_json::to_string(&cache_envelope("e3", Some(0))).unwrap();
+    assert!(crate::cache::CacheEnvelope::decode::<serde_json::Value>(&raw, &expected).is_none());
+}
+
 fn status(version: i64, status: JudgeStatus, passed_cases: Option<i32>) -> JudgeStatusCache {
     JudgeStatusCache {
         submit_id: SubmissionId(NonZeroI64::new(9).unwrap()),
