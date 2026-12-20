@@ -240,8 +240,12 @@ pub(super) async fn problem_journey(f: &Fixture, admin: &Client) -> TestResult<(
         })
         .collect::<Result<Vec<_>, _>>()?;
     assert!(
-        problem_ids.windows(2).all(|pair| pair[0] <= pair[1]),
-        "admin problem list must be ordered by ascending id"
+        problem_ids.len() >= 2,
+        "admin problem list must contain at least two problems"
+    );
+    assert!(
+        problem_ids.windows(2).all(|pair| pair[0] > pair[1]),
+        "admin problem list must be ordered by strictly descending id"
     );
     assert!(problem_ids.contains(&problem_id));
     let upload = upload_png(f, admin, "problem", "problem.png").await?;

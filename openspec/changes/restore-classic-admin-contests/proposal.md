@@ -8,9 +8,9 @@ The legacy administration shell includes contest listing, creation/editing, and 
 
 - Migrate the mounted legacy contest list, create/edit form, and statistics presentation into the classic administration area, preserving their structure, fields, and interactions where current contracts support them.
 - Connect listing, paging, own/all scope, visibility, contest creation and updates, lineup/language selection, images, collaborators, participants, and statistics to existing Rhenium API operations.
-- Preserve the original statistics card and per-problem table positions with real aggregate data. Keep the unsupported time-series chart and per-student table regions empty.
+- Preserve the original statistics card and per-problem table positions with real aggregate data. Batch 2 supersedes the empty time-series and per-student placeholders with the trend and separate restricted student read in `openspec/specs/contest-rank-and-clarifications/spec.md`.
 - Remove the class-based participant selector because Rhenium has no group/class contract. Keep the participant-number entry and resolve it through the existing user-resolution contract.
-- Show the actual `creator_id` in the legacy creator column. Do not add contest deletion, which has no API operation and is prohibited by the contest lifecycle specification.
+- Do not add contest deletion, which has no API operation and is prohibited by the contest lifecycle specification. Batch 2 supersedes display of `creator_id` with the nickname and fallbacks in `openspec/specs/contest-lifecycle-and-access/spec.md`.
 - Register Rhenium routes, PageIds, access checks, and administration navigation for this slice.
 
 Out of scope are contest announcement administration, global notices, system settings, monitoring/audit pages, group/class management, and API or database changes.

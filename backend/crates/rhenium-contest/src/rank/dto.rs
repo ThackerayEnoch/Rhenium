@@ -1,4 +1,4 @@
-use rhenium_core::{ProblemId, SubmissionId, UserId, UtcDateTime};
+use rhenium_core::{PageData, ProblemId, SubmissionId, UserId, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -67,4 +67,31 @@ pub struct ContestStatisticsDto {
     #[serde(flatten)]
     pub totals: ContestStatisticsTotalsDto,
     pub problems: Vec<ContestProblemStatisticsDto>,
+    pub trend: Option<Vec<ContestTrendBucketDto>>,
+    #[schema(required = false)]
+    pub can_view_student_statistics: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContestTrendBucketDto {
+    pub start_at: UtcDateTime,
+    /// Exclusive except for the final bucket, which includes the contest end.
+    pub end_at: UtcDateTime,
+    pub submission_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+pub struct ContestStudentStatisticsDto {
+    pub user_id: UserId,
+    pub username: Option<String>,
+    pub nickname: Option<String>,
+    pub solved_count: i64,
+    pub submission_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContestStudentStatisticsPageDto {
+    #[serde(flatten)]
+    pub page: PageData<ContestStudentStatisticsDto>,
+    pub problem_count: i64,
 }

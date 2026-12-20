@@ -186,21 +186,26 @@ pub(super) async fn check(
         .await?;
     assert_eq!(before, after);
 
-    for path in ["/api/problems", "/api/admin/problems"] {
+    let expected = seed
+        .problems
+        .into_iter()
+        .zip([json!("AC"), json!("RE"), json!("CE"), Value::Null])
+        .collect::<Vec<_>>();
+    for (path, descending) in [("/api/problems", false), ("/api/admin/problems", true)] {
         let body = data(client.get(format!("{}{path}", node.base))).await?;
         let rows = body["items"].as_array().ok_or("missing problem rows")?;
-        for (row, (id, status)) in rows.iter().zip(seed.problems.into_iter().zip([
-            json!("AC"),
-            json!("RE"),
-            json!("CE"),
-            Value::Null,
-        ])) {
-            assert_eq!(row["id"], id);
+        assert_eq!(rows.len(), expected.len());
+        for (index, row) in rows.iter().enumerate() {
+            let (id, status) = &expected[if descending {
+                rows.len() - index - 1
+            } else {
+                index
+            }];
+            assert_eq!(row["id"], *id);
             assert_eq!(row["is_solved"], status == "AC");
-            assert_eq!(row["user_status"], status);
+            assert_eq!(&row["user_status"], status);
             assert_eq!(row["ce_count"], if status == "CE" { 2 } else { 0 });
         }
-        assert_eq!(rows.len(), 4);
     }
     let problem_url = format!("{}/api/problems/{}", node.base, seed.problems[2]);
     assert_eq!(data(client.get(problem_url)).await?["ce_count"], 2);
@@ -219,9 +224,11 @@ pub(super) async fn check(
     .await?;
     assert_eq!(edited["user_status"], "CE");
     assert_eq!(edited["ce_count"], 2);
+    super::admin_problem_catalog::assert_no_audit_fields(&edited);
     let created = data(client.post(admin_problems).json(&request)).await?;
     assert_eq!(created["user_status"], Value::Null);
     assert_eq!(created["ce_count"], 0);
+    super::admin_problem_catalog::assert_no_audit_fields(&created);
     let body = data(client.get(format!("{}/api/submissions?language_id=48", node.base))).await?;
     assert_submission(&body["items"][0], seed.legacy_submission, "C++ 11 (Legacy)");
     for (id, name) in [

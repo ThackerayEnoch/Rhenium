@@ -11,6 +11,8 @@ const actor = {
 const contest = {
   id: 42,
   creator_id: 7,
+  creator_nickname: '创建者昵称',
+  creator_username: 'creator',
   title: '冬季赛',
   access_mode: 'public',
   is_visible: false,
@@ -38,7 +40,7 @@ async function session(page: Page, perms: string[] | null) {
   );
 }
 
-test('contest administration lists creator IDs and updates visibility from a current detail snapshot', async ({
+test('contest administration lists creator names and updates visibility from a current detail snapshot', async ({
   page,
 }) => {
   await session(page, ['contest:update']);
@@ -47,8 +49,18 @@ test('contest administration lists creator IDs and updates visibility from a cur
   let rejectNextUpdate = false;
   await page.route('**/api/admin/contests?*', (route) =>
     reply(route, {
-      items: [{ ...contest, is_visible: visible }],
-      total: 1,
+      items: [
+        { ...contest, is_visible: visible },
+        {
+          ...contest,
+          id: 43,
+          title: '用户名回退',
+          creator_nickname: ' ',
+          creator_username: ' fallback ',
+        },
+        { ...contest, id: 44, title: '空值回退', creator_nickname: '', creator_username: '' },
+      ],
+      total: 3,
       page: 1,
       page_size: 20,
     }),
@@ -77,14 +89,22 @@ test('contest administration lists creator IDs and updates visibility from a cur
   });
 
   await page.goto('/admin/contests');
-  await expect(page.getByRole('cell', { name: '7', exact: true })).toBeVisible();
-  const menu = page.locator('aside').getByRole('button', { name: '作业管理' });
+  await expect(
+    page.getByRole('row', { name: /冬季赛/ }).getByRole('cell', { name: '创建者昵称' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('row', { name: /用户名回退/ }).getByRole('cell', { name: 'fallback' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('row', { name: /空值回退/ }).getByRole('cell', { name: '—', exact: true }),
+  ).toBeVisible();
+  const menu = page.locator('aside').getByRole('button', { name: '比赛管理' });
   await menu.press('Enter');
-  await expect(page.locator('aside').getByRole('link', { name: '作业列表' })).toHaveClass(
+  await expect(page.locator('aside').getByRole('link', { name: '比赛列表' })).toHaveClass(
     /active-route/,
   );
   await menu.press('Space');
-  await expect(page.locator('aside').getByRole('link', { name: '作业列表' })).toBeHidden();
+  await expect(page.locator('aside').getByRole('link', { name: '比赛列表' })).toBeHidden();
   const search = page.waitForRequest((request) => {
     const url = new URL(request.url());
     return (
@@ -97,7 +117,9 @@ test('contest administration lists creator IDs and updates visibility from a cur
   await page.getByPlaceholder('输入关键词').press('Enter');
   await search;
   await expect(page.getByRole('link', { name: '冬季赛' })).toHaveAttribute('href', '/contests/42');
-  const visibility = page.getByRole('button', { name: '修改比赛可见性' });
+  const visibility = page
+    .getByRole('row', { name: /冬季赛/ })
+    .getByRole('button', { name: '修改比赛可见性' });
   await visibility.click();
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toContainText('将「冬季赛」设为可见');
@@ -197,6 +219,8 @@ test('contest creation uses enabled languages, a selected lineup and the generat
   await page.route('**/api/admin/contests/52/participants', (route) => reply(route, []));
 
   await page.goto('/admin/contests/new');
+  await expect(page.locator('.p-breadcrumb')).toContainText('比赛管理');
+  await expect(page.locator('.p-breadcrumb')).toContainText('创建比赛');
   await page.getByLabel('标题').fill('新建竞赛');
   await expect(page.getByLabel('C++ 17')).toBeChecked();
   const dateInputs = page.locator('.p-datepicker-input');

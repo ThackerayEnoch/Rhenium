@@ -3,7 +3,7 @@
 ## 1. Administration navigation and contest list
 
 - [x] 1.1 Register contest PageIds, Rhenium admin routes, ownership-aware menu entries, and breadcrumbs; add route/access tests and verify with `pnpm test` from `frontend/`.
-- [x] 1.2 Migrate the legacy contest list with API-backed scope, search, paging, creator ID, Rhenium links, and confirmed visibility updates; cover success and rejected-update recovery with `pnpm test` and `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e` from `frontend/`.
+- [x] 1.2 Migrate the legacy contest list with API-backed scope, search, paging, creator ID, Rhenium links, and confirmed visibility updates; cover success and rejected-update recovery with `pnpm test` and `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e` from `frontend/`. Batch 2 supersedes the creator ID display in `openspec/specs/contest-lifecycle-and-access/spec.md`.
 - [x] 1.3 Record the mounted list/shell sources, feature wiring, approved layout exceptions, and comparison evidence in `frontend/docs/v08c.md` as list work is completed.
 
 ## 2. Contest creation, editing, and roster operations
@@ -14,7 +14,7 @@
 
 ## 3. Contest statistics
 
-- [x] 3.1 Add the Chart.js runtime dependency required by PrimeVue Chart, migrate the legacy statistics view using real aggregate and per-problem response fields, leave unsupported chart/table regions blank, and verify values/empty regions with `pnpm test` and `pnpm build` from `frontend/`.
+- [x] 3.1 Add the Chart.js runtime dependency required by PrimeVue Chart, migrate the legacy statistics view using real aggregate and per-problem response fields, leave unsupported chart/table regions blank, and verify values/empty regions with `pnpm test` and `pnpm build` from `frontend/`. Batch 2 supersedes the blank trend and student placeholders in `openspec/specs/contest-rank-and-clarifications/spec.md`.
 - [x] 3.2 Record the source-to-feature wiring and contract-backed versus unavailable fields in `frontend/docs/v08c.md`.
 
 ## 4. Visual and integration acceptance

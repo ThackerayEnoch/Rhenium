@@ -1,4 +1,4 @@
-use rhenium_core::{JudgeStatus, ProblemUserStatus};
+use rhenium_core::{JudgeStatus, ProblemUserStatus, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -114,6 +114,26 @@ impl From<ProblemListRow> for ProblemListItemDto {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ProblemPageDto {
     pub items: Vec<ProblemListItemDto>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AdminProblemListItemDto {
+    #[serde(flatten)]
+    pub problem: ProblemListItemDto,
+    pub created_by_nickname: Option<String>,
+    /// Nickname of the last core configuration editor.
+    pub updated_by_nickname: Option<String>,
+    pub created_at: UtcDateTime,
+    /// Last update to the problem row, including testcase maintenance.
+    pub updated_at: UtcDateTime,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AdminProblemPageDto {
+    pub items: Vec<AdminProblemListItemDto>,
     pub total: i64,
     pub page: i64,
     pub page_size: i64,

@@ -26,7 +26,7 @@ const breadcrumbs = computed(() => {
     case 'AdminNotices':
       return branch;
     case 'NewContest':
-      return [{ label: '作业管理' }, { label: '创建作业' }];
+      return [{ label: '比赛管理' }, { label: '创建比赛' }];
     case 'EditContest':
     case 'ContestStats':
       return [];

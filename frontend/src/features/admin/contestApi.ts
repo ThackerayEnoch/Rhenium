@@ -79,6 +79,17 @@ export async function getContestStatistics(id: number) {
   );
 }
 
+export async function getContestStudentStatistics(id: number, page: number, pageSize: number) {
+  return required(
+    unwrap(
+      await apiClient.GET('/api/admin/contests/{id}/statistics/students', {
+        params: { path: { id }, query: { page, page_size: pageSize } },
+        cache: 'no-store',
+      }),
+    ),
+  );
+}
+
 export async function uploadContestImage(file: File) {
   return required(
     unwrap(

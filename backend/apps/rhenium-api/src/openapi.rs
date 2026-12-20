@@ -125,6 +125,7 @@ impl Modify for SecurityAddon {
         clarification::set_status,
         rank::rank,
         rank::statistics,
+        rank::student_statistics,
         contest_upload::upload,
         submission_query::list_submissions,
         submission_query::submission_detail,
@@ -275,6 +276,9 @@ impl Modify for SecurityAddon {
         rank::ContestProblemStatisticsDto,
         rank::ContestStatisticsTotalsDto,
         rank::ContestStatisticsDto,
+        rank::ContestTrendBucketDto,
+        rank::ContestStudentStatisticsDto,
+        rank::ContestStudentStatisticsPageDto,
         contest_upload::ContestImageDto,
         contest_upload::ContestImageUploadForm,
         notice::dto::NoticeDto,
@@ -302,6 +306,8 @@ impl Modify for SecurityAddon {
         rhenium_problem::problem::ProblemWrite,
         rhenium_problem::problem::ProblemListItemDto,
         rhenium_problem::problem::ProblemPageDto,
+        rhenium_problem::problem::AdminProblemListItemDto,
+        rhenium_problem::problem::AdminProblemPageDto,
         rhenium_problem::problem::ProblemDetailDto,
         rhenium_problem::problem::AdminProblemDetailDto,
         checker_compile::CompileCheckerRequest,
@@ -351,7 +357,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(operation_counts.values().sum::<usize>(), 110);
+        assert_eq!(operation_counts.values().sum::<usize>(), 111);
         assert_eq!(monitor_ids.len(), 8);
         for id in monitor_ids {
             assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -423,8 +429,8 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(document["paths"].as_object().unwrap().len(), 89);
-        assert_eq!(operation_count, 110);
+        assert_eq!(document["paths"].as_object().unwrap().len(), 90);
+        assert_eq!(operation_count, 111);
         assert!(document["paths"].get("/api/admin/monitor/ping").is_none());
     }
 

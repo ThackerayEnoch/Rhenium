@@ -36,11 +36,11 @@ const sections: readonly AdminSection[] = [
         ],
       },
       {
-        label: '作业管理',
+        label: '比赛管理',
         icon: 'pi pi-folder-open',
         items: [
-          { label: '作业列表', icon: 'pi pi-list', page: 'AdminContests' },
-          { label: '创建作业', icon: 'pi pi-plus', page: 'NewContest' },
+          { label: '比赛列表', icon: 'pi pi-list', page: 'AdminContests' },
+          { label: '创建比赛', icon: 'pi pi-plus', page: 'NewContest' },
         ],
       },
       {

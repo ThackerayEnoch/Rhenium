@@ -78,6 +78,9 @@
         {{ loadError || changeError || tagsError }}
       </p>
       <Button v-if="loadError || tagsError" label="重试" @click="retry" />
+      <p class="mb-2 text-sm text-surface-600 dark:text-surface-300">
+        最近修改者是最后编辑核心配置的人。修改时间是题目记录最近更新的时间，也会随测试点维护更新。
+      </p>
       <DataTable
         :value="problems"
         stripedRows
@@ -95,15 +98,25 @@
         <Column field="display_id" header="展示ID"></Column>
         <Column field="title" header="标题">
           <template #body="slotProps">
-            <router-link :to="{ name: 'Problem', params: { problemId: slotProps.data.id } }">{{
-              slotProps.data.title
-            }}</router-link>
+            <router-link
+              :to="{ name: 'Problem', params: { problemId: slotProps.data.id } }"
+              class="text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-blue-300"
+              >{{ slotProps.data.title }}</router-link
+            >
           </template>
         </Column>
-        <Column header="创建者"></Column>
-        <Column header="创建时间"></Column>
-        <Column header="最近修改者"></Column>
-        <Column header="修改时间"></Column>
+        <Column field="created_by_nickname" header="创建者">
+          <template #body="{ data }">{{ data.created_by_nickname?.trim() || '—' }}</template>
+        </Column>
+        <Column field="created_at" header="创建时间">
+          <template #body="{ data }">{{ auditTime(data.created_at) }}</template>
+        </Column>
+        <Column field="updated_by_nickname" header="最近修改者">
+          <template #body="{ data }">{{ data.updated_by_nickname?.trim() || '—' }}</template>
+        </Column>
+        <Column field="updated_at" header="修改时间">
+          <template #body="{ data }">{{ auditTime(data.updated_at) }}</template>
+        </Column>
         <Column field="status" header="状态">
           <template #body="slotProps">
             <Select
@@ -165,7 +178,8 @@ import Select from 'primevue/select';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { useConfirm } from 'primevue/useconfirm';
 import { useAdminProblemList } from '@/features/admin/problems';
-import type { ProblemRow } from '@/features/admin/problemApi';
+import type { AdminProblemRow } from '@/features/admin/problemApi';
+import { formatAuditDate } from '../presentation';
 
 const {
   request,
@@ -211,7 +225,11 @@ function retry() {
   void tags.load();
 }
 
-function confirmVisibility(row: ProblemRow, value: number) {
+function auditTime(value?: string | null) {
+  return value && Number.isFinite(Date.parse(value)) ? formatAuditDate(value) : '—';
+}
+
+function confirmVisibility(row: AdminProblemRow, value: number) {
   visibilityVersion.value += 1;
   if (value === row.visibility) return;
   const status = statusOptions.find((item) => item.value === value);

@@ -2,7 +2,7 @@
   <div class="bg-white dark:bg-gray-800 mt-1 ml-2 mr-2 p-4 rounded-none shadow-md font-sans">
     <div id="functionArea">
       <div class="p-4 space-x-4 flex items-center">
-        <h2 class="text-2xl font-bold text-blue-500">作业列表</h2>
+        <h2 class="text-2xl font-bold text-blue-500">比赛列表</h2>
         <span class="text-sm">只显示我的比赛</span>
         <ToggleSwitch
           v-model="scopeMine"
@@ -111,9 +111,11 @@
         <template #header><span class="flex-1 text-center font-bold">结束时间</span></template>
         <template #body="{ data }"><span>{{ formatContestTime(data.end_time) }}</span></template>
       </Column>
-      <Column field="creator_id" style="text-align: center">
+      <Column field="creator_nickname" style="text-align: center">
         <template #header><span class="flex-1 text-center font-bold">创建人</span></template>
-        <template #body="{ data }"><span>{{ data.creator_id }}</span></template>
+        <template #body="{ data }">
+          <span>{{ data.creator_nickname?.trim() || data.creator_username?.trim() || '—' }}</span>
+        </template>
       </Column>
       <Column>
         <template #header><span class="flex-1 text-center font-bold">操作</span></template>

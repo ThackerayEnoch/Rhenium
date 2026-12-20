@@ -164,6 +164,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/contests/{id}/statistics/students': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['contest_student_statistics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/ip-strategies/import': {
     parameters: {
       query?: never;
@@ -1481,6 +1497,23 @@ export interface components {
       testcase_count: number;
       updated_by: components['schemas']['UserId'];
     };
+    AdminProblemListItemDto: components['schemas']['ProblemListItemDto'] & {
+      created_at: components['schemas']['UtcDateTime'];
+      created_by_nickname?: string | null;
+      /** @description Last update to the problem row, including testcase maintenance. */
+      updated_at: components['schemas']['UtcDateTime'];
+      /** @description Nickname of the last core configuration editor. */
+      updated_by_nickname?: string | null;
+    };
+    AdminProblemPageDto: {
+      items: components['schemas']['AdminProblemListItemDto'][];
+      /** Format: int64 */
+      page: number;
+      /** Format: int64 */
+      page_size: number;
+      /** Format: int64 */
+      total: number;
+    };
     AdminTagDto: {
       color?: string | null;
       description?: string | null;
@@ -1555,6 +1588,20 @@ export interface components {
         /** Format: int64 */
         testcase_count: number;
         updated_by: components['schemas']['UserId'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_AdminProblemPageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: components['schemas']['AdminProblemListItemDto'][];
+        /** Format: int64 */
+        page: number;
+        /** Format: int64 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
       };
       message: string;
       trace_id: string;
@@ -1738,7 +1785,18 @@ export interface components {
     ApiResponse_ContestStatisticsDto: {
       code: components['schemas']['ErrorCode'];
       data?: components['schemas']['ContestStatisticsTotalsDto'] & {
+        can_view_student_statistics?: boolean;
         problems: components['schemas']['ContestProblemStatisticsDto'][];
+        trend?: components['schemas']['ContestTrendBucketDto'][] | null;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_ContestStudentStatisticsPageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: components['schemas']['PageData_ContestStudentStatisticsDto'] & {
+        /** Format: int64 */
+        problem_count: number;
       };
       message: string;
       trace_id: string;
@@ -2961,7 +3019,9 @@ export interface components {
       server_time: components['schemas']['UtcDateTime'];
     };
     ContestStatisticsDto: components['schemas']['ContestStatisticsTotalsDto'] & {
+      can_view_student_statistics?: boolean;
       problems: components['schemas']['ContestProblemStatisticsDto'][];
+      trend?: components['schemas']['ContestTrendBucketDto'][] | null;
     };
     ContestStatisticsTotalsDto: {
       /** Format: int64 */
@@ -2972,6 +3032,26 @@ export interface components {
       total_ac: number;
       /** Format: int64 */
       total_submissions: number;
+    };
+    ContestStudentStatisticsDto: {
+      nickname?: string | null;
+      /** Format: int64 */
+      solved_count: number;
+      /** Format: int64 */
+      submission_count: number;
+      user_id: components['schemas']['UserId'];
+      username?: string | null;
+    };
+    ContestStudentStatisticsPageDto: components['schemas']['PageData_ContestStudentStatisticsDto'] & {
+      /** Format: int64 */
+      problem_count: number;
+    };
+    ContestTrendBucketDto: {
+      /** @description Exclusive except for the final bucket, which includes the contest end. */
+      end_at: components['schemas']['UtcDateTime'];
+      start_at: components['schemas']['UtcDateTime'];
+      /** Format: int64 */
+      submission_count: number;
     };
     ContestUserDto: {
       nickname: string;
@@ -3384,6 +3464,23 @@ export interface components {
       total_users: number;
       /** Format: int64 */
       unresolved_error_count: number;
+    };
+    PageData_ContestStudentStatisticsDto: {
+      items: {
+        nickname?: string | null;
+        /** Format: int64 */
+        solved_count: number;
+        /** Format: int64 */
+        submission_count: number;
+        user_id: components['schemas']['UserId'];
+        username?: string | null;
+      }[];
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+      /** Format: int64 */
+      total: number;
     };
     PermissionDto: {
       code: string;
@@ -4401,6 +4498,62 @@ export interface operations {
       };
     };
   };
+  contest_student_statistics: {
+    parameters: {
+      query?: {
+        /** @description Page number, default 1 */
+        page?: number;
+        /** @description Page size, 1–100, default 20 */
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          /** @description private, no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestStudentStatisticsPageDto'];
+        };
+      };
+      /** @description Invalid pagination */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest management permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   import_ip_strategies: {
     parameters: {
       query?: never;
@@ -4909,7 +5062,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_ProblemPageDto'];
+          'application/json': components['schemas']['ApiResponse_AdminProblemPageDto'];
         };
       };
     };

@@ -2,15 +2,12 @@
   <Panel>
     <template #header>
       <div class="flex justify-between items-center text-2xl font-bold text-blue-500">
-        <span>创建比赛</span>
+        <span>{{ contestId ? '编辑比赛' : copyFrom ? '复制比赛' : '创建比赛' }}</span>
       </div>
     </template>
     <Divider />
-    <p
-      v-if="error || action.error.value || resolving.error.value || upload.error.value"
-      role="alert"
-    >
-      {{ error || action.error.value || resolving.error.value || upload.error.value }}
+    <p v-if="error || resolving.error.value || upload.error.value" role="alert">
+      {{ error || resolving.error.value || upload.error.value }}
     </p>
     <p v-if="loading" role="status">正在加载比赛数据</p>
     <Button v-if="error" label="重试" @click="load" />
@@ -45,9 +42,16 @@
       </div>
       <div class="grid grid-cols-2 gap-4 mt-6">
         <div class="flex flex-col">
-          <label class="text-gray-500"><span class="text-red-500">*</span> 开始时间</label>
+          <label for="contest-start" class="text-gray-500"
+            ><span class="text-red-500">*</span> 开始时间</label
+          >
           <DatePicker
+            input-id="contest-start"
             v-model="startTime"
+            :invalid="canEditCore && scheduleIssue?.field === 'start'"
+            @update:model-value="invalidDateText.start = false"
+            @input="onDateInput('start', $event)"
+            @blur="invalidDateText.start && (startTime = null)"
             dateFormat="yy/mm/dd"
             showTime
             hourFormat="24"
@@ -56,9 +60,16 @@
           />
         </div>
         <div class="flex flex-col">
-          <label class="text-gray-500"><span class="text-red-500">*</span> 结束时间</label>
+          <label for="contest-end" class="text-gray-500"
+            ><span class="text-red-500">*</span> 结束时间</label
+          >
           <DatePicker
+            input-id="contest-end"
             v-model="endTime"
+            :invalid="canEditCore && scheduleIssue?.field === 'end'"
+            @update:model-value="invalidDateText.end = false"
+            @input="onDateInput('end', $event)"
+            @blur="invalidDateText.end && (endTime = null)"
             dateFormat="yy/mm/dd"
             showTime
             hourFormat="24"
@@ -67,16 +78,24 @@
           />
         </div>
       </div>
-      <div class="mt-4 flex flex-col space-y-2 w-[20%]">
+      <p
+        v-if="canEditCore && scheduleIssue"
+        aria-live="polite"
+        class="mt-2 text-red-700 dark:text-red-300"
+      >
+        {{ scheduleIssue.message }}
+      </p>
+      <div class="mt-4 flex flex-col space-y-2 w-fit">
         <label class="text-gray-500"><span class="text-red-500">*</span> 比赛题目</label>
         <Button
           severity="secondary"
           label="点击编辑比赛题目"
           :disabled="!canEditCore"
-          @click="openLineup"
+          id="contest-lineup"
+          @click="lineupDialog = true"
         />
       </div>
-      <div class="flex flex-col space-y-2 mt-4">
+      <div id="contest-languages" tabindex="-1" class="flex flex-col space-y-2 mt-4">
         <label class="text-gray-500"><span class="text-red-500">*</span> 允许提交语言:</label>
         <div class="flex flex-wrap gap-4">
           <div
@@ -109,6 +128,7 @@
               ></i>
             </label>
             <Select
+              aria-label="比赛权限"
               v-model="accessMode"
               :options="accessOptions"
               optionLabel="label"
@@ -118,11 +138,12 @@
             />
           </div>
           <div v-if="accessMode === 'protected'" class="flex flex-col">
-            <label class="text-gray-500"
+            <label for="contest-password" class="text-gray-500"
               ><span v-if="!contestId || !detail?.has_password" class="text-red-500">*</span>
               密码</label
             >
             <InputText
+              id="contest-password"
               v-model="password"
               type="password"
               autocomplete="new-password"
@@ -147,64 +168,77 @@
           </div>
         </div>
       </div>
-      <div class="flex flex-col mt-6">
-        <label class="text-gray-500"
-          ><span class="text-red-500">*</span> 是否在排行榜中隐藏管理人员</label
-        >
-        <ToggleSwitch v-model="hideAdmin" class="mt-2" :disabled="!canEditCore" />
-      </div>
-      <div v-if="canEditCore" class="flex flex-col space-y-2 mt-6">
-        <label class="text-gray-500">
-          协助用户(可为空)
-          <i
-            class="ml-1 fa-regular fa-circle-question text-blue-500 cursor-pointer"
-            v-tooltip.top="'与其他用户共同管理比赛'"
-          ></i>
-        </label>
-        <MultiSelect
-          v-model="collaboratorIds"
-          :options="collaboratorOptions"
-          optionLabel="nickname"
-          optionValue="user_id"
-          placeholder="选择协助用户..."
-          class="w-[30%] mt-2"
-          aria-label="协助用户"
-        >
-          <template #header>
-            <div class="flex items-center gap-2 p-2">
-              <InputGroup>
-                <InputText
-                  v-model="collaboratorInput"
-                  placeholder="输入完整用户名或学号..."
-                  @keyup.enter="resolveCollaborators"
-                  class="w-full p-2 border rounded-lg"
-                />
-                <Button
-                  icon="pi pi-search"
-                  class="!px-3"
-                  @click="resolveCollaborators"
-                  v-tooltip="'搜索'"
-                  aria-label="搜索协助用户"
-                  :loading="resolvingCollaborators.busy.value"
-                />
-              </InputGroup>
-            </div>
-            <p v-if="resolvingCollaborators.error.value" role="alert">
-              {{ resolvingCollaborators.error.value }}
-            </p>
-            <p v-else-if="collaboratorUnmatched.length" role="status">
-              未匹配：{{ collaboratorUnmatched.join('、') }}
-            </p>
-          </template>
-          <template #option="{ option }">
-            <div class="flex items-center">
-              <span class="font-medium">{{ option.nickname || option.username }}</span>
-              <span v-if="option.student_no" class="ml-2 text-gray-500 text-sm"
-                >#{{ option.student_no }}</span
-              >
-            </div>
-          </template>
-        </MultiSelect>
+      <div v-if="canEditCore" class="mt-6">
+        <Button
+          label="高级设置"
+          severity="secondary"
+          :aria-controls="advancedId"
+          :aria-expanded="advancedExpanded"
+          :icon="advancedExpanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+          @click="advancedExpanded = !advancedExpanded"
+        />
+        <div v-show="advancedExpanded" :id="advancedId">
+          <div class="flex flex-col mt-4">
+            <label for="contest-hide-admin" class="text-gray-500"
+              ><span class="text-red-500">*</span> 是否在排行榜中隐藏管理人员</label
+            >
+            <ToggleSwitch v-model="hideAdmin" input-id="contest-hide-admin" class="mt-2" />
+          </div>
+          <div class="flex flex-col space-y-2 mt-4">
+            <label class="text-gray-500">
+              协助用户(可为空)
+              <i
+                class="ml-1 fa-regular fa-circle-question text-blue-500 cursor-pointer"
+                v-tooltip.top="'与其他用户共同管理比赛'"
+              ></i>
+            </label>
+            <MultiSelect
+              v-model="collaboratorIds"
+              input-id="contest-collaborators"
+              :options="collaboratorOptions"
+              optionLabel="nickname"
+              optionValue="user_id"
+              placeholder="选择协助用户..."
+              class="w-full max-w-sm mt-2"
+              aria-label="协助用户"
+            >
+              <template #header>
+                <div class="flex items-center gap-2 p-2">
+                  <InputGroup>
+                    <InputText
+                      v-model="collaboratorInput"
+                      placeholder="输入完整用户名或学号..."
+                      @keyup.enter="resolveCollaborators"
+                      class="w-full p-2 border rounded-lg"
+                    />
+                    <Button
+                      icon="pi pi-search"
+                      class="!px-3"
+                      @click="resolveCollaborators"
+                      v-tooltip="'搜索'"
+                      aria-label="搜索协助用户"
+                      :loading="resolvingCollaborators.busy.value"
+                    />
+                  </InputGroup>
+                </div>
+                <p v-if="resolvingCollaborators.error.value" role="alert">
+                  {{ resolvingCollaborators.error.value }}
+                </p>
+                <p v-else-if="collaboratorUnmatched.length" role="status">
+                  未匹配：{{ collaboratorUnmatched.join('、') }}
+                </p>
+              </template>
+              <template #option="{ option }">
+                <div class="flex items-center">
+                  <span class="font-medium">{{ option.nickname || option.username }}</span>
+                  <span v-if="option.student_no" class="ml-2 text-gray-500 text-sm"
+                    >#{{ option.student_no }}</span
+                  >
+                </div>
+              </template>
+            </MultiSelect>
+          </div>
+        </div>
       </div>
       <div
         v-if="canManage && (contestId ? rosterLoaded : accessMode !== 'public')"
@@ -218,6 +252,7 @@
           <div class="flex gap-4 h-64">
             <div class="flex-1">
               <Textarea
+                id="contest-roster"
                 v-model="participantInput"
                 class="w-full h-full font-mono"
                 placeholder="每行输入一个用户名或学号"
@@ -271,11 +306,21 @@
           </div>
         </div>
       </div>
+      <p
+        v-if="action.error.value"
+        id="contest-save-error"
+        role="alert"
+        tabindex="-1"
+        class="mt-4 text-red-700 dark:text-red-300"
+      >
+        {{ action.error.value }}
+      </p>
       <Button
         v-if="canEditCore || canManage"
         :label="canEditCore ? '保存' : '保存名单'"
         @click="saveAndReturn"
         :loading="action.busy.value"
+        :disabled="resolving.busy.value || resolvingCollaborators.busy.value || upload.busy.value"
         icon="pi pi-check"
         class="w-full mt-4"
       />
@@ -289,251 +334,30 @@
     </div>
   </Panel>
 
-  <Dialog v-model:visible="lineupDialog" header="选择题目" :modal="true" :style="{ width: '80%' }">
-    <div id="functionArea">
-      <div class="flex items-center space-x-5 p-4">
-        <span class="relative">
-          <InputText
-            placeholder="输入关键词"
-            v-model="lineupKeyword"
-            class="p-2 w-64 rounded-md border border-gray-300"
-            @keyup.enter="searchLineup"
-          />
-          <i
-            class="pi pi-search absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400"
-            role="button"
-            tabindex="0"
-            aria-label="搜索已选比赛题目"
-            @click="searchLineup"
-            @keydown.enter.prevent="searchLineup"
-            @keydown.space.prevent="searchLineup"
-          />
-        </span>
-        <button
-          class="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded shadow-md"
-          @click="openProblemPicker"
-        >
-          + 添加题目
-        </button>
-      </div>
-    </div>
-    <DataTable :value="lineupRows" class="mt-2" removableSort scrollable scrollHeight="400px">
-      <Column field="problem_id">
-        <template #header><span class="flex-1 text-center font-bold">ID</span></template>
-      </Column>
-      <Column field="title">
-        <template #header><span class="flex-1 text-center font-bold">标题</span></template>
-        <template #body="{ data }">{{ problemTitle(data.problem_id) }}</template>
-      </Column>
-      <Column class="w-48">
-        <template #header><span class="flex-1 text-center font-bold">题号</span></template>
-        <template #body="{ data }">
-          <InputNumber
-            v-model="data.display_seq"
-            showButtons
-            buttonLayout="horizontal"
-            variant="filled"
-            :min="0"
-            :max="lineup.length - 1"
-            :allow-empty="false"
-            class="w-full"
-          >
-            <template #incrementicon><span class="pi pi-plus" /></template>
-            <template #decrementicon><span class="pi pi-minus" /></template>
-          </InputNumber>
-        </template>
-      </Column>
-      <Column field="display_seq" class="text-center" style="text-align: center" sortable>
-        <template #header><span class="flex-1 text-center font-bold">实际显示题号</span></template>
-        <template #body="{ data }"
-          ><span
-            class="flex-1 text-center"
-            :class="{ 'text-red-600 font-bold': duplicateSequence(data.display_seq) }"
-            >{{ sequenceLabel(data.display_seq) }}</span
-          ></template
-        >
-      </Column>
-      <Column field="difficulty">
-        <template #header><span class="flex-1 text-center font-bold">难度</span></template>
-        <template #body><span /></template>
-      </Column>
-      <Column header="时间限制 (ms)">
-        <template #body="{ data }">
-          <InputNumber
-            v-model="data.time_limit_ms"
-            :min="100"
-            :max="30000"
-            placeholder="继承"
-            aria-label="时间限制 (ms)"
-          />
-        </template>
-      </Column>
-      <Column header="内存限制 (MiB)">
-        <template #body="{ data }">
-          <InputNumber
-            v-model="data.memory_limit_mb"
-            :min="16"
-            :max="2048"
-            placeholder="继承"
-            aria-label="内存限制 (MiB)"
-          />
-        </template>
-      </Column>
-      <Column header="栈限制 (MiB)">
-        <template #body="{ data }">
-          <InputNumber
-            v-model="data.stack_limit_mb"
-            :min="16"
-            :max="2048"
-            placeholder="继承"
-            aria-label="栈限制 (MiB)"
-          />
-        </template>
-      </Column>
-      <Column header="操作">
-        <template #body="{ data }">
-          <button
-            class="bg-red-500 text-white p-1 rounded flex items-center justify-center w-12 h-8 hover:bg-red-600"
-            v-tooltip.top="'删除题目'"
-            aria-label="删除题目"
-            @click="removeProblem(data.problem_id)"
-          >
-            <i class="fas fa-trash" />
-          </button>
-        </template>
-      </Column>
-    </DataTable>
-    <p v-if="lineupError" role="alert">{{ lineupError }}</p>
-    <Button label="保存" class="mt-4 w-full" @click="closeLineup" />
-  </Dialog>
-
-  <Dialog v-model:visible="addProblemDialog" class="mt-2" :style="{ width: '60%' }" scrollable>
-    <p v-if="problemSearch.rows.error.value || problemSearch.tags.error.value" role="alert">
-      {{ problemSearch.rows.error.value || problemSearch.tags.error.value }}
-    </p>
-    <Button
-      v-if="problemSearch.rows.error.value || problemSearch.tags.error.value"
-      label="重试"
-      @click="problemSearch.reload"
-    />
-    <DataTable
-      v-model:selection="selectedProblems"
-      selectionMode="multiple"
-      :metaKeySelection="false"
-      dataKey="id"
-      :value="problemSearch.rows.data.value?.items ?? []"
-      stripedRows
-      scrollable
-      class="m-0 p-0"
-      lazy
-      paginator
-      :rows="problemSearch.pageSize"
-      :first="(problemSearch.page.value - 1) * problemSearch.pageSize"
-      :totalRecords="problemSearch.rows.data.value?.total ?? 0"
-      :loading="problemSearch.rows.loading.value"
-      @page="problemSearch.setPage($event.page + 1)"
-    >
-      <template #header>
-        <div class="flex justify-between items-center">
-          <span class="text-xl font-bold text-surface-700 dark:text-surface-0">题目列表</span>
-          <span class="text-base font-bold text-surface-400 dark:text-surface-0"
-            >保存按钮在最底下</span
-          >
-          <div class="flex items-center space-x-2">
-            <span class="relative"
-              ><Select
-                v-model="problemSearch.tagId.value"
-                :options="problemSearch.tags.data.value ?? []"
-                option-label="name"
-                option-value="id"
-                placeholder="请选择标签"
-                class="w-[50%] md:w-40"
-                filter
-                showClear
-                aria-label="题目标签"
-            /></span>
-            <span class="relative"
-              ><InputText
-                placeholder="输入关键词"
-                class="p-2 w-64 rounded-md border border-gray-300"
-                v-model="problemSearch.keyword.value"
-                @keyup.enter="searchProblems" />
-              <i
-                class="pi pi-search absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400"
-                role="button"
-                tabindex="0"
-                aria-label="搜索题目"
-                @click="searchProblems"
-                @keydown.enter.prevent="searchProblems"
-                @keydown.space.prevent="searchProblems"
-            /></span>
-            <div class="flex items-center gap-1">
-              <ToggleSwitch
-                v-tooltip.top="'仅显示我创建的'"
-                id="myProblems"
-                v-model="problemSearch.own.value"
-                :disabled="!problemSearch.canSearchOwn.value"
-              />
-              <label for="myProblems" class="text-gray-500">仅显示我创建的</label>
-            </div>
-          </div>
-        </div>
-      </template>
-      <Column field="id" header="题目ID" />
-      <Column field="title" header="标题" />
-      <Column field="difficulty" header="难度"
-        ><template #body><span /></template
-      ></Column>
-      <Column field="tags" header="标签">
-        <template #body="{ data }">
-          <div class="flex flex-wrap gap-2">
-            <span
-              v-for="tag in data.tags"
-              :key="tag.id"
-              :style="{ backgroundColor: tag.color ?? undefined }"
-              class="inline-flex items-center text-sm font-bold rounded px-3 py-1 text-white shadow-sm transition-colors hover:brightness-110 max-w-full truncate"
-              >{{ tag.name }}</span
-            >
-          </div>
-        </template>
-      </Column>
-      <Column field="submission_count" header="总提交">
-        <template #body="{ data }">{{ data.submission_count || 0 }}</template>
-      </Column>
-      <Column header="通过率">
-        <template #body="{ data }">{{ passRate(data) }}%</template>
-      </Column>
-    </DataTable>
-    <Button label="保存" class="w-full" @click="appendSelectedProblems" />
-  </Dialog>
+  <ContestLineupDialog v-if="canEditCore" v-model:visible="lineupDialog" :lineup="lineup" />
 </template>
 
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, useId } from 'vue';
+import { nextTick, onScopeDispose, ref, useId } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { MdEditor } from 'md-editor-v3';
 import 'md-editor-v3/lib/style.css';
 import Avatar from 'primevue/avatar';
 import Button from 'primevue/button';
 import Checkbox from 'primevue/checkbox';
-import Column from 'primevue/column';
-import DataTable from 'primevue/datatable';
 import DatePicker from 'primevue/datepicker';
-import Dialog from 'primevue/dialog';
 import Divider from 'primevue/divider';
 import InputGroup from 'primevue/inputgroup';
-import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
 import MultiSelect from 'primevue/multiselect';
 import Panel from 'primevue/panel';
 import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import ToggleSwitch from 'primevue/toggleswitch';
-import type { ProblemRow } from '@/features/admin/problemApi';
 import vTooltip from 'primevue/tooltip';
 import CustomToggleButton from '../user/CustomToggleButton.vue';
-import { sequenceLabel } from '../../contests/presentation';
-import { useAdminContestForm, useAdminContestProblemSearch } from '@/features/admin/contests';
+import { useAdminContestForm } from '@/features/admin/contestForm';
+import ContestLineupDialog from './ContestLineupDialog.vue';
 import { renderContestMarkdown } from '@/features/contests/markdown';
 import { registerMarkdownPreview } from '@/themes/classic/components/markdownPreview';
 
@@ -550,6 +374,10 @@ const {
   description,
   startTime,
   endTime,
+  invalidDateText,
+  changeDateText,
+  scheduleIssue,
+  saveField,
   accessMode,
   password,
   visible,
@@ -562,11 +390,6 @@ const {
   collaboratorUnmatched,
   resolvingCollaborators,
   resolveCollaborators,
-  problemTitle,
-  setProblems,
-  validateLineup,
-  removeProblem,
-  loadLineupTitles,
   participantOptions,
   participantIds,
   rosterLoaded,
@@ -592,67 +415,23 @@ const accessOptions = [
   { label: '保护比赛', value: 'protected' },
 ];
 const lineupDialog = ref(false);
-const addProblemDialog = ref(false);
-const lineupKeyword = ref('');
-const appliedLineupKeyword = ref('');
-const selectedProblems = ref<{ id: number; title: string }[]>([]);
-const lineupError = ref('');
-const problemSearch = useAdminContestProblemSearch();
-const lineupRows = computed(() => {
-  const query = appliedLineupKeyword.value;
-  return lineup.value.filter((item) => {
-    const title = problemTitle(item.problem_id).toLocaleLowerCase();
-    return !query || `${item.problem_id} ${title}`.includes(query);
-  });
-});
+const advancedExpanded = ref(false);
+const advancedId = useId();
 const editorId = `admin-contest-description-${useId()}`;
 onScopeDispose(registerMarkdownPreview(editorId, renderContestMarkdown));
 
-function openLineup() {
-  lineupError.value = '';
-  lineupDialog.value = true;
-  void loadLineupTitles();
-}
-
-function duplicateSequence(sequence: number) {
-  return lineup.value.filter((item) => item.display_seq === sequence).length > 1;
-}
-
-function passRate(problem: ProblemRow) {
-  if (!problem.submission_count) return '0.00';
-  return ((problem.ac_count * 100) / problem.submission_count).toFixed(2);
-}
-
-function searchProblems() {
-  void problemSearch.search();
-}
-
-function searchLineup() {
-  appliedLineupKeyword.value = lineupKeyword.value.trim().toLocaleLowerCase();
-}
-
-function closeLineup() {
-  lineupError.value = validateLineup();
-  if (!lineupError.value) lineupDialog.value = false;
-}
-
-function openProblemPicker() {
-  selectedProblems.value = lineup.value.map(({ problem_id }) => ({
-    id: problem_id,
-    title: problemTitle(problem_id),
-  }));
-  addProblemDialog.value = true;
-  problemSearch.reload();
-}
-
-function appendSelectedProblems() {
-  setProblems(selectedProblems.value);
-  addProblemDialog.value = false;
+function onDateInput(field: 'start' | 'end', event: Event) {
+  if (event.target instanceof HTMLInputElement) changeDateText(field, event.target.value);
 }
 
 async function saveAndReturn() {
-  await save();
-  if (createdId.value) void router.replace({ name: 'AdminContests' });
+  if (await save()) {
+    if (createdId.value) void router.replace({ name: 'AdminContests' });
+  } else if (action.error.value) {
+    if (saveField.value === 'collaborators') advancedExpanded.value = true;
+    await nextTick();
+    document.getElementById(`contest-${saveField.value ?? 'save-error'}`)?.focus();
+  }
 }
 </script>
 

@@ -3,8 +3,9 @@ mod dto;
 mod service;
 
 pub use dto::{
-    AdminProblemDetailDto, AdminProblemListQuery, ProblemDetailDto, ProblemExampleDto,
-    ProblemListItemDto, ProblemListQuery, ProblemPageDto, ProblemWrite,
+    AdminProblemDetailDto, AdminProblemListItemDto, AdminProblemListQuery, AdminProblemPageDto,
+    ProblemDetailDto, ProblemExampleDto, ProblemListItemDto, ProblemListQuery, ProblemPageDto,
+    ProblemWrite,
 };
 pub(crate) use service::cached_owner;
 pub use service::{judge_configuration_changed, validate_problem};
@@ -61,15 +62,7 @@ pub async fn list_public(
         rhenium_auth::PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL)
     });
     Ok(Json(ApiResponse::ok(
-        catalog::list(
-            &pool,
-            can_see_all,
-            query,
-            None,
-            None,
-            actor.map(|user| user.user_id),
-        )
-        .await?,
+        catalog::list(&pool, can_see_all, query, actor.map(|user| user.user_id)).await?,
     )))
 }
 
@@ -111,12 +104,12 @@ pub async fn get_public(
     )))
 }
 
-#[utoipa::path(get, operation_id = "problem_list_admin", path = "/api/admin/problems", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(dto::AdminProblemListQuery), responses((status = 200, body = ApiResponse<dto::ProblemPageDto>)))]
+#[utoipa::path(get, operation_id = "problem_list_admin", path = "/api/admin/problems", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(dto::AdminProblemListQuery), responses((status = 200, body = ApiResponse<dto::AdminProblemPageDto>)))]
 pub async fn list_admin(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,
     axum::extract::Query(query): axum::extract::Query<dto::AdminProblemListQuery>,
-) -> AppResult<Json<ApiResponse<dto::ProblemPageDto>>> {
+) -> AppResult<Json<ApiResponse<dto::AdminProblemPageDto>>> {
     rhenium_auth::PolicyGuard::require_permission(&actor, perm::PROBLEM_VIEW_ALL)?;
     Ok(Json(ApiResponse::ok(
         catalog::list_admin(&pool, query, Some(actor.user_id)).await?,

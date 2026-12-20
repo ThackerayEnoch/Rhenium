@@ -15,6 +15,17 @@ import {
 import { problemWrite } from './problems';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 
+export type ProblemSaveIssue = {
+  field:
+    | 'title'
+    | 'time_limit_ms'
+    | 'memory_limit_mb'
+    | 'language_ids'
+    | 'stack_limit_mb'
+    | 'checker';
+  message: string;
+};
+
 function newProblem(): ProblemWrite {
   return {
     title: '',
@@ -90,18 +101,29 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
   const busy = computed(
     () => action.busy.value || compile.busy.value || upload.busy.value || addTag.busy.value,
   );
-  const canSave = computed(
-    () =>
-      !busy.value &&
-      !needsCompile.value &&
-      !!draft.value.title.trim() &&
-      !!draft.value.language_ids.length &&
-      [draft.value.time_limit_ms, draft.value.memory_limit_mb, draft.value.stack_limit_mb].every(
-        Number.isInteger,
-      ) &&
-      (!hasChecker.value || (!!draft.value.spj_code?.trim() && !!draft.value.spj_language)) &&
-      (!editing || !!detail.data.value),
-  );
+  const canAttemptSave = computed(() => !busy.value && (!editing || !!detail.data.value));
+  const saveIssue = computed<ProblemSaveIssue | null>(() => {
+    const problem = draft.value;
+    if (!problem.title.trim()) return { field: 'title', message: '请输入题目标题。' };
+    if (!Number.isInteger(problem.time_limit_ms)) {
+      return { field: 'time_limit_ms', message: '请输入整数时间限制。' };
+    }
+    if (!Number.isInteger(problem.memory_limit_mb)) {
+      return { field: 'memory_limit_mb', message: '请输入整数内存限制。' };
+    }
+    if (!problem.language_ids.length) {
+      return { field: 'language_ids', message: '请至少选择一种允许提交的语言。' };
+    }
+    const stack = problem.stack_limit_mb;
+    if (!Number.isInteger(stack) || stack < 16 || stack > 2048) {
+      return { field: 'stack_limit_mb', message: '栈限制必须是 16 至 2048 MiB 的整数。' };
+    }
+    if (hasChecker.value && (!problem.spj_code?.trim() || !problem.spj_language?.trim())) {
+      return { field: 'checker', message: '请填写判题代码并选择编译语言。' };
+    }
+    if (needsCompile.value) return { field: 'checker', message: '请先编译当前判题代码。' };
+    return null;
+  });
 
   function clearCompileFeedback() {
     checkerVersion += 1;
@@ -131,7 +153,7 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
   }
 
   async function save() {
-    if (!canSave.value) return;
+    if (!canAttemptSave.value || saveIssue.value) return;
     const saved = await action.run(() => saveAdminProblem(id.value, draft.value));
     if (saved)
       void router.push({ name: actor.permits('problem:view:all') ? 'AdminProblems' : 'Home' });
@@ -218,7 +240,8 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
     canCompile,
     canCreateTag,
     hasChecker,
-    canSave,
+    canAttemptSave,
+    saveIssue,
     isCompiled,
     spjLanguages,
     busy,

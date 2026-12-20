@@ -7,15 +7,15 @@ Defines the observable classic administration experience for listing, creating, 
 ## ADDED Requirements
 
 ### Requirement: Authorized administrators can browse contests in the classic administration list
-The classic administration SHALL provide a paginated contest list with the legacy column order, own/all scope, keyword search, public contest links, and the real creator identifier. Visibility changes SHALL use the current contest detail and update contracts and report rejected updates without presenting them as successful.
+The classic administration SHALL provide a paginated contest list with the legacy column order, own/all scope, keyword search, and public contest links. Visibility changes SHALL use the current contest detail and update contracts and report rejected updates without presenting them as successful.
 
 #### Scenario: Administrator searches and pages through contests
 - **WHEN** an administrator selects a scope, enters a keyword, or changes the page
 - **THEN** the list displays the matching API results and total, retains the legacy table structure, and links each contest to its Rhenium contest route
 
-#### Scenario: Contest creator identifier is displayed
+#### Scenario: Contest creator is displayed
 - **WHEN** a contest row is rendered
-- **THEN** its creator column displays the API-provided `creator_id`
+- **THEN** its creator column shows the nickname or fallback defined by Batch 2, which supersedes this change's earlier `creator_id` display. See `openspec/specs/contest-lifecycle-and-access/spec.md`
 
 #### Scenario: Contest visibility update is rejected
 - **WHEN** an administrator requests a visibility change and the API rejects the update
@@ -56,13 +56,13 @@ The classic contest form SHALL resolve entered usernames or student numbers thro
 - **WHEN** an administrator configures a protected or private contest
 - **THEN** the legacy class/group selector and its own-class filter are absent while the supported participant-resolution area remains available
 
-### Requirement: Contest statistics display only contract-backed aggregate and per-problem data
-The classic statistics page SHALL render the legacy four-card summary and per-problem table using contest statistics returned by Rhenium. The legacy time-series chart and per-student table SHALL retain their original page regions without fabricated data when no corresponding contract fields exist.
+### Requirement: Contest statistics display contract-backed data
+The classic statistics page SHALL render the legacy four-card summary and per-problem table using contest statistics returned by Rhenium. Batch 2 supersedes the blank time-series and student placeholders. Trend availability and the separate authorized student read SHALL follow `openspec/specs/contest-rank-and-clarifications/spec.md`.
 
 #### Scenario: Statistics show returned aggregates and per-problem results
 - **WHEN** authorized contest staff open contest statistics
 - **THEN** the four summary cards and per-problem table show values derived from the contest statistics response
 
-#### Scenario: Unsupported statistics regions remain empty
-- **WHEN** the statistics response contains no time-series or per-user result data
-- **THEN** the original chart and student-table regions remain blank and do not display fabricated values or nonfunctional actions
+#### Scenario: Unavailable trend or student data uses the applicable fallback
+- **WHEN** the backend does not support the trend or the separate student read, or the caller lacks student access
+- **THEN** the page follows the availability and access rules in `openspec/specs/contest-rank-and-clarifications/spec.md` without displaying fabricated values or nonfunctional actions

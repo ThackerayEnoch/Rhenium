@@ -157,6 +157,7 @@ test('the mounted editor can author and compile a checker with the selected lang
   await page.getByPlaceholder('题目标题').fill('序列求和');
   await page.getByPlaceholder('展示 ID').fill('P1018');
   await expect(page.getByRole('checkbox', { name: 'C++ 17' })).toBeChecked();
+  await page.getByRole('button', { name: '高级设置' }).click();
   await page.getByText('特殊判题', { exact: true }).click();
   await page.getByRole('button', { name: '添加/编辑特殊判题代码' }).click();
   const dialog = page.getByRole('dialog');
@@ -167,8 +168,10 @@ test('the mounted editor can author and compile a checker with the selected lang
   const compile = page.waitForRequest((request) => request.url().endsWith('/compile-spj'));
   await dialog.getByRole('button', { name: '编译', exact: true }).click();
   expect((await compile).postDataJSON()).toEqual({ code: source, language: 'C++ 17' });
+  await expect(dialog.getByRole('status').filter({ hasText: '编译成功' })).toBeVisible();
   await dialog.getByRole('button', { name: '确认' }).click();
-  await expect(page.getByText('编译成功', { exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('main').getByText('编译成功', { exact: true })).toBeVisible();
   const save = page.waitForRequest(
     (request) => request.method() === 'POST' && request.url().endsWith('/api/admin/problems'),
   );
@@ -415,6 +418,7 @@ test('new problem authors keep the old phone editor width and can save without c
   );
   await expect(page.locator('.md-editor [id$="-save"]')).toHaveCount(0);
   await page.getByPlaceholder('题目标题').fill(detail.title);
+  await page.getByRole('button', { name: '高级设置' }).click();
   await page.getByText('特殊判题', { exact: true }).click();
   await page.getByRole('button', { name: '添加/编辑特殊判题代码' }).click();
   const dialog = page.getByRole('dialog');

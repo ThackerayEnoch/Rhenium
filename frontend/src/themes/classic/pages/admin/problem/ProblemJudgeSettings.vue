@@ -42,11 +42,21 @@
     </div>
     <div v-if="hasChecker" class="mt-4">
       <Button
+        id="problem-checker"
+        :aria-describedby="saveError ? 'problem-checker-error' : undefined"
         @click="judgeCodeDialogVisible = true"
         :label="draft.judge_mode === 'spj' ? '添加/编辑特殊判题代码' : '添加/编辑交互判题代码'"
         icon="pi pi-pencil"
         severity="info"
       />
+      <p
+        v-if="saveError"
+        id="problem-checker-error"
+        role="alert"
+        class="mt-2 text-red-700 dark:text-red-300"
+      >
+        {{ saveError }}
+      </p>
       <span v-if="isCompiled" class="ml-4 text-green-500 flex items-center">
         <i class="pi pi-check-circle mr-2"></i>
         编译成功
@@ -185,6 +195,7 @@ import vTooltip from 'primevue/tooltip';
 import type { useProblemEditor } from '@/features/admin/problemEditor';
 
 const { editor } = defineProps<{
+  saveError?: string;
   editor: Pick<
     ReturnType<typeof useProblemEditor>,
     | 'draft'

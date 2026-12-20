@@ -4,6 +4,7 @@ import type { components, operations } from '@/api/generated/schema';
 
 type Schemas = components['schemas'];
 export type AdminProblem = Schemas['AdminProblemDetailDto'];
+export type AdminProblemRow = Schemas['AdminProblemListItemDto'];
 export type ProblemRow = Schemas['ProblemListItemDto'];
 export type ProblemWrite = Schemas['ProblemWrite'];
 export type ProblemQuery = NonNullable<operations['problem_list_admin']['parameters']['query']>;

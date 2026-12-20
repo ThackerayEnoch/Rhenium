@@ -151,10 +151,19 @@ impl Fixture {
     }
 
     pub(super) async fn login(&self, node: &Node) -> TestResult<Client> {
+        self.login_as(node, USER, PASSWORD).await
+    }
+
+    pub(super) async fn login_as(
+        &self,
+        node: &Node,
+        username: &str,
+        password: &str,
+    ) -> TestResult<Client> {
         let response = self
             .client
             .post(format!("{}/api/auth/login", node.base))
-            .json(&json!({"username":USER, "password":PASSWORD}))
+            .json(&json!({"username": username, "password": password}))
             .send()
             .await?
             .error_for_status()?;

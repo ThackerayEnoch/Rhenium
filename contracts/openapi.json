@@ -680,6 +680,86 @@
         ]
       }
     },
+    "/api/admin/contests/{id}/statistics/students": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "contest_student_statistics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number, default 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "description": "Page size, 1–100, default 20",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "private, no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestStudentStatisticsPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pagination"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Contest management permission required"
+          },
+          "404": {
+            "description": "Contest not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/ip-strategies/import": {
       "post": {
         "tags": [
@@ -1738,7 +1818,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ProblemPageDto"
+                  "$ref": "#/components/schemas/ApiResponse_AdminProblemPageDto"
                 }
               }
             }
@@ -5376,6 +5456,71 @@
           }
         ]
       },
+      "AdminProblemListItemDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProblemListItemDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "created_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "created_by_nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "$ref": "#/components/schemas/UtcDateTime",
+                "description": "Last update to the problem row, including testcase maintenance."
+              },
+              "updated_by_nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Nickname of the last core configuration editor."
+              }
+            }
+          }
+        ]
+      },
+      "AdminProblemPageDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminProblemListItemDto"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AdminTagDto": {
         "type": "object",
         "required": [
@@ -5741,6 +5886,54 @@
                 }
               }
             ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_AdminProblemPageDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminProblemListItemDto"
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
           },
           "message": {
             "type": "string"
@@ -6494,11 +6687,61 @@
                   "problems"
                 ],
                 "properties": {
+                  "can_view_student_statistics": {
+                    "type": "boolean"
+                  },
                   "problems": {
                     "type": "array",
                     "items": {
                       "$ref": "#/components/schemas/ContestProblemStatisticsDto"
                     }
+                  },
+                  "trend": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "$ref": "#/components/schemas/ContestTrendBucketDto"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ContestStudentStatisticsPageDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PageData_ContestStudentStatisticsDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "problem_count"
+                ],
+                "properties": {
+                  "problem_count": {
+                    "type": "integer",
+                    "format": "int64"
                   }
                 }
               }
@@ -11331,10 +11574,22 @@
               "problems"
             ],
             "properties": {
+              "can_view_student_statistics": {
+                "type": "boolean"
+              },
               "problems": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/ContestProblemStatisticsDto"
+                }
+              },
+              "trend": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/ContestTrendBucketDto"
                 }
               }
             }
@@ -11363,6 +11618,79 @@
             "format": "int64"
           },
           "total_submissions": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ContestStudentStatisticsDto": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "solved_count",
+          "submission_count"
+        ],
+        "properties": {
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "solved_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ContestStudentStatisticsPageDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageData_ContestStudentStatisticsDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "problem_count"
+            ],
+            "properties": {
+              "problem_count": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
+      },
+      "ContestTrendBucketDto": {
+        "type": "object",
+        "required": [
+          "start_at",
+          "end_at",
+          "submission_count"
+        ],
+        "properties": {
+          "end_at": {
+            "$ref": "#/components/schemas/UtcDateTime",
+            "description": "Exclusive except for the final bucket, which includes the contest end."
+          },
+          "start_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "submission_count": {
             "type": "integer",
             "format": "int64"
           }
@@ -12813,6 +13141,67 @@
             "format": "int64"
           },
           "unresolved_error_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PageData_ContestStudentStatisticsDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "user_id",
+                "solved_count",
+                "submission_count"
+              ],
+              "properties": {
+                "nickname": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "solved_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "submission_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "user_id": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "username": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
             "type": "integer",
             "format": "int64"
           }

@@ -1,4 +1,4 @@
-use rhenium_core::{AppError, AppResult, ErrorCode, JudgeCaseMode, ProblemId, UserId};
+use rhenium_core::{AppError, AppResult, ErrorCode, JudgeCaseMode, ProblemId, UserId, UtcDateTime};
 use rhenium_infra::{
     cache::{CacheClient, SharedCacheFamily},
     db::PgPool,
@@ -8,8 +8,8 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use std::collections::HashMap;
 
 use super::dto::{
-    AdminProblemDetailDto, AdminProblemListQuery, ProblemDetailDto, ProblemListItemDto,
-    ProblemListQuery, ProblemListRow, ProblemPageDto,
+    AdminProblemDetailDto, AdminProblemListItemDto, AdminProblemListQuery, AdminProblemPageDto,
+    ProblemDetailDto, ProblemListItemDto, ProblemListQuery, ProblemListRow, ProblemPageDto,
 };
 use crate::{
     language::LanguageDto,
@@ -60,14 +60,61 @@ struct ProblemProgress {
     ce_count: i32,
 }
 
+#[derive(sqlx::FromRow)]
+struct CatalogRow {
+    #[sqlx(flatten)]
+    problem: ProblemListRow,
+    created_at: UtcDateTime,
+    updated_at: UtcDateTime,
+    created_by_nickname: Option<String>,
+    updated_by_nickname: Option<String>,
+}
+
+enum CatalogScope<'a> {
+    Public {
+        can_see_all: bool,
+    },
+    Admin {
+        judge_mode: Option<&'a str>,
+        created_by: Option<UserId>,
+    },
+}
+
+struct CatalogPage {
+    items: Vec<AdminProblemListItemDto>,
+    total: i64,
+    page: i64,
+    page_size: i64,
+}
+
 pub(super) async fn list(
     pool: &PgPool,
     can_see_all: bool,
     query: ProblemListQuery,
-    judge_mode: Option<&str>,
-    created_by: Option<UserId>,
     actor_id: Option<UserId>,
 ) -> AppResult<ProblemPageDto> {
+    let page = list_page(pool, query, CatalogScope::Public { can_see_all }, actor_id).await?;
+    Ok(ProblemPageDto {
+        items: page.items.into_iter().map(|item| item.problem).collect(),
+        total: page.total,
+        page: page.page,
+        page_size: page.page_size,
+    })
+}
+
+async fn list_page(
+    pool: &PgPool,
+    query: ProblemListQuery,
+    scope: CatalogScope<'_>,
+    actor_id: Option<UserId>,
+) -> AppResult<CatalogPage> {
+    let (can_see_all, judge_mode, created_by) = match scope {
+        CatalogScope::Public { can_see_all } => (can_see_all, None, None),
+        CatalogScope::Admin {
+            judge_mode,
+            created_by,
+        } => (true, judge_mode, created_by),
+    };
     let ProblemListQuery {
         page,
         page_size,
@@ -100,31 +147,51 @@ pub(super) async fn list(
         .fetch_one(pool)
         .await
         .map_err(AppError::internal)?;
-    let sql = "WITH page AS (
+    // Use fixed SQL orderings to keep pagination eligible for the primary-key index.
+    macro_rules! list_sql {
+        ($direction:literal, $names:literal, $joins:literal) => {
+            concat!("WITH page AS (
            SELECT p.id,p.display_id,p.title,p.visibility,p.judge_mode,p.time_limit_ms,
-                  p.memory_limit_mb,p.judge_version FROM problem p
+                  p.memory_limit_mb,p.judge_version,p.created_at,p.updated_at,p.created_by,p.updated_by
+           FROM problem p
            WHERE ($1::boolean OR p.visibility=1) AND ($2::smallint IS NULL OR p.visibility=$2)
              AND ($3::text IS NULL OR p.title ILIKE $3 ESCAPE E'\\\\' OR p.display_id ILIKE $3 ESCAPE E'\\\\')
              AND ($4::bigint IS NULL OR EXISTS (
                SELECT 1 FROM problem_tag pt WHERE pt.problem_id=p.id AND pt.tag_id=$4
              ))
              AND ($5::text IS NULL OR p.judge_mode=$5) AND ($6::bigint IS NULL OR p.created_by=$6)
-           ORDER BY p.id ASC LIMIT $8 OFFSET $9
+           ORDER BY p.id ", $direction, " LIMIT $8 OFFSET $9
          )
          SELECT p.*, COALESCE(s.submission_count,0) submission_count,
                 COALESCE(s.ac_count,0) ac_count, COALESCE(usp.is_solved,FALSE) is_solved,
                 COALESCE(s.wa_count,0) wa_count, COALESCE(s.tle_count,0) tle_count,
                 COALESCE(s.mle_count,0) mle_count, COALESCE(s.re_count,0) re_count,
-                COALESCE(s.ce_count,0) ce_count, latest.status latest_status
+                COALESCE(s.ce_count,0) ce_count, latest.status latest_status,
+                ", $names, "
          FROM page p LEFT JOIN problem_statistics s ON s.problem_id=p.id
          LEFT JOIN user_solved_problem usp ON usp.user_id=$7 AND usp.problem_id=p.id
          LEFT JOIN LATERAL (
              SELECT sub.status FROM submission sub
              WHERE sub.user_id=$7 AND sub.problem_id=p.id AND NOT COALESCE(usp.is_solved,FALSE)
              ORDER BY sub.id DESC LIMIT 1
-         ) latest ON TRUE
-         ORDER BY p.id ASC";
-    let rows = sqlx::query_as::<_, ProblemListRow>(sql)
+         ) latest ON TRUE ", $joins, "
+         ORDER BY p.id ", $direction)
+        };
+    }
+    let sql = match scope {
+        CatalogScope::Public { .. } => list_sql!(
+            "ASC",
+            "NULL::text AS created_by_nickname, NULL::text AS updated_by_nickname",
+            ""
+        ),
+        CatalogScope::Admin { .. } => list_sql!(
+            "DESC",
+            "creator.nickname AS created_by_nickname, editor.nickname AS updated_by_nickname",
+            "LEFT JOIN user_account creator ON creator.id=p.created_by
+             LEFT JOIN user_account editor ON editor.id=p.updated_by"
+        ),
+    };
+    let rows = sqlx::query_as::<_, CatalogRow>(sql)
         .bind(can_see_all)
         .bind(effective_visibility)
         .bind(&keyword)
@@ -137,10 +204,16 @@ pub(super) async fn list(
         .fetch_all(pool)
         .await
         .map_err(AppError::internal)?;
-    let problem_ids = rows.iter().map(|item| item.id).collect::<Vec<_>>();
+    let problem_ids = rows.iter().map(|item| item.problem.id).collect::<Vec<_>>();
     let mut items = rows
         .into_iter()
-        .map(ProblemListItemDto::from)
+        .map(|row| AdminProblemListItemDto {
+            problem: ProblemListItemDto::from(row.problem),
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            created_by_nickname: nonblank_nickname(row.created_by_nickname),
+            updated_by_nickname: nonblank_nickname(row.updated_by_nickname),
+        })
         .collect::<Vec<_>>();
     if !problem_ids.is_empty() {
         let tag_rows = sqlx::query_as::<_, (i64, i64, String, Option<String>, Option<String>)>("SELECT pt.problem_id,t.id,t.name,t.color,t.description FROM problem_tag pt JOIN tag t ON t.id=pt.tag_id WHERE pt.problem_id=ANY($1) AND t.is_enabled=TRUE ORDER BY t.name,t.id")
@@ -156,15 +229,19 @@ pub(super) async fn list(
             tags_by_problem.entry(problem_id).or_default().push(tag);
         }
         for item in &mut items {
-            item.tags = tags_by_problem.remove(&item.id).unwrap_or_default();
+            item.problem.tags = tags_by_problem.remove(&item.problem.id).unwrap_or_default();
         }
     }
-    Ok(ProblemPageDto {
+    Ok(CatalogPage {
         items,
         total,
         page,
         page_size,
     })
+}
+
+fn nonblank_nickname(nickname: Option<String>) -> Option<String> {
+    nickname.filter(|value| !value.trim().is_empty())
 }
 
 pub(super) async fn static_detail(
@@ -295,7 +372,7 @@ pub(super) async fn list_admin(
     pool: &PgPool,
     query: AdminProblemListQuery,
     actor_id: Option<UserId>,
-) -> AppResult<ProblemPageDto> {
+) -> AppResult<AdminProblemPageDto> {
     let filters = ProblemListQuery {
         page: query.page,
         page_size: query.page_size,
@@ -303,15 +380,22 @@ pub(super) async fn list_admin(
         visibility: query.visibility,
         tag_id: query.tag_id,
     };
-    list(
+    let page = list_page(
         pool,
-        true,
         filters,
-        query.judge_mode.as_deref(),
-        query.created_by,
+        CatalogScope::Admin {
+            judge_mode: query.judge_mode.as_deref(),
+            created_by: query.created_by,
+        },
         actor_id,
     )
-    .await
+    .await?;
+    Ok(AdminProblemPageDto {
+        items: page.items,
+        total: page.total,
+        page: page.page,
+        page_size: page.page_size,
+    })
 }
 
 pub(super) async fn list_item(

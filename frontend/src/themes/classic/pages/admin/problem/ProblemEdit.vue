@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div ref="formRoot">
     <Panel>
       <template #header>
         <div class="flex justify-between items-center text-2xl font-bold text-blue-500">
@@ -9,6 +9,9 @@
       </template>
       <Divider />
       <p v-if="viewError" role="alert">{{ viewError }}</p>
+      <p v-if="issue && !advancedIssue" role="alert" class="text-red-700 dark:text-red-300">
+        {{ issue.message }}
+      </p>
       <Button v-if="detailError" label="重试" @click="load" />
       <p v-if="detailLoading" role="status">正在加载题目</p>
       <template v-if="props.type === 'create' || detailData">
@@ -36,6 +39,7 @@
           <div class="flex-1">
             <label class="text-gray-500"><span class="text-red-500">*</span> 时间限制(ms)</label>
             <InputNumber
+              input-id="problem-time_limit_ms"
               v-model="draft.time_limit_ms"
               suffix="ms"
               class="mt-2 w-full"
@@ -45,22 +49,13 @@
           <div class="flex-1">
             <label class="text-gray-500"><span class="text-red-500">*</span> 内存限制(MiB)</label>
             <InputNumber
+              input-id="problem-memory_limit_mb"
               v-model="draft.memory_limit_mb"
               suffix="MiB"
               class="mt-2 w-full"
               placeholder="内存限制"
             />
           </div>
-          <div class="flex-1">
-            <label class="text-gray-500"><span class="text-red-500">*</span> 栈限制(MiB)</label>
-            <InputNumber
-              v-model="draft.stack_limit_mb"
-              suffix="MiB"
-              class="mt-2 w-full"
-              placeholder="栈限制"
-            />
-          </div>
-          <div class="flex-1" aria-hidden="true" />
         </div>
         <div class="w-full mt-6">
           <label class="text-gray-500"><span class="text-red-500">*</span> 题目描述</label>
@@ -118,26 +113,18 @@
             @update:model-value="draft.hint = $event"
           />
         </div>
-        <div class="mt-6 flex space-x-3 justify-start max-w-3xl">
-          <div class="flex-1 min-w-[200px]">
-            <label class="text-gray-500"> 可见性</label>
-            <Select
-              suffix="ms"
-              v-model="draft.visibility"
-              :options="authOptions"
-              aria-label="可见性"
-              optionLabel="label"
-              optionValue="value"
-              class="mt-2 w-full"
-            />
-          </div>
-          <div class="flex-1 min-w-[200px]" aria-hidden="true" />
-          <div class="flex-1 flex flex-col justify-center min-w-[200px]">
-            <label for="share" class="text-gray-500 block">代码是否可分享</label>
-            <ToggleSwitch inputId="share" v-model="draft.code_share" class="mt-4" />
-          </div>
+        <div class="mt-6 max-w-[250px]">
+          <label class="text-gray-500"> 可见性</label>
+          <Select
+            v-model="draft.visibility"
+            :options="authOptions"
+            aria-label="可见性"
+            optionLabel="label"
+            optionValue="value"
+            class="mt-2 w-full"
+          />
         </div>
-        <div class="flex flex-col space-y-2 mt-4">
+        <div id="problem-language_ids" tabindex="-1" class="flex flex-col space-y-2 mt-4">
           <label class="text-gray-500"><span class="text-red-500">*</span> 允许提交语言:</label>
           <div class="flex flex-wrap gap-4">
             <div
@@ -259,13 +246,17 @@
           </div>
           <Button @click="addSample" class="w-full mb-4">添加样例</Button>
         </div>
-        <ProblemJudgeSettings :editor="editor" />
+        <ProblemAdvancedSettings
+          v-model="advancedExpanded"
+          :editor="editor"
+          :issue="advancedIssue"
+        />
         <div>
           <Button
             label="保存"
-            @click="save"
-            :loading="isSaving"
-            :disabled="!canSave"
+            @click="submit"
+            :loading="action.busy.value"
+            :disabled="!canAttemptSave"
             icon="pi pi-check"
             class="w-full mt-4"
           />
@@ -344,7 +335,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
-import { computed, onScopeDispose, reactive, ref, useId } from 'vue';
+import { computed, nextTick, onScopeDispose, reactive, ref, useId } from 'vue';
 import { MdEditor } from 'md-editor-v3';
 import 'md-editor-v3/lib/style.css';
 import Button from 'primevue/button';
@@ -358,12 +349,11 @@ import InputText from 'primevue/inputtext';
 import Panel from 'primevue/panel';
 import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
-import ToggleSwitch from 'primevue/toggleswitch';
 import { renderProblemMarkdown } from '@/features/problems/markdown';
 import { useProblemEditor } from '@/features/admin/problemEditor';
 import type { ProblemWrite } from '@/features/admin/problemApi';
 import { colorPalette } from './palette';
-import ProblemJudgeSettings from './ProblemJudgeSettings.vue';
+import ProblemAdvancedSettings from './ProblemAdvancedSettings.vue';
 import { registerMarkdownPreview } from '@/themes/classic/components/markdownPreview';
 
 const props = defineProps<{ id?: number; type: 'edit' | 'create' }>();
@@ -371,6 +361,9 @@ const editor = useProblemEditor(
   computed(() => props.id),
   props.type === 'edit',
 );
+const advancedExpanded = ref(false);
+const formRoot = ref<HTMLElement>();
+const showValidation = ref(false);
 const {
   draft,
   action,
@@ -381,14 +374,31 @@ const {
   tags,
   detail,
   canCreateTag,
-  canSave,
+  canAttemptSave,
+  saveIssue,
   load,
   save,
   uploadImages,
   createTag,
 } = editor;
+const issue = computed(() => (showValidation.value ? saveIssue.value : null));
+const advancedIssue = computed(() =>
+  issue.value?.field === 'stack_limit_mb' || issue.value?.field === 'checker' ? issue.value : null,
+);
+
+async function submit() {
+  showValidation.value = true;
+  const field = issue.value?.field;
+  if (field) {
+    if (advancedIssue.value) advancedExpanded.value = true;
+    await nextTick();
+    formRoot.value?.querySelector<HTMLElement>(`#problem-${field}`)?.focus();
+    return;
+  }
+  showValidation.value = false;
+  await save();
+}
 const { data: detailData, loading: detailLoading, error: detailError } = detail;
-const { busy: isSaving } = action;
 const languageOptions = computed(() => languages.data.value ?? []);
 const viewError = computed(
   () =>

@@ -110,6 +110,10 @@ async function mountEditor(permissions = ['problem:update', 'problem:create']) {
 }
 
 async function openChecker(page: HTMLElement, mode: 'spj' | 'interactive') {
+  const advanced = button(page, '高级设置');
+  expect(advanced.getAttribute('aria-expanded')).toBe('false');
+  advanced.click();
+  await nextTick();
   const modeId = mode === 'spj' ? '#judgeMode2' : '#judgeMode3';
   page.querySelector<HTMLInputElement>(modeId)?.click();
   await nextTick();
@@ -149,14 +153,21 @@ it('updates the parent draft and save button from the compile dialog while ignor
   await openChecker(page, 'spj');
   editCode('draft one');
   await selectLanguage('C++');
-  expect(button(page, '保存').disabled).toBe(true);
+  button(dialog(), '确认').click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  button(page, '保存').click();
+  await vi.waitFor(() => expect(page.textContent).toContain('请先编译当前判题代码。'));
+  expect(saved).not.toHaveBeenCalled();
+  button(page, '添加/编辑特殊判题代码').click();
+  await vi.waitFor(() => expect(dialog().textContent).toContain('编译语言'));
   button(dialog(), '编译').click();
   await vi.waitFor(() => expect(dialog().textContent).toContain('编译成功'));
   expect(button(page, '保存').disabled).toBe(false);
 
   await selectLanguage('C');
   expect(dialog().textContent).not.toContain('编译成功');
-  expect(button(page, '保存').disabled).toBe(true);
+  expect(page.textContent).toContain('请先编译当前判题代码。');
+  expect(saved).not.toHaveBeenCalled();
   button(dialog(), '编译').click();
   await vi.waitFor(() => expect(dialog().textContent).toContain('error: invalid checker'));
   editCode('draft two');
@@ -164,11 +175,13 @@ it('updates the parent draft and save button from the compile dialog while ignor
   expect(dialog().textContent).not.toContain('error: invalid checker');
   button(dialog(), '编译').click();
   await vi.waitFor(() => expect(button(dialog(), '确认').disabled).toBe(true));
+  expect(button(page, '保存').disabled).toBe(true);
   editCode('draft three');
   releaseCompile?.(response({ ok: true }));
   await vi.waitFor(() => expect(button(dialog(), '确认').disabled).toBe(false));
   expect(dialog().textContent).not.toContain('编译成功');
-  expect(button(page, '保存').disabled).toBe(true);
+  expect(page.textContent).toContain('请先编译当前判题代码。');
+  expect(saved).not.toHaveBeenCalled();
 
   button(dialog(), '编译').click();
   await vi.waitFor(() => expect(dialog().textContent).toContain('编译成功'));

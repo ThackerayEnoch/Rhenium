@@ -36,7 +36,7 @@ Use the mounted read and write gates to determine administrative entry points, i
 
 ### Separate core, collaborator and participant writes
 
-Creation can send `collaborator_ids` and `participant_ids` with `CreateContestRequest`. Editing uses the core `SaveContestRequest`, then applies collaborator and participant changes through their dedicated operations. Load the current participant list before calculating additions/removals. Treat each write independently, report partial success, and reload server state rather than claiming the entire form saved when a later operation fails. This follows the available API boundaries instead of inventing an all-in-one update request.
+Creation can send `collaborator_ids` and `participant_ids` with `CreateContestRequest`. Editing uses the core `SaveContestRequest`, then applies collaborator and participant changes through their dedicated operations. Load the current participant list before calculating additions/removals. Treat each write independently and report partial success. This follows the available API boundaries for separate writes. Batch 2 supersedes reloading the form on a later write failure with retained draft values and confirmed-step feedback. Roster retries read the current roster and send only remaining changes. See `openspec/specs/contest-lifecycle-and-access/spec.md` and the Batch 2 design.
 
 ### Participant resolution and missing class support
 
@@ -44,25 +44,25 @@ Replace the old class/group selector with the already-approved layout adaptation
 
 ### List visibility and creator data
 
-Bind list paging, keyword, and own/all scope to the admin list query. Render the legacy creator column with the real `creator_id`. Since no visibility-only update endpoint exists, fetch the current detail immediately before changing visibility and construct the full update request from that response. Refresh the row after success or failure. The API does not provide a version precondition, so the UI must not claim protection from a concurrent edit.
+Bind list paging, keyword, and own/all scope to the admin list query. Since no visibility-only update endpoint exists, fetch the current detail immediately before changing visibility and construct the full update request from that response. Refresh the row after success or failure. The API does not provide a version precondition, so the UI must not claim protection from a concurrent edit. Batch 2 supersedes display of `creator_id` with the nickname and fallbacks in `openspec/specs/contest-lifecycle-and-access/spec.md`.
 
 ### Approved form adaptations
 
 - Keep the `HomeworkCreate.vue:128–152` MultiSelect and search header. Resolve the input by exact username or student number and keep selected users available between searches.
-- Keep the two original lineup dialogs. Use a single-select for the `tag_id` filter at `HomeworkCreate.vue:310–312`. Leave the unsupported difficulty cells empty. Add time, memory and stack limit columns before Operations in the selected lineup at `HomeworkCreate.vue:237–298`. An empty override inherits the problem limit.
+- Keep the two original lineup dialogs. Use a single-select for the `tag_id` filter at `HomeworkCreate.vue:310–312`. Add time, memory and stack limit columns before Operations in the selected lineup at `HomeworkCreate.vue:237–298`. An empty override inherits the problem limit. Batch 2 supersedes the empty difficulty cells and defines column widths for both dialogs in `openspec/specs/contest-problems-and-collab/spec.md`.
 - Remove the inactive Markdown toolbar Save control at `HomeworkCreate.vue:15–18`. Keep the form's bottom Save button.
-- Keep the original form field positions around `HomeworkCreate.vue:121–153`. Preserve the returned `code_share` and `open_case_result` values when saving, using the server defaults for a new contest.
+- Keep the original form field positions around `HomeworkCreate.vue:121–153` except where Batch 2 moves rank visibility and collaborator controls to the initially collapsed advanced section. Preserve the returned `code_share` and `open_case_result` values when saving, using the server defaults for a new contest. See `openspec/specs/contest-problems-and-collab/spec.md`.
 
 ### Statistics presentation
 
-Map the four legacy summary-card positions to `registered_count`, `active_submitter_count`, `total_submissions`, and `total_ac`. Bind the per-problem table and bar-chart data to the returned problem statistics. Keep the original time-series chart and per-student table areas visually present and empty because there are no corresponding fields. Remove the legacy nonfunctional table actions and do not reuse its hard-coded sample values.
+Map the four legacy summary-card positions to `registered_count`, `active_submitter_count`, `total_submissions`, and `total_ac`. Bind the per-problem table and bar-chart data to the returned problem statistics. Remove the legacy nonfunctional table actions and do not reuse its hard-coded sample values. Batch 2 supersedes the empty time-series and per-student placeholders with the trend and separate restricted student read in `openspec/specs/contest-rank-and-clarifications/spec.md`.
 
 ## Risks / Trade-offs
 
-- [Core update and roster writes are separate requests] → Report each operation result independently, preserve unsaved input on failure, and reload after uncertain outcomes.
+- [Core update and roster writes are separate requests] → Report each operation result independently and preserve unsaved input on failure. Batch 2 supersedes form reload on an uncertain outcome with visible feedback and retained input. See `openspec/specs/contest-lifecycle-and-access/spec.md`.
 - [Visibility update submits a current full contest snapshot without a version token] → Fetch detail immediately before submit, preserve every returned field, refresh after the request, and disclose that concurrent updates are not version-guarded.
 - [Class selection is unavailable] → Keep the approved manual resolution path and visibly report unmatched identifiers before submission.
-- [Two statistics regions have no API data] → Preserve their original positions as empty regions and record them as intentionally unpopulated in the acceptance report.
+- [V08C initially had no data for two statistics regions] → Batch 2 supersedes the blank placeholders and defines availability and access in `openspec/specs/contest-rank-and-clarifications/spec.md`.
 
 ## Migration Plan
 

@@ -1,9 +1,15 @@
+#[path = "polish_classic_block1/admin_problem_catalog.rs"]
+mod admin_problem_catalog;
+#[path = "polish_classic_block1/contest_statistics.rs"]
+mod contest_statistics;
 #[path = "polish_classic_block1/fixture.rs"]
 mod fixture;
 #[path = "polish_classic_block1/projections.rs"]
 mod projections;
 #[path = "polish_classic_block1/rank.rs"]
 mod rank;
+#[path = "polish_classic_block1/student_statistics.rs"]
+mod student_statistics;
 #[path = "polish_classic_block1/window.rs"]
 mod window;
 
@@ -22,6 +28,9 @@ async fn classic_api_projections_and_dual_process_scoreboard() -> TestResult {
         projections::check(&fixture, &client, &a, &data).await?;
         rank::check(&fixture, &client, [&a, &b], &data).await?;
         window::check(&fixture).await?;
+        admin_problem_catalog::check(&fixture, &client, &a).await?;
+        let statistics = contest_statistics::check(&fixture, &client, &a).await?;
+        student_statistics::check(&fixture, &client, &a, statistics).await?;
         a.stop().await?;
         b.stop().await
     })

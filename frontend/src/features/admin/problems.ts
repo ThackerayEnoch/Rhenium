@@ -7,7 +7,7 @@ import {
   listAdminProblems,
   saveAdminProblem,
   type AdminProblem,
-  type ProblemRow,
+  type AdminProblemRow,
   type ProblemWrite,
 } from './problemApi';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
@@ -87,7 +87,7 @@ export function useAdminProblemList() {
   const tags = useAdminQuery(() => listProblemTags());
   const change = useAdminAction();
 
-  async function changeVisibility(row: ProblemRow, next: number) {
+  async function changeVisibility(row: AdminProblemRow, next: number) {
     if (!canEdit.value || next === row.visibility) return;
     await change.run(async () => {
       const detail = await getAdminProblem(row.id);
