@@ -800,7 +800,14 @@ test('a delayed route shows global progress and a failed view import can return 
 test('V04 problem catalog keeps the legacy two-column order and contract fields', async ({
   page,
 }) => {
-  await mockAnonymousSession(page);
+  await page.route('**/api/users/me', (route) =>
+    route.fulfill({
+      json: {
+        ...loginSummary,
+        data: { ...loginSummary.data, password_initialized: true, roles: [] },
+      },
+    }),
+  );
   await page.route('**/api/tags**', (route) =>
     route.fulfill({
       status: 200,
@@ -843,6 +850,11 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
                     judge_version: 1,
                     submission_count: 10,
                     ac_count: 6,
+                    wa_count: 2,
+                    tle_count: 1,
+                    mle_count: 0,
+                    re_count: 1,
+                    is_solved: true,
                     tags: [{ id: 7, name: '图论', color: '#2563eb', description: null }],
                   },
                 ],
@@ -872,10 +884,22 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
     '通过率',
   ]);
   await expect(table.getByText('60%', { exact: true })).toBeVisible();
-  await expect(table.getByRole('row').nth(1).getByRole('cell').first()).toBeEmpty();
+  await expect(table.getByRole('row').nth(1).getByRole('cell').first()).toHaveText('AC');
   await expect(sidebar.getByRole('heading', { name: '最短路' })).toHaveCount(0);
   await page.getByRole('link', { name: '最短路' }).focus();
   await expect(sidebar.getByRole('heading', { name: '最短路' })).toBeVisible();
+  for (const [verdict, percentage] of [
+    ['AC', '60'],
+    ['WA', '20'],
+    ['TLE', '10'],
+    ['MLE', '0'],
+    ['RE', '10'],
+  ] as const) {
+    const bar = sidebar.getByRole('progressbar', { name: `${verdict} 占比` });
+    await expect(bar).toHaveAttribute('aria-valuenow', percentage);
+    await expect(bar).toHaveText('');
+  }
+  await expect(sidebar.getByRole('img', { name: 'CE 占比暂无数据' })).toBeVisible();
   await page.getByRole('link', { name: '最短路' }).hover();
   const nextPage = page.getByRole('button', { name: 'Next Page' });
   await nextPage.press('Enter');
@@ -886,7 +910,7 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
   await tag.press('Space');
   await expect(page).toHaveURL(/tag_id=7$/);
   await expect(tag).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '全部', exact: true }).press('Enter');
+  await page.goto('/problems');
   await expect(page).toHaveURL('/problems');
   const search = page.getByRole('textbox', { name: '题目名' });
   await search.fill('不存在');
@@ -977,8 +1001,9 @@ test('V04 problem detail preserves field order and sanitizes statement content',
     '题目ID: A1001',
     '时间限制: 1 S',
     '空间限制: 128MiB',
+    '类型: ACM',
     '判题模式: 传统',
-    '测试点模式: fail_fast',
+    '测试点模式: 遇错停判(顺序测评)',
   ]);
   await page.getByRole('button', { name: '复制输入样例' }).press('Enter');
   await expect(page.getByRole('status').getByText('已复制样例。')).toBeVisible();

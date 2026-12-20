@@ -75,10 +75,10 @@ export function formatLength(value: number) {
 }
 
 export function formatTimeAgo(value: string) {
-  const seconds = Math.floor((Date.now() - Date.parse(value)) / 1000);
-  if (seconds < 60) return `${seconds}秒前`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}分钟前`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}小时前`;
-  if (seconds < 31536000) return `${Math.floor(seconds / 86400)}天前`;
-  return `${Math.floor(seconds / 31536000)}年前`;
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return '—';
+  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60_000));
+  if (minutes < 60) return `${minutes}分钟前`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h前`;
+  return `${Math.floor(minutes / 1440)}天前`;
 }

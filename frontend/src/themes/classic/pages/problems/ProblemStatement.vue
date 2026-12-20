@@ -39,7 +39,10 @@ type Statement = Pick<
   | 'display_id'
 > &
   Partial<
-    Pick<ProblemDetail, 'judge_mode' | 'judge_case_mode' | 'tags' | 'submission_count' | 'ac_count'>
+    Pick<
+      ProblemDetail,
+      'judge_mode' | 'judge_case_mode' | 'tags' | 'submission_count' | 'ac_count' | 'is_solved'
+    >
   > & {
     languages: readonly Pick<Language, 'id' | 'name'>[];
     stack_limit_mb?: number;
@@ -82,6 +85,21 @@ function judgeModeLabel(mode: string) {
   }
 }
 
+function judgeCaseModeLabel(mode: string) {
+  switch (mode) {
+    case 'fail_fast':
+      return '遇错停判(顺序测评)';
+    case 'all_cases':
+      return '全部评测';
+    default:
+      return mode;
+  }
+}
+
+function isSolved() {
+  return problem.is_solved ?? problem.accepted ?? false;
+}
+
 function formatTime(value: number) {
   return value % 1000 === 0 ? `${value / 1000} S` : `${(value / 1000).toFixed(3)} S`;
 }
@@ -114,6 +132,7 @@ async function copySample(value: string) {
         <Tag class="mr-2" severity="info">题目ID: {{ problem.display_id ?? problem.id }}</Tag>
         <Tag class="mr-2" severity="success">时间限制: {{ formatTime(problem.time_limit_ms) }}</Tag>
         <Tag class="mr-2" severity="danger">空间限制: {{ problem.memory_limit_mb }}MiB</Tag>
+        <Tag class="mr-2" severity="danger">类型: ACM</Tag>
         <Tag
           v-if="contestId !== undefined && problem.stack_limit_mb != null"
           class="mr-2"
@@ -124,8 +143,8 @@ async function copySample(value: string) {
         <Tag v-if="problem.judge_mode" class="mr-2" severity="info"
           >判题模式: {{ judgeModeLabel(problem.judge_mode) }}</Tag
         >
-        <Tag v-if="problem.judge_case_mode" class="mr-2" severity="info"
-          >测试点模式: {{ problem.judge_case_mode }}</Tag
+        <Tag v-if="problem.judge_case_mode" class="mr-2" severity="warn"
+          >测试点模式: {{ judgeCaseModeLabel(problem.judge_case_mode) }}</Tag
         >
       </div>
       <div class="mb-4">
@@ -261,9 +280,11 @@ async function copySample(value: string) {
             }}%
           </span>
         </div>
-        <div v-if="contestId !== undefined" class="flex justify-between items-center mb-6">
+        <div class="flex justify-between items-center mb-6">
           <span class="text-gray-600 font-semibold font-medium">是否AC</span>
-          <span class="text-green-500 font-semibold">{{ problem.accepted ? 'AC' : '' }}</span>
+          <span class="text-green-500 font-semibold" aria-label="当前用户是否AC">{{
+            isSolved() ? '✓' : ''
+          }}</span>
         </div>
         <ProblemSubmission
           :key="problem.id"
@@ -283,7 +304,7 @@ async function copySample(value: string) {
           <template v-for="tag in problem.tags" :key="tag.id">
             <span
               :style="{ backgroundColor: tagColor(tag) }"
-              class="inline-flex items-center text-sm font-bold rounded px-3 py-1 text-white shadow-sm transition-colors hover:brightness-110 max-w-full truncate"
+              class="inline-flex items-center text-sm font-bold rounded px-3 py-1 text-white shadow-sm max-w-full truncate"
             >
               {{ tag.name }}
             </span>

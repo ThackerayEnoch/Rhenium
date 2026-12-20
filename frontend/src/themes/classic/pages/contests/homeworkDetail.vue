@@ -389,15 +389,15 @@ function getProgressBarColor(accuracy: number) {
           </div>
           <div class="flex justify-between items-center m-2">
             <span>完成题数</span>
-            <span></span>
+            <span>{{ homework.solved_count }}</span>
           </div>
           <div class="flex justify-between items-center m-2">
             <span>总题目数</span>
-            <span></span>
+            <span>{{ homework.problem_count }}</span>
           </div>
           <div class="flex justify-between items-center m-2">
             <span>作者</span>
-            <span></span>
+            <span>{{ homework.creator_nickname || homework.creator_username }}</span>
           </div>
           <div class="flex justify-between items-center m-2">
             <span>最近更新</span>

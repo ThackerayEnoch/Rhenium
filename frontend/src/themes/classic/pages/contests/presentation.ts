@@ -31,6 +31,17 @@ export function contestTime(contest: ContestRow, now: number, receivedAt: number
   return Date.parse(contest.server_time) + now - receivedAt;
 }
 
+export function completionPercentage({ solved_count, problem_count }: ContestRow) {
+  return problem_count > 0 ? Number(((solved_count / problem_count) * 100).toFixed(2)) : 0;
+}
+
+export function completionColor(percentage: number) {
+  if (percentage < 40) return 'progress-20';
+  if (percentage < 60) return 'progress-40';
+  if (percentage < 80) return 'progress-60';
+  return 'progress-80';
+}
+
 export function formatDate(value: string) {
   return new Date(value).toLocaleString('zh-CN', {
     year: 'numeric',

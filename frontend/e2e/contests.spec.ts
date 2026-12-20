@@ -18,6 +18,10 @@ const initialContest: Contest = {
   id: 42,
   title: '春季竞赛',
   creator_id: 9,
+  creator_username: 'organizer',
+  creator_nickname: '比赛组织者',
+  problem_count: 2,
+  solved_count: 1,
   access_mode: 'public',
   description: '比赛说明 **正文**',
   is_visible: true,
@@ -122,7 +126,7 @@ async function mockContest(page: Page, initial: Partial<Contest> = {}, signedIn 
 test('old contest hall keeps field positions and uses current search, navigation and paging', async ({
   page,
 }) => {
-  await mockContest(page, {}, false);
+  await mockContest(page);
   await page.goto('/contests');
   await expect(page.getByRole('columnheader')).toHaveText([
     '编号',
@@ -136,9 +140,11 @@ test('old contest hall keeps field positions and uses current search, navigation
     '作者',
   ]);
   const row = page.getByRole('row').filter({ hasText: '春季竞赛' });
-  await expect(row.getByRole('cell').nth(2)).toHaveText('');
-  await expect(row.getByRole('cell').nth(3)).toHaveText('');
-  await expect(row.getByRole('cell').nth(8)).toHaveText('');
+  await expect(row.getByRole('cell').nth(2)).toHaveText('2');
+  const progress = row.getByRole('progressbar', { name: '完成进度' });
+  await expect(progress).toHaveAttribute('aria-valuenow', '50');
+  await expect(progress).toHaveClass(/progress-40/);
+  await expect(row.getByRole('cell').nth(8)).toHaveText('比赛组织者');
   await page.getByPlaceholder('请输入比赛名').fill('春季');
   const request = page.waitForRequest(
     (req) =>
@@ -154,6 +160,9 @@ test('old contest hall keeps field positions and uses current search, navigation
   await expect(page).toHaveURL(/page=2/);
   await page.getByRole('link', { name: '春季竞赛' }).press('Enter');
   await expect(page.getByRole('heading', { name: '比赛简介' })).toBeVisible();
+  await expect(page.getByText('完成题数').locator('..')).toHaveText('完成题数1');
+  await expect(page.getByText('总题目数').locator('..')).toHaveText('总题目数2');
+  await expect(page.getByText('作者', { exact: true }).locator('..')).toHaveText('作者比赛组织者');
   await expect(page.getByRole('link', { name: '比赛', exact: false }).first()).toHaveAttribute(
     'aria-current',
     'page',
