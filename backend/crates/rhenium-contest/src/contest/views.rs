@@ -23,6 +23,7 @@ struct ContestInfoRow {
     is_visible: bool,
     start_time: UtcDateTime,
     end_time: UtcDateTime,
+    updated_at: UtcDateTime,
     problem_count: i64,
     hide_admin_in_rank: bool,
     open_case_result: bool,
@@ -57,7 +58,7 @@ struct ContestInfoStatic {
 async fn info_row(conn: &mut PgConnection, id: ContestId) -> AppResult<Option<ContestInfoRow>> {
     sqlx::query_as(
         "SELECT c.title, c.description, c.password_hash IS NOT NULL AS has_password, c.hide_admin_in_rank,
-          c.open_case_result, c.code_share, c.creator_id, c.access_mode, c.is_visible, c.start_time, c.end_time,
+          c.open_case_result, c.code_share, c.creator_id, c.access_mode, c.is_visible, c.start_time, c.end_time, c.updated_at,
           COALESCE(u.username, '') AS creator_username,
           COALESCE(u.nickname, '') AS creator_nickname,
           (SELECT COUNT(*) FROM contest_problem cp WHERE cp.contest_id = c.id) AS problem_count
@@ -193,6 +194,7 @@ pub(super) async fn overview(
             is_visible: row.is_visible,
             start_time: row.start_time,
             end_time: row.end_time,
+            updated_at: row.updated_at,
             phase,
             has_password: row.has_password,
             is_registered: access.enrolled,
@@ -270,6 +272,7 @@ pub(super) async fn admin_detail(
             is_visible: access.is_visible,
             start_time: access.start_time,
             end_time: access.end_time,
+            updated_at: row.updated_at,
             phase: access.phase(now),
             has_password: row.has_password,
             is_registered: access.enrolled,

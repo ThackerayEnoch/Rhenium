@@ -71,7 +71,7 @@ menu:
 	./scripts/rhenium.sh
 
 dev-api:
-	cargo run --manifest-path backend/Cargo.toml -p rhenium-api
+	cargo run --manifest-path backend/Cargo.toml -p rhenium-api --bin rhenium-api
 
 dev-judger:
 	cargo run --manifest-path backend/Cargo.toml -p rhenium-judger

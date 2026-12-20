@@ -92,6 +92,35 @@ impl utoipa::PartialSchema for JudgeStatus {
 
 impl ToSchema for JudgeStatus {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ProblemUserStatus {
+    Ac,
+    Wa,
+    Tle,
+    Mle,
+    Re,
+    Ce,
+}
+
+impl ProblemUserStatus {
+    pub fn from_problem_submission(status: JudgeStatus) -> Self {
+        Self::from_contest_submission(status).unwrap_or(Self::Re)
+    }
+
+    pub const fn from_contest_submission(status: JudgeStatus) -> Option<Self> {
+        match status {
+            JudgeStatus::Accepted => Some(Self::Ac),
+            JudgeStatus::WrongAnswer => Some(Self::Wa),
+            JudgeStatus::TimeLimitExceeded => Some(Self::Tle),
+            JudgeStatus::MemoryLimitExceeded => Some(Self::Mle),
+            JudgeStatus::RuntimeError => Some(Self::Re),
+            JudgeStatus::CompileError => Some(Self::Ce),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JudgeCaseMode {
@@ -299,7 +328,36 @@ mod internal_contract_tests {
 
 #[cfg(test)]
 mod judge_status_tests {
-    use super::JudgeStatus;
+    use super::{JudgeStatus, ProblemUserStatus};
+
+    #[test]
+    fn problem_status_maps_only_the_six_display_verdicts_in_contests() {
+        let cases = [
+            (JudgeStatus::Accepted, Some("AC")),
+            (JudgeStatus::WrongAnswer, Some("WA")),
+            (JudgeStatus::TimeLimitExceeded, Some("TLE")),
+            (JudgeStatus::MemoryLimitExceeded, Some("MLE")),
+            (JudgeStatus::RuntimeError, Some("RE")),
+            (JudgeStatus::CompileError, Some("CE")),
+            (JudgeStatus::Cancelled, None),
+            (JudgeStatus::PresentationError, None),
+            (JudgeStatus::SystemError, None),
+            (JudgeStatus::Pending, None),
+            (JudgeStatus::Compiling, None),
+            (JudgeStatus::Judging, None),
+            (JudgeStatus::SubmittedFailed, None),
+        ];
+        for (verdict, expected) in cases {
+            assert_eq!(
+                serde_json::to_value(ProblemUserStatus::from_contest_submission(verdict)).ok(),
+                Some(serde_json::json!(expected))
+            );
+            assert_eq!(
+                serde_json::to_value(ProblemUserStatus::from_problem_submission(verdict)).ok(),
+                Some(serde_json::json!(expected.unwrap_or("RE")))
+            );
+        }
+    }
 
     #[test]
     fn all_status_codes_round_trip_as_json_integers() {

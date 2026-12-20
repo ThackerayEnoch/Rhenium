@@ -57,3 +57,10 @@ Migration `db/migrations/0006_cache_version_epochs.sql` MUST create `cache_epoch
 #### Scenario: Apply the cache epoch and revocation outbox migration on an existing database
 - **WHEN** migration `0006_cache_version_epochs.sql` runs after `0005_problem_id_start_1000.sql`
 - **THEN** `cache_epoch` exists with composite primary key `(scope, entity_id)` and all singleton scopes initialized at `version = 1`, and `session_revocation_outbox` exists with index `idx_session_revocation_outbox_due` without altering existing tables
+
+### Requirement: Submissions are indexed by user, problem, and descending id for latest-attempt lookups
+Migration `db/migrations/0007_submission_user_problem_idx.sql` MUST idempotently create index `idx_submission_user_problem_id` on `submission (user_id, problem_id, id DESC)` without altering existing tables or rows.
+
+#### Scenario: Apply the submission user-problem index migration
+- **WHEN** migration `0007_submission_user_problem_idx.sql` runs after `0006_cache_version_epochs.sql` on an empty or existing database
+- **THEN** `submission` has index `idx_submission_user_problem_id` covering `(user_id, problem_id, id DESC)` and existing rows remain unchanged

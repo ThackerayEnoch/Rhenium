@@ -9,7 +9,7 @@ pub use error::{AppError, AppResult, ErrorCode, InternalErrorDiagnostic};
 
 pub use judge::{
     InternalJudgeCaseResult, InternalJudgeCaseSpec, InternalJudgeResult, InternalJudgeTask,
-    JudgeCaseMode, JudgeResultState, JudgeStatus,
+    JudgeCaseMode, JudgeResultState, JudgeStatus, ProblemUserStatus,
 };
 pub use pagination::{
     normalize_search_keyword, CursorPageData, CursorPageQuery, NormalizedPage, PageQuery,

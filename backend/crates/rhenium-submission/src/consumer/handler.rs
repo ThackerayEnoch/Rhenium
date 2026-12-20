@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use rhenium_core::{
-    AppError, AppResult, ContestId, InternalJudgeResult, JudgeResultState, JudgeStatus, ProblemId,
-    UserId, UtcDateTime,
+    AppError, AppResult, InternalJudgeResult, JudgeResultState, JudgeStatus, ProblemId, UserId,
+    UtcDateTime,
 };
 use rhenium_infra::{
     cache::{CacheClient, JudgeStatusCache},
@@ -17,7 +17,6 @@ use crate::shared::{decode_status, invalidate_statistics, lock_statistics_inputs
 pub(super) struct SubmissionFact {
     pub user_id: UserId,
     pub problem_id: ProblemId,
-    pub contest_id: Option<ContestId>,
     pub created_at: UtcDateTime,
 }
 
@@ -93,7 +92,7 @@ pub(super) async fn process(
                 cached.time_ms = Some(result.time_ms.unwrap_or_default());
                 cached.memory_kb = Some(result.memory_kb.unwrap_or_default());
                 log_cache_error(&result, cache.finish_pending_submission(&cached).await);
-                invalidate_statistics(cache, [fact.user_id], fact.contest_id).await;
+                invalidate_statistics(cache, [fact.user_id], []).await;
                 if result.status == JudgeStatus::SystemError {
                     let mut record = SystemErrorRecord::new(
                         ErrorService::Judger,
@@ -167,7 +166,7 @@ async fn finish(pool: &PgPool, result: &InternalJudgeResult) -> AppResult<Option
     let fact: Option<SubmissionFact> = sqlx::query_as(
         "UPDATE submission SET status = $3, time_ms = $4, memory_kb = $5, error_message = $6, judger_node = $7
           WHERE id = $1 AND judge_version = $2 AND status IN (5, 6, 7)
-          RETURNING user_id, problem_id, contest_id, created_at",
+          RETURNING user_id, problem_id, created_at",
     ).bind(result.submit_id).bind(result.submission_judge_version).bind(result.status.as_i16())
         .bind(result.time_ms.unwrap_or_default()).bind(result.memory_kb.unwrap_or_default())
         .bind(result.error_message.as_deref().or(result.compile_output.as_deref())).bind(&result.judger_node)
@@ -176,10 +175,8 @@ async fn finish(pool: &PgPool, result: &InternalJudgeResult) -> AppResult<Option
         lock_statistics_inputs(&mut tx, &[fact.problem_id], &[fact.user_id]).await?;
         upsert_cases(&mut tx, result).await?;
         stats::update(&mut tx, result, fact).await?;
-    }
-    if let Some(fact) = &fact {
-        let contests = fact.contest_id.into_iter().collect::<Vec<_>>();
-        crate::shared::bump_statistics_epochs(&mut tx, &[fact.user_id], &contests).await?;
+        // Ordinary verdicts become visible on the scoreboard when its window expires.
+        crate::shared::bump_statistics_epochs(&mut tx, &[fact.user_id], &[]).await?;
     }
     tx.commit().await.map_err(AppError::internal)?;
     Ok(fact)

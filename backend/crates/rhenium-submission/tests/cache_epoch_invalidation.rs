@@ -181,10 +181,10 @@ async fn check_epochs() -> TestResult {
     assert_eq!(state().await?, (1, initial, 0, 0));
     publish(target, 1).await?;
     barrier().await?;
-    assert_eq!(state().await?, (1, accepted, 1, 1));
+    assert_eq!(state().await?, (1, accepted, 1, 0));
     publish(target, 1).await?;
     barrier().await?;
-    assert_eq!(state().await?, (1, accepted, 1, 1));
+    assert_eq!(state().await?, (1, accepted, 1, 0));
 
     let rejudge = async || {
         http(
@@ -199,24 +199,24 @@ async fn check_epochs() -> TestResult {
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["data"]["total_count"], 1);
     assert_eq!(body["data"]["failed_count"], 0);
-    assert_eq!(state().await?, (2, initial, 2, 2));
+    assert_eq!(state().await?, (2, initial, 2, 1));
     publish(target, 1).await?;
     barrier().await?;
-    assert_eq!(state().await?, (2, initial, 2, 2));
+    assert_eq!(state().await?, (2, initial, 2, 1));
     publish(target, 2).await?;
     barrier().await?;
-    assert_eq!(state().await?, (2, accepted, 3, 3));
+    assert_eq!(state().await?, (2, accepted, 3, 1));
 
     // The rank write fails after the profile update, forcing the whole rejudge transaction to roll back.
     sqlx::query(
         "ALTER TABLE cache_epoch ADD CONSTRAINT fixture_reject_next_rank
-                 CHECK (scope <> 'contest_rank' OR version < 4)",
+                 CHECK (scope <> 'contest_rank' OR version < 2)",
     )
     .execute(&db)
     .await?;
     let (status, _) = rejudge().await?;
     assert_ne!(status, 200);
-    assert_eq!(state().await?, (2, accepted, 3, 3));
+    assert_eq!(state().await?, (2, accepted, 3, 1));
     api.kill().await?;
     fixture_guard.rollback().await?;
     Ok(())

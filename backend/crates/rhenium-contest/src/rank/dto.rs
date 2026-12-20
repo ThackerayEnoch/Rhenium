@@ -21,6 +21,8 @@ pub struct RankCellDto {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct RankRowDto {
     pub user_id: UserId,
+    pub username: String,
+    pub nickname: String,
     pub solved_count: usize,
     pub total_penalty_mins: i64,
     pub last_ac_at: Option<UtcDateTime>,
@@ -30,6 +32,8 @@ pub struct RankRowDto {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ContestRankDto {
     pub server_time: UtcDateTime,
+    pub cached_at: UtcDateTime,
+    pub cache_expires_at: UtcDateTime,
     pub problems: Vec<RankProblemDto>,
     pub rows: Vec<RankRowDto>,
 }

@@ -286,7 +286,7 @@ impl<'a> RedisKey<'a> {
                 }
             }
 
-            Self::ContestRank(_) => TtlPolicy::Fixed(Duration::from_secs(15)),
+            Self::ContestRank(_) => TtlPolicy::Fixed(Duration::from_secs(5)),
             Self::ContestEndNotified(_) => TtlPolicy::Fixed(Duration::from_secs(86_400)),
             Self::JudgePendingQueue => TtlPolicy::KeepTtl,
             Self::SubmissionCooldown(_) => TtlPolicy::Fixed(Duration::from_secs(3)),
@@ -349,7 +349,7 @@ mod tests {
         let id = rhenium_core::ContestId(NonZeroI64::MIN);
         assert!(matches!(
             RedisKey::ContestRank(id).default_ttl(),
-            TtlPolicy::Fixed(ttl) if ttl == Duration::from_secs(15)
+            TtlPolicy::Fixed(ttl) if ttl == Duration::from_secs(5)
         ));
     }
 

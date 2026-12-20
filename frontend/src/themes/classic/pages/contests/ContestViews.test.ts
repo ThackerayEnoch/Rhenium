@@ -1,0 +1,304 @@
+import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
+import { createApp, h, nextTick, ref, type App, type VNode } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import PrimeVue from 'primevue/config';
+import ToastService from 'primevue/toastservice';
+import type { components } from '@/api/generated/schema';
+import { authApi } from '@/features/auth/api';
+import { authSessionKey } from '@/features/auth/injection';
+import { createAuthSession } from '@/features/auth/session';
+import type { Contest } from '@/features/contests/api';
+import HomeworkDetail from './homeworkDetail.vue';
+import ProblemsComponent from './ProblemsComponent.vue';
+import RankingComponent from './RankingComponent.vue';
+
+const fetchResponse = vi.hoisted(() => {
+  const mock = vi.fn<(request: Request) => Promise<Response>>();
+  vi.stubGlobal('fetch', mock);
+  return mock;
+});
+
+const rank: components['schemas']['ContestRankDto'] = {
+  cached_at: '2026-12-20T10:00:00.000Z',
+  server_time: '2026-12-20T10:00:00.000Z',
+  cache_expires_at: '2026-12-20T10:00:02.500Z',
+  problems: [],
+  rows: [
+    {
+      user_id: 5,
+      username: 'alice',
+      nickname: 'Alice',
+      problems: [],
+      solved_count: 0,
+      total_penalty_mins: 0,
+    },
+  ],
+};
+
+let app: App | undefined;
+let root: HTMLElement | undefined;
+
+function unmount() {
+  app?.unmount();
+  root?.remove();
+  app = undefined;
+}
+
+function response(data: unknown) {
+  return Response.json({ code: 'OK', message: 'success', trace_id: 'test', data });
+}
+
+async function mountContest(path: string, render: () => VNode) {
+  const placeholder = { render: () => null };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/contests/:contestId', name: 'Contest', component: placeholder },
+      { path: '/contests/:contestId/rank', name: 'ContestRank', component: placeholder },
+      { path: '/contests/:contestId/problems', name: 'ContestProblems', component: placeholder },
+      {
+        path: '/contests/:contestId/problems/:seq',
+        name: 'ContestProblem',
+        component: placeholder,
+      },
+      {
+        path: '/contests/:contestId/submissions',
+        name: 'ContestSubmissions',
+        component: placeholder,
+      },
+      {
+        path: '/contests/:contestId/announcements',
+        name: 'ContestAnnouncements',
+        component: placeholder,
+      },
+      {
+        path: '/contests/:contestId/clarifications',
+        name: 'Clarifications',
+        component: placeholder,
+      },
+    ],
+  });
+  await router.push(path);
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp({ render })
+    .use(router)
+    .use(PrimeVue)
+    .use(ToastService)
+    .provide(authSessionKey, createAuthSession(authApi));
+  app.mount(container);
+  return container;
+}
+
+function refreshButton(page: HTMLElement) {
+  const button = Array.from(page.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === '刷新',
+  );
+  if (!button) throw new Error('Refresh button is missing');
+  return button;
+}
+
+afterEach(() => {
+  unmount();
+  vi.useRealTimers();
+  fetchResponse.mockReset();
+});
+
+afterAll(() => vi.unstubAllGlobals());
+
+it('shows the ranked user’s username and nickname in their respective columns', async () => {
+  fetchResponse.mockImplementation(async () => response(rank));
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: 1, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.querySelector('tbody tr')).not.toBeNull());
+  expect(Array.from(page.querySelectorAll('thead th')).map((cell) => cell.textContent)).toEqual([
+    '排名',
+    '用户名',
+    '姓名',
+    '总时间',
+    'AC',
+  ]);
+  expect(
+    Array.from(page.querySelectorAll('tbody td'))
+      .slice(0, 3)
+      .map((cell) => cell.textContent),
+  ).toEqual(['1', 'alice', 'Alice']);
+});
+
+it('blocks refresh during the server-relative countdown and fetches again after expiry', async () => {
+  vi.useFakeTimers({ now: new Date('2000-01-01T00:00:00Z') });
+  fetchResponse.mockImplementation(async () => response(rank));
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: 1, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.querySelector('tbody tr')).not.toBeNull());
+  expect(page.textContent).toContain('数据更新倒计时: 3秒');
+  expect(refreshButton(page).disabled).toBe(true);
+  refreshButton(page).click();
+  expect(fetchResponse).toHaveBeenCalledTimes(1);
+
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(page.textContent).toContain('数据更新倒计时: 2秒');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(page.textContent).toContain('数据更新倒计时: 1秒');
+  expect(refreshButton(page).disabled).toBe(true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(page.textContent).toContain('可获取最新数据');
+  expect(refreshButton(page).disabled).toBe(false);
+
+  refreshButton(page).click();
+  expect(fetchResponse).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
+  expect(refreshButton(page).disabled).toBe(true);
+});
+
+it.each([
+  { cache_expires_at: undefined },
+  { cache_expires_at: 'invalid' },
+  { server_time: undefined },
+  { server_time: 'invalid' },
+  { cache_expires_at: '2026-12-20T09:59:59.000Z' },
+])('allows refresh immediately for expired or unusable metadata %j', async (metadata) => {
+  vi.useFakeTimers();
+  fetchResponse.mockImplementation(async () => response({ ...rank, ...metadata }));
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: 1, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.textContent).toContain('可获取最新数据'));
+  expect(page.textContent).not.toMatch(/NaN|数据更新倒计时/);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(refreshButton(page).disabled).toBe(false);
+  refreshButton(page).click();
+  expect(fetchResponse).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(refreshButton(page).disabled).toBe(false));
+});
+
+it('clears the old countdown on contest switch and ignores a superseded rank response', async () => {
+  vi.useFakeTimers();
+  let releaseOldResponse: (value: Response) => void = () => {};
+  const oldResponse = new Promise<Response>((resolve) => {
+    releaseOldResponse = resolve;
+  });
+  fetchResponse
+    .mockResolvedValueOnce(response(rank))
+    .mockReturnValueOnce(oldResponse)
+    .mockResolvedValueOnce(
+      response({
+        ...rank,
+        cache_expires_at: '2026-12-20T10:00:05.000Z',
+        rows: rank.rows.map((row) => ({ ...row, username: 'carol' })),
+      }),
+    );
+  const contestId = ref(1);
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: contestId.value, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
+  expect(vi.getTimerCount()).toBe(1);
+
+  contestId.value = 2;
+  await nextTick();
+  expect(fetchResponse.mock.calls[1]?.[0].url).toContain('/api/contests/2/rank');
+  expect(page.textContent).toContain('加载排行榜中');
+  expect(vi.getTimerCount()).toBe(0);
+
+  contestId.value = 3;
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 5秒'));
+  expect(fetchResponse.mock.calls[2]?.[0].url).toContain('/api/contests/3/rank');
+  releaseOldResponse(response(rank));
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(page.textContent).toContain('carol');
+  expect(page.textContent).toContain('数据更新倒计时: 3秒');
+  expect(refreshButton(page).disabled).toBe(true);
+});
+
+it('removes the active rank countdown timer when the page unmounts', async () => {
+  vi.useFakeTimers();
+  fetchResponse.mockResolvedValueOnce(response(rank));
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: 1, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
+  expect(vi.getTimerCount()).toBe(1);
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('shows all six verdict colors and leaves unavailable attempt statuses blank', async () => {
+  const statuses = ['AC', 'WA', 'TLE', 'MLE', 'RE', 'CE', null, undefined] as const;
+  const lineup: components['schemas']['ContestProblemDto'][] = statuses.map((status, index) => ({
+    problem_id: index + 10,
+    display_seq: index,
+    title: `比赛题目 ${index}`,
+    time_limit_ms: 1000,
+    memory_limit_mb: 128,
+    stack_limit_mb: 64,
+    submission_count: 10,
+    ac_count: 1,
+    progress: status === 'AC' ? 'accepted' : 'attempted',
+    user_status: status,
+  }));
+  fetchResponse.mockResolvedValueOnce(response(lineup));
+  const page = await mountContest('/contests/1/problems', () =>
+    h(ProblemsComponent, { contestId: 1 }),
+  );
+  await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(statuses.length));
+  const tags = Array.from(page.querySelectorAll('tbody td:first-child')).map((cell) =>
+    cell.querySelector<HTMLElement>('.p-tag'),
+  );
+  expect(tags.map((tag) => tag?.textContent)).toEqual([
+    'AC',
+    'WA',
+    'TLE',
+    'MLE',
+    'RE',
+    'CE',
+    undefined,
+    undefined,
+  ]);
+  expect(tags[0]?.classList.contains('p-tag-success')).toBe(true);
+  expect(tags[1]?.classList.contains('p-tag-danger')).toBe(true);
+  expect(tags.slice(2, 6).map((tag) => tag?.style.backgroundColor)).toEqual([
+    '#000',
+    '#000',
+    '#9c3dcd',
+    '#facc15',
+  ]);
+});
+
+it('shows the formatted last update of the contest in the overview', async () => {
+  const contest: Contest = {
+    id: 1,
+    title: '测试比赛',
+    creator_id: 5,
+    creator_username: 'alice',
+    creator_nickname: 'Alice',
+    access_mode: 'public',
+    phase: 'ended',
+    start_time: '2026-12-19T08:00:00Z',
+    end_time: '2026-12-19T10:00:00Z',
+    server_time: '2026-12-21T12:00:00Z',
+    updated_at: new Date(2026, 11, 20, 12, 34, 56).toISOString(),
+    can_edit_core: false,
+    can_manage: false,
+    can_join: false,
+    is_registered: true,
+    is_visible: true,
+    has_password: false,
+    participant_count: 1,
+    problem_count: 1,
+    solved_count: 1,
+    code_share: false,
+    open_case_result: false,
+    languages: [],
+  };
+  fetchResponse.mockResolvedValueOnce(response(contest));
+  const page = await mountContest('/contests/1', () => h(HomeworkDetail));
+  await vi.waitFor(() => expect(page.textContent).toContain('最近更新'));
+  const label = Array.from(page.querySelectorAll('span')).find(
+    (element) => element.textContent === '最近更新',
+  );
+  expect(label?.nextElementSibling?.textContent).toBe('2026-12-20 12:34:56');
+});

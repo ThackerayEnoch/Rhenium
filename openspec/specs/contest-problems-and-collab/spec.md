@@ -14,11 +14,15 @@ Core contest updates (`PUT /api/admin/contests/{id}`) and collaborator updates (
 - **THEN** the announcement creation succeeds with `operation_log`, while the core contest update is rejected with HTTP 403 `ErrorCode::PermResourceOwnershipRequired`
 
 ### Requirement: Contest problem lineup enforces non-empty language intersection and serves contest-scoped overrides
-Saving a contest MUST verify non-empty enabled language intersection (`400 ValidationFailed`), bump `contest_meta`/`contest_problem_proj` in-tx, and invalidate `ContestProblemLimits` post-commit. `GET /api/contests/{id}/problems` and `/problems/{seq}` MUST serve authorized viewers via locked static caches with `COALESCE` overrides and intersected languages (`B5-独审-03` list DTO tracked separately), omitting `spj_code`, `compile_command`, and requester fields.
+Saving a contest MUST verify non-empty enabled language intersection (`400 ValidationFailed`), bump `contest_meta`/`contest_problem_proj` in-tx, and invalidate `ContestProblemLimits` post-commit. `GET /api/contests/{id}/problems` and `/problems/{seq}` MUST serve locked static caches with `COALESCE` overrides and intersected languages, keeping requester fields out of shared caches while overlaying caller `progress` and `user_status` on `/problems`.
 
 #### Scenario: Hidden problem bound to a running contest is readable by enrolled participants with overridden limits
 - **WHEN** an enrolled participant requests `GET /api/contests/{id}/problems/0` during a running contest for a problem with `visibility = 2` and a contest `time_limit_ms` override
 - **THEN** the API returns HTTP 200 from the locked contest problem static cache with overridden `time_limit_ms`, intersected enabled languages, and no `spj_code` or `compile_command`
+
+#### Scenario: Contest problem lineup overlays per-caller in-window user_status without mapping non-6 statuses
+- **WHEN** an authenticated caller requests `GET /api/contests/{id}/problems` having (a) an in-window `Accepted` followed by `WrongAnswer` or `Pending` on P1, (b) latest in-window status `TimeLimitExceeded` on P2 without AC, (c) an earlier in-window `WrongAnswer` followed by latest `Pending` or `SystemError` on P3 without AC, and (d) no in-window submissions on P4
+- **THEN** `user_status` is `"AC"` for P1, `"TLE"` for P2, `null` for P3, and `null` for P4 (selecting the single latest in-window row before mapping in the same snapshot as `accepted`) while `progress` remains backward-compatible and shared `ContestProblemListStatic` stays requester-free
 
 #### Scenario: Updating a bound problem invalidates contest problem projections atomically
 - **WHEN** an administrator edits a problem via `PUT /api/admin/problems/{pid}` that is bound in `contest_problem` for contest `C`
@@ -34,3 +38,10 @@ Contest staff (`FullManage` or `Collaborator`) MUST be able to create, update, a
 #### Scenario: Authorized contest creator uploads a contest description image
 - **WHEN** a user with `contest:create` uploads a valid image to `POST /api/admin/uploads/contest`
 - **THEN** the file is written under `upload/contest/<uuid>.<ext>`, audited in `operation_log`, and returned as `/api/uploads/contest/<uuid>.<ext>`
+
+### Requirement: Classic contest problem list renders 6-color attempt status tags
+The Classic contest problem list MUST render `ContestProblemDto.user_status` using the shared 6-color attempt Tag palette (`AC` green, `WA` red, `TLE`/`MLE` black, `RE` purple, `CE` yellow) and render no Tag when `user_status` is `null`.
+
+#### Scenario: Classic contest problem list renders per-problem user status
+- **WHEN** `ProblemsComponent.vue` renders contest problems with `user_status` values `"AC"`, `"MLE"`, and `null`
+- **THEN** it displays a green `AC` Tag, a black `MLE` Tag, and no Tag respectively

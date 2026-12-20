@@ -1,0 +1,133 @@
+import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
+import { createApp, type App } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import PrimeVue from 'primevue/config';
+import ToastService from 'primevue/toastservice';
+import { authApi } from '@/features/auth/api';
+import { authSessionKey } from '@/features/auth/injection';
+import { createAuthSession } from '@/features/auth/session';
+import type { JudgeStatus, Submission, SubmissionDetail } from '@/features/submissions/api';
+import StatusIndex from './StatusIndex.vue';
+import StatusDetail from './StatusDetail.vue';
+
+const fetchResponse = vi.hoisted(() => {
+  const mock = vi.fn<(request: Request) => Promise<Response>>();
+  vi.stubGlobal('fetch', mock);
+  return mock;
+});
+
+const legacyLanguage = 'C++ 11 (Legacy)';
+const submission: Submission = {
+  submit_id: 1,
+  problem_id: 9,
+  problem_title: '题目九',
+  user_id: 5,
+  username: 'alice',
+  nickname: 'Alice',
+  language_id: 48,
+  language_name: legacyLanguage,
+  status: 0,
+  time_ms: 5,
+  memory_kb: 256,
+  code_bytes: 32,
+  created_at: '2026-01-01T00:00:00Z',
+};
+
+let app: App | undefined;
+let root: HTMLElement | undefined;
+
+async function mountStatus(path: string, responses: Record<string, unknown>) {
+  fetchResponse.mockImplementation(async (request) => {
+    const pathname = new URL(request.url, 'http://localhost').pathname;
+    if (!(pathname in responses)) throw new Error(`Unexpected request: ${pathname}`);
+    return Response.json({
+      code: 'OK',
+      message: 'success',
+      trace_id: 'test',
+      data: responses[pathname],
+    });
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/submissions', name: 'Submissions', component: StatusIndex },
+      { path: '/submissions/:submissionId', name: 'Submission', component: StatusDetail },
+      { path: '/problems/:problemId', name: 'Problem', component: StatusIndex },
+      { path: '/users/:userId', name: 'User', component: StatusIndex },
+    ],
+  });
+  await router.push(path);
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp(path === '/submissions' ? StatusIndex : StatusDetail)
+    .use(router)
+    .use(PrimeVue)
+    .use(ToastService)
+    .provide(authSessionKey, createAuthSession(authApi));
+  app.mount(container);
+  return container;
+}
+
+afterEach(() => {
+  app?.unmount();
+  root?.remove();
+  fetchResponse.mockReset();
+});
+
+afterAll(() => vi.unstubAllGlobals());
+
+it('shows nicknames and historical language names with username and catalog fallbacks', async () => {
+  const page = await mountStatus('/submissions', {
+    '/api/submissions': {
+      items: [
+        submission,
+        {
+          ...submission,
+          submit_id: 2,
+          user_id: 6,
+          username: 'bob',
+          nickname: '',
+          language_id: 7,
+          language_name: '',
+        },
+      ],
+      has_more: false,
+    },
+    '/api/languages': [{ id: 7, name: 'Python 3' }],
+  });
+  await vi.waitFor(() => {
+    expect(page.querySelector('a[href="/users/5"]')?.textContent).toBe('Alice');
+    expect(page.querySelector('a[href="/users/6"]')?.textContent).toBe('bob');
+    expect(page.querySelector('a[href="/submissions/1"]')?.textContent).toBe(legacyLanguage);
+    expect(page.querySelector('a[href="/submissions/2"]')?.textContent).toBe('Python 3');
+  });
+});
+
+it.each([
+  { status: 0, languageId: 48, languageName: legacyLanguage, expected: legacyLanguage },
+  { status: -2, languageId: 48, languageName: legacyLanguage, expected: legacyLanguage },
+  { status: 0, languageId: 7, languageName: '', expected: 'Python 3' },
+] satisfies { status: JudgeStatus; languageId: number; languageName: string; expected: string }[])(
+  'shows $expected in the details for verdict $status',
+  async ({ status, languageId, languageName, expected }) => {
+    const detail: SubmissionDetail = {
+      ...submission,
+      status,
+      language_id: languageId,
+      language_name: languageName,
+      can_view_code: false,
+      can_view_cases: false,
+      can_view_error: false,
+    };
+    const page = await mountStatus('/submissions/1', {
+      '/api/submissions/1': detail,
+      '/api/problems/9': { title: submission.problem_title },
+      '/api/users/5': { nickname: submission.nickname },
+      '/api/languages': [{ id: 7, name: 'Python 3' }],
+    });
+    await vi.waitFor(() => {
+      expect(page.textContent?.replace(/\s+/g, ' ')).toContain(`语言: ${expected} 作者:`);
+    });
+  },
+);

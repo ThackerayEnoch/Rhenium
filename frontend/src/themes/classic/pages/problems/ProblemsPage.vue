@@ -13,6 +13,7 @@ import { acceptancePercentage, tagColor, useProblemCatalog } from '@/features/pr
 import { PROBLEM_PAGE_SIZE } from '@/features/problems/state';
 import EmptyState from '@/shared/EmptyState.vue';
 import LoadingState from '@/shared/LoadingState.vue';
+import { attemptStatusTag, verdictColors } from '../../shared/attemptStatus';
 
 const {
   rows,
@@ -33,19 +34,23 @@ const {
 
 const selectedId = ref<number>();
 const selectedProblem = computed(() => rows.value.find((row) => row.id === selectedId.value));
-const verdicts = [
-  { label: 'AC', field: 'ac_count', severity: 'success', color: '#10b981' },
-  { label: 'WA', field: 'wa_count', severity: 'danger', color: '#f56c6c' },
-  { label: 'TLE', field: 'tle_count', severity: 'contrast', color: '#000' },
-  { label: 'MLE', field: 'mle_count', severity: 'contrast', color: '#000' },
-  { label: 'RE', field: 're_count', severity: 'secondary', color: '#9c3dcd' },
+const verdictFields = [
+  ['AC', 'ac_count'],
+  ['WA', 'wa_count'],
+  ['TLE', 'tle_count'],
+  ['MLE', 'mle_count'],
+  ['RE', 're_count'],
+  ['CE', 'ce_count'],
 ] as const;
 
-function verdictPercentage(field: (typeof verdicts)[number]['field']) {
+const verdicts = computed(() => {
   const row = selectedProblem.value;
-  if (!row || row.submission_count <= 0) return 0;
-  return (row[field] / row.submission_count) * 100;
-}
+  return verdictFields.map(([label, field]) => {
+    const percentage =
+      row && row.submission_count > 0 ? ((row[field] ?? 0) / row.submission_count) * 100 : 0;
+    return { label, percentage, text: `${percentage.toFixed(2)}%`, showValue: percentage >= 20 };
+  });
+});
 
 function selectRow(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
@@ -134,7 +139,10 @@ function onPage(event: DataTablePageEvent) {
           <Column header="状态" style="width: 5%">
             <template #body="slotProps">
               <div class="flex-1 text-center font-bold">
-                <Tag v-if="slotProps.data.is_solved" severity="success" value="AC" />
+                <Tag
+                  v-if="slotProps.data.user_status != null"
+                  v-bind="attemptStatusTag(slotProps.data.user_status)"
+                />
               </div>
             </template>
           </Column>
@@ -197,7 +205,6 @@ function onPage(event: DataTablePageEvent) {
     >
       <!-- 原统计卡片保持原有结构 -->
       <div class="card p-4 mb-4 bg-white dark:bg-gray-800 shadow-md">
-        <!-- 原有所有进度条内容保持不变 -->
         <h2 class="text-xl font-bold text-center mb-4">
           {{ selectedProblem?.title ?? '请点击或悬停鼠标至问题行查看提交状态' }}
         </h2>
@@ -207,31 +214,37 @@ function onPage(event: DataTablePageEvent) {
             :key="verdict.label"
             class="flex items-center justify-between"
           >
-            <Tag
-              :value="verdict.label"
-              :severity="verdict.severity"
-              :style="
-                verdict.severity === 'contrast' || verdict.label === 'RE'
-                  ? { backgroundColor: verdict.color, color: '#fff' }
-                  : undefined
-              "
-              class="mr-2 w-12 shrink-0 text-center"
-            />
-            <ProgressBar
-              :value="verdictPercentage(verdict.field)"
-              :show-value="false"
-              :aria-label="`${verdict.label} 占比`"
-              :style="{ '--verdict-color': verdict.color }"
-              class="w-full verdict-progress"
-            />
-          </div>
-          <div class="flex items-center justify-between">
-            <Tag value="CE" severity="warn" class="mr-2 w-12 shrink-0 text-center" />
-            <span
-              role="img"
-              aria-label="CE 占比暂无数据"
-              class="h-5 w-full rounded-md bg-yellow-100 dark:bg-yellow-900/40"
-            ></span>
+            <Tag v-bind="attemptStatusTag(verdict.label)" class="mr-2 w-12 shrink-0 text-center" />
+            <div class="relative w-full">
+              <ProgressBar
+                :value="verdict.percentage"
+                :show-value="verdict.showValue"
+                :aria-label="`${verdict.label} 占比`"
+                :aria-valuetext="verdict.text"
+                :style="{ '--verdict-color': verdictColors[verdict.label] }"
+                class="verdict-progress"
+              >
+                <span
+                  class="text-xs tabular-nums"
+                  :class="
+                    ['AC', 'WA', 'CE'].includes(verdict.label) ? 'text-gray-900' : 'text-white'
+                  "
+                  >{{ verdict.text }}</span
+                >
+              </ProgressBar>
+              <div
+                v-if="!verdict.showValue"
+                aria-hidden="true"
+                class="absolute inset-0 grid place-items-center"
+                style="pointer-events: none"
+              >
+                <span
+                  class="rounded bg-gray-900 px-1 text-xs font-semibold tabular-nums text-white"
+                >
+                  {{ verdict.text }}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -277,5 +290,6 @@ function onPage(event: DataTablePageEvent) {
 <style scoped>
 .verdict-progress :deep(.p-progressbar-value) {
   background-color: var(--verdict-color) !important;
+  justify-content: center;
 }
 </style>

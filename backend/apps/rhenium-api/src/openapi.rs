@@ -4,7 +4,7 @@ use rhenium_contest::{
     announcement, clarification, contest, problem as contest_problem, rank,
     upload as contest_upload, ContestAccessMode, ContestPhase,
 };
-use rhenium_core::{CursorPageData, ErrorCode, JudgeStatus};
+use rhenium_core::{CursorPageData, ErrorCode, JudgeStatus, ProblemUserStatus};
 use rhenium_monitor::{errors, operation_logs, overview, stuck, system};
 use rhenium_submission::{
     query as submission_query, rejudge, submit, RejudgeResponse, RejudgeScope, SubmissionCaseDto,
@@ -230,6 +230,7 @@ impl Modify for SecurityAddon {
         ip_policy::IpMode,
         ip_policy::IpScope,
         JudgeStatus,
+        ProblemUserStatus,
         CursorPageData<SubmissionListItemDto>,
         SubmitRequest,
         SubmitResponse,

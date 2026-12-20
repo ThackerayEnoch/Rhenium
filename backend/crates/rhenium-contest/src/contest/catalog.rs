@@ -8,7 +8,7 @@ use super::dto::*;
 use crate::shared::{keyword_pattern, ContestAccessMode, ContestPhase, ContestStaffRole};
 
 const LIST_QUERY: &str = "WITH scoped AS (
-               SELECT c.id, c.creator_id, c.title, c.access_mode, c.is_visible, c.start_time, c.end_time,
+               SELECT c.id, c.creator_id, c.title, c.access_mode, c.is_visible, c.start_time, c.end_time, c.updated_at,
                  c.password_hash IS NOT NULL AS has_password,
                  EXISTS(SELECT 1 FROM contest_user cu WHERE cu.contest_id = c.id AND cu.user_id = $1) AS enrolled,
                  EXISTS(SELECT 1 FROM contest_collaborator cc WHERE cc.contest_id = c.id AND cc.user_id = $1) AS collaborator
@@ -49,6 +49,7 @@ struct ListRow {
     is_visible: bool,
     start_time: UtcDateTime,
     end_time: UtcDateTime,
+    updated_at: UtcDateTime,
     has_password: bool,
     enrolled: bool,
     collaborator: bool,
@@ -75,6 +76,7 @@ impl ListRow {
             is_visible: self.is_visible,
             start_time: self.start_time,
             end_time: self.end_time,
+            updated_at: self.updated_at,
             phase: ContestPhase::at(now, self.start_time, self.end_time),
             has_password: self.has_password,
             is_registered: self.enrolled,

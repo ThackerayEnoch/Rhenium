@@ -28,6 +28,8 @@ pub fn compute_acm_scoreboard(
         .collect();
     let empty_row = |user_id| RankRowDto {
         user_id,
+        username: String::new(),
+        nickname: String::new(),
         solved_count: 0,
         total_penalty_mins: 0,
         last_ac_at: None,

@@ -19,8 +19,10 @@ pub(super) struct SubmissionRow {
     pub problem_title: String,
     pub user_id: UserId,
     pub username: String,
+    pub nickname: String,
     pub contest_id: Option<ContestId>,
     language_id: i64,
+    language_name: String,
     pub status: i16,
     code_bytes: i32,
     pub time_ms: i32,
@@ -36,8 +38,10 @@ impl SubmissionRow {
             problem_title: self.problem_title,
             user_id: self.user_id,
             username: self.username,
+            nickname: self.nickname,
             contest_id: self.contest_id,
             language_id: self.language_id,
+            language_name: self.language_name,
             status: decode_status(self.status)?,
             code_bytes: self.code_bytes,
             time_ms: self.time_ms,
@@ -92,10 +96,12 @@ pub(super) async fn list(
     }
     let rows: Vec<SubmissionRow> = sqlx::query_as(
         "SELECT s.id, s.problem_id, COALESCE(p.title, '') AS problem_title,
-                s.user_id, COALESCE(u.username, '') AS username, s.contest_id, s.language_id, s.status,
+                s.user_id, COALESCE(u.username, '') AS username, COALESCE(u.nickname, '') AS nickname,
+                s.contest_id, s.language_id, COALESCE(l.name, s.language_id::text) AS language_name, s.status,
                 s.code_bytes, s.time_ms, s.memory_kb, s.created_at
            FROM submission s LEFT JOIN problem p ON p.id = s.problem_id
            LEFT JOIN user_account u ON u.id = s.user_id
+           LEFT JOIN language l ON l.id = s.language_id
           WHERE ($1::bigint IS NULL OR s.id < $1)
             AND ($2::bigint IS NULL OR s.problem_id = $2)
             AND ($3::bigint IS NULL OR s.contest_id = $3)

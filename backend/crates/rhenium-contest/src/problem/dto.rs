@@ -1,4 +1,4 @@
-use rhenium_core::ProblemId;
+use rhenium_core::{ProblemId, ProblemUserStatus};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -22,6 +22,7 @@ pub struct ContestProblemDto {
     pub submission_count: i64,
     pub ac_count: i64,
     pub progress: Option<ContestProblemProgress>,
+    pub user_status: Option<ProblemUserStatus>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

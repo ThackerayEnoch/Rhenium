@@ -57,6 +57,7 @@ struct ProblemProgress {
     tle_count: i32,
     mle_count: i32,
     re_count: i32,
+    ce_count: i32,
 }
 
 pub(super) async fn list(
@@ -99,7 +100,30 @@ pub(super) async fn list(
         .fetch_one(pool)
         .await
         .map_err(AppError::internal)?;
-    let sql = "SELECT p.id,p.display_id,p.title,p.visibility,p.judge_mode,p.time_limit_ms,p.memory_limit_mb,p.judge_version,COALESCE(s.submission_count,0) submission_count,COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id LEFT JOIN user_solved_problem usp ON usp.user_id=$7 AND usp.problem_id=p.id WHERE ($1::boolean OR p.visibility=1) AND ($2::smallint IS NULL OR p.visibility=$2) AND ($3::text IS NULL OR p.title ILIKE $3 ESCAPE E'\\\\' OR p.display_id ILIKE $3 ESCAPE E'\\\\') AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM problem_tag pt WHERE pt.problem_id=p.id AND pt.tag_id=$4)) AND ($5::text IS NULL OR p.judge_mode=$5) AND ($6::bigint IS NULL OR p.created_by=$6) ORDER BY p.id ASC LIMIT $8 OFFSET $9";
+    let sql = "WITH page AS (
+           SELECT p.id,p.display_id,p.title,p.visibility,p.judge_mode,p.time_limit_ms,
+                  p.memory_limit_mb,p.judge_version FROM problem p
+           WHERE ($1::boolean OR p.visibility=1) AND ($2::smallint IS NULL OR p.visibility=$2)
+             AND ($3::text IS NULL OR p.title ILIKE $3 ESCAPE E'\\\\' OR p.display_id ILIKE $3 ESCAPE E'\\\\')
+             AND ($4::bigint IS NULL OR EXISTS (
+               SELECT 1 FROM problem_tag pt WHERE pt.problem_id=p.id AND pt.tag_id=$4
+             ))
+             AND ($5::text IS NULL OR p.judge_mode=$5) AND ($6::bigint IS NULL OR p.created_by=$6)
+           ORDER BY p.id ASC LIMIT $8 OFFSET $9
+         )
+         SELECT p.*, COALESCE(s.submission_count,0) submission_count,
+                COALESCE(s.ac_count,0) ac_count, COALESCE(usp.is_solved,FALSE) is_solved,
+                COALESCE(s.wa_count,0) wa_count, COALESCE(s.tle_count,0) tle_count,
+                COALESCE(s.mle_count,0) mle_count, COALESCE(s.re_count,0) re_count,
+                COALESCE(s.ce_count,0) ce_count, latest.status latest_status
+         FROM page p LEFT JOIN problem_statistics s ON s.problem_id=p.id
+         LEFT JOIN user_solved_problem usp ON usp.user_id=$7 AND usp.problem_id=p.id
+         LEFT JOIN LATERAL (
+             SELECT sub.status FROM submission sub
+             WHERE sub.user_id=$7 AND sub.problem_id=p.id AND NOT COALESCE(usp.is_solved,FALSE)
+             ORDER BY sub.id DESC LIMIT 1
+         ) latest ON TRUE
+         ORDER BY p.id ASC";
     let rows = sqlx::query_as::<_, ProblemListRow>(sql)
         .bind(can_see_all)
         .bind(effective_visibility)
@@ -224,7 +248,8 @@ async fn merge_detail(
         "SELECT COALESCE(s.submission_count,0) submission_count,
                 COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,
                 COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,
-                COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count
+                COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count,
+                COALESCE(s.ce_count,0) ce_count
          FROM (VALUES ($1::bigint)) AS p(id)
          LEFT JOIN problem_statistics s ON s.problem_id=p.id
          LEFT JOIN user_solved_problem usp ON usp.user_id=$2 AND usp.problem_id=p.id",
@@ -260,6 +285,7 @@ async fn merge_detail(
         tle_count: progress.tle_count,
         mle_count: progress.mle_count,
         re_count: progress.re_count,
+        ce_count: progress.ce_count,
         languages,
         tags: tags.into_iter().map(TagDto::from).collect(),
     })
@@ -296,8 +322,16 @@ pub(super) async fn list_item(
     let row = sqlx::query_as::<_, ProblemListRow>(
         "SELECT p.id,p.display_id,p.title,p.visibility,p.judge_mode,p.time_limit_ms,
                 p.memory_limit_mb,p.judge_version,COALESCE(s.submission_count,0) submission_count,
-                COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count
-         FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id LEFT JOIN user_solved_problem usp ON usp.user_id=$2 AND usp.problem_id=p.id WHERE p.id=$1",
+                COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count,
+                COALESCE(s.ce_count,0) ce_count, latest.status latest_status
+         FROM problem p LEFT JOIN problem_statistics s ON s.problem_id=p.id
+         LEFT JOIN user_solved_problem usp ON usp.user_id=$2 AND usp.problem_id=p.id
+         LEFT JOIN LATERAL (
+             SELECT sub.status FROM submission sub
+             WHERE sub.user_id=$2 AND sub.problem_id=p.id AND NOT COALESCE(usp.is_solved,FALSE)
+             ORDER BY sub.id DESC LIMIT 1
+         ) latest ON TRUE
+         WHERE p.id=$1",
     )
     .bind(id)
     .bind(actor_id)

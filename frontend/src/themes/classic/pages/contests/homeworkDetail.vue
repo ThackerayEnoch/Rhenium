@@ -401,7 +401,7 @@ function getProgressBarColor(accuracy: number) {
           </div>
           <div class="flex justify-between items-center m-2">
             <span>最近更新</span>
-            <span></span>
+            <span>{{ formatContestTime(homework.updated_at) }}</span>
           </div>
         </div>
         <!--作业信息小窗-->

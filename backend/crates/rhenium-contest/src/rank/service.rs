@@ -1,7 +1,6 @@
-use rhenium_auth::authz::ContestPolicy;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use rhenium_auth::{role::SYSADMIN, AuthSession};
+use rhenium_auth::{authz::ContestPolicy, role::SYSADMIN, AuthSession};
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, UserId, UtcDateTime};
 use rhenium_infra::cache::{Block1CacheFamily, CacheClient};
 use serde::{Deserialize, Serialize};
@@ -12,6 +11,8 @@ use super::{
     scoreboard::{compute_acm_scoreboard, RankSubmission},
 };
 use crate::shared::{load_access, read_access};
+
+const CONTEST_RANK_TTL_MS: u64 = 5_000;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct CachedRank {
@@ -33,21 +34,37 @@ pub(super) async fn rank(
         Block1CacheFamily::ContestRank.tag_prefix(),
         id.get()
     );
-    let cached = cache
-        .get_or_load_versioned(
+    let (cached, window) = cache
+        .get_or_load_versioned_windowed(
             pool,
             &[("contest_rank", id.get()), ("sysadmin_members", 0)],
             &tag,
-            15_000,
+            CONTEST_RANK_TTL_MS,
             (ErrorCode::ContestNotFound, "竞赛不存在"),
             |conn| Box::pin(async move { Ok(Some(load_rank(conn, id).await?)) }),
         )
         .await?;
+    let server_time = UtcDateTime::now();
+    let (cached_at, cache_expires_at) = match window {
+        Some(window) => (
+            from_millis(window.published_at_ms)?,
+            from_millis(window.valid_until_ms)?,
+        ),
+        None => (server_time, server_time),
+    };
     Ok(ContestRankDto {
-        server_time: UtcDateTime::now(),
+        server_time,
+        cached_at,
+        cache_expires_at,
         problems: cached.problems,
         rows: cached.rows,
     })
+}
+
+fn from_millis(ms: i64) -> AppResult<UtcDateTime> {
+    time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
+        .map(UtcDateTime::from)
+        .map_err(AppError::internal)
 }
 
 async fn load_rank(conn: &mut sqlx::PgConnection, id: ContestId) -> AppResult<CachedRank> {
@@ -85,7 +102,7 @@ async fn load_rank(conn: &mut sqlx::PgConnection, id: ContestId) -> AppResult<Ca
         excluded.extend(users);
         excluded.insert(access.creator_id);
     }
-    let rows = compute_acm_scoreboard(
+    let mut rows = compute_acm_scoreboard(
         access.start_time,
         access.end_time,
         &problems,
@@ -93,6 +110,26 @@ async fn load_rank(conn: &mut sqlx::PgConnection, id: ContestId) -> AppResult<Ca
         &submissions,
         &excluded,
     );
+    if !rows.is_empty() {
+        let ids: Vec<_> = rows.iter().map(|row| row.user_id).collect();
+        let accounts: Vec<(UserId, String, String)> = sqlx::query_as(
+            "SELECT id, username, COALESCE(nickname, '') FROM user_account WHERE id = ANY($1)",
+        )
+        .bind(&ids)
+        .fetch_all(conn)
+        .await
+        .map_err(AppError::internal)?;
+        let mut identities: HashMap<_, _> = accounts
+            .into_iter()
+            .map(|(id, username, nickname)| (id, (username, nickname)))
+            .collect();
+        for row in &mut rows {
+            if let Some((username, nickname)) = identities.remove(&row.user_id) {
+                row.username = username;
+                row.nickname = nickname;
+            }
+        }
+    }
     Ok(CachedRank { problems, rows })
 }
 

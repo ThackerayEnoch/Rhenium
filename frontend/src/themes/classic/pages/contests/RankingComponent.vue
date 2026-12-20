@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose, ref } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
@@ -34,8 +34,47 @@ const first = ref(0);
 const currentPageSize = ref(20);
 const table = ref<HTMLElement>();
 const selectedRank = ref<number>();
-let timer: ReturnType<typeof setTimeout> | undefined;
-onScopeDispose(() => clearTimeout(timer));
+const remainingSeconds = ref(0);
+let locateTimer: ReturnType<typeof setTimeout> | undefined;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+function clearRefreshCountdown() {
+  clearTimeout(refreshTimer);
+  remainingSeconds.value = 0;
+}
+
+function clearTimers() {
+  clearRefreshCountdown();
+  clearTimeout(locateTimer);
+  selectedRank.value = undefined;
+}
+
+watch(() => contestId, clearTimers, { flush: 'sync' });
+onUnmounted(clearTimers);
+
+watch(
+  rank,
+  (result) => {
+    clearRefreshCountdown();
+    if (typeof result?.cache_expires_at !== 'string' || typeof result.server_time !== 'string') {
+      return;
+    }
+    const expiresMs = Date.parse(result.cache_expires_at);
+    const serverMs = Date.parse(result.server_time);
+    if (!Number.isFinite(expiresMs) || !Number.isFinite(serverMs)) return;
+    const localExpiresAt = Date.now() + Math.max(0, expiresMs - serverMs);
+
+    function tick() {
+      const remainingMs = Math.max(0, localExpiresAt - Date.now());
+      remainingSeconds.value = Math.ceil(remainingMs / 1000);
+      if (remainingMs > 0) {
+        refreshTimer = setTimeout(tick, remainingMs % 1000 || 1000);
+      }
+    }
+    tick();
+  },
+  { flush: 'sync' },
+);
 
 function getRowClass(row: Row & { rank: number }) {
   return row.rank === selectedRank.value ? 'current-user-row' : undefined;
@@ -46,14 +85,14 @@ async function locate() {
   const index = selfRank.value - 1;
   first.value = Math.floor(index / currentPageSize.value) * currentPageSize.value;
   selectedRank.value = selfRank.value;
+  clearTimeout(locateTimer);
+  locateTimer = setTimeout(() => {
+    selectedRank.value = undefined;
+  }, 3000);
   await nextTick();
   table.value
     ?.querySelector('tr.current-user-row')
     ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    selectedRank.value = undefined;
-  }, 3000);
 }
 
 function submissionsFor(userId: number, problemId?: number) {
@@ -117,12 +156,21 @@ function getBackgroundClass(cell: Cell) {
           <div class="flex items-center gap-4">
             <span class="text-xl font-bold text-gray-700">排行榜</span>
             <div class="flex items-center gap-2">
+              <span
+                v-if="remainingSeconds > 0"
+                class="text-sm text-gray-600 bg-gray-100 px-3 py-1 rounded-full"
+              >
+                数据更新倒计时: {{ remainingSeconds }}秒
+              </span>
+              <span v-else class="text-sm text-green-600 bg-green-100 px-3 py-1 rounded-full">
+                可获取最新数据
+              </span>
               <Button
                 label="刷新"
                 icon="pi pi-refresh"
                 size="small"
                 @click="reload()"
-                :disabled="loading"
+                :disabled="loading || remainingSeconds > 0"
                 class="p-button-sm"
                 severity="secondary"
               />
@@ -161,7 +209,7 @@ function getBackgroundClass(cell: Cell) {
           <span class="flex-1 text-center font-bold">用户名</span>
         </template>
         <template #body="slotProps">
-          <span>{{ slotProps.data.user_id }}</span>
+          <span>{{ slotProps.data.username }}</span>
         </template>
       </Column>
       <Column
@@ -173,7 +221,7 @@ function getBackgroundClass(cell: Cell) {
           <span class="flex-1 text-center font-bold">姓名</span>
         </template>
         <template #body="slotProps">
-          <span></span>
+          <span>{{ slotProps.data.nickname }}</span>
         </template>
       </Column>
       <Column

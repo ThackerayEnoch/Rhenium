@@ -1,3 +1,4 @@
+use rhenium_core::{JudgeStatus, ProblemUserStatus};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -46,10 +47,12 @@ pub struct ProblemListItemDto {
     pub submission_count: i32,
     pub ac_count: i32,
     pub is_solved: bool,
+    pub user_status: Option<ProblemUserStatus>,
     pub wa_count: i32,
     pub tle_count: i32,
     pub mle_count: i32,
     pub re_count: i32,
+    pub ce_count: i32,
     pub tags: Vec<super::super::tag::TagDto>,
 }
 
@@ -66,10 +69,12 @@ pub(super) struct ProblemListRow {
     pub submission_count: i32,
     pub ac_count: i32,
     pub is_solved: bool,
+    pub latest_status: Option<i16>,
     pub wa_count: i32,
     pub tle_count: i32,
     pub mle_count: i32,
     pub re_count: i32,
+    pub ce_count: i32,
 }
 
 impl From<ProblemListRow> for ProblemListItemDto {
@@ -86,10 +91,21 @@ impl From<ProblemListRow> for ProblemListItemDto {
             submission_count: row.submission_count,
             ac_count: row.ac_count,
             is_solved: row.is_solved,
+            user_status: if row.is_solved {
+                Some(ProblemUserStatus::Ac)
+            } else {
+                row.latest_status.map(|status| {
+                    JudgeStatus::from_i16(status).map_or(
+                        ProblemUserStatus::Re,
+                        ProblemUserStatus::from_problem_submission,
+                    )
+                })
+            },
             wa_count: row.wa_count,
             tle_count: row.tle_count,
             mle_count: row.mle_count,
             re_count: row.re_count,
+            ce_count: row.ce_count,
             tags: Vec::new(),
         }
     }
@@ -130,6 +146,7 @@ pub struct ProblemDetailDto {
     pub tle_count: i32,
     pub mle_count: i32,
     pub re_count: i32,
+    pub ce_count: i32,
     pub languages: Vec<super::super::language::LanguageDto>,
     pub tags: Vec<super::super::tag::TagDto>,
 }

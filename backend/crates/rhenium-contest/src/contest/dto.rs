@@ -45,6 +45,7 @@ pub struct ContestListItemDto {
     pub is_visible: bool,
     pub start_time: UtcDateTime,
     pub end_time: UtcDateTime,
+    pub updated_at: UtcDateTime,
     pub phase: ContestPhase,
     pub has_password: bool,
     pub is_registered: bool,

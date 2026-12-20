@@ -1,5 +1,6 @@
 use super::{
     locked::{local_envelope, unavailable, unwrap_loaded, CacheEnvelope},
+    locked_window::{CacheLifetime, CacheWindow},
     metrics::CacheCounter,
     CacheClient,
 };
@@ -25,6 +26,7 @@ pub struct CacheLoadSpec<'a> {
     pub not_found: (ErrorCode, &'a str),
     pub fail_closed: bool,
     pub(super) requires_valid_until: bool,
+    pub(super) windowed: bool,
     pub config: CacheConfig,
 }
 
@@ -45,6 +47,7 @@ impl<'a> CacheLoadSpec<'a> {
             not_found,
             fail_closed: false,
             requires_valid_until: false,
+            windowed: false,
             config,
         }
     }
@@ -116,8 +119,66 @@ impl CacheClient {
         )
             -> std::pin::Pin<Box<dyn Future<Output = AppResult<Option<T>>> + Send + 'c>>,
     {
+        self.load_versioned(
+            pool,
+            requested,
+            tag_prefix,
+            CacheLifetime::Fixed(ttl_ms),
+            not_found,
+            loader,
+        )
+        .await
+        .map(|(value, _)| value)
+    }
+
+    /// Like the versioned loader, with an absolute window starting at snapshot commit.
+    /// A v2 bypass or an unpublished epoch-drift fallback has no shared window.
+    pub async fn get_or_load_versioned_windowed<T, F>(
+        &self,
+        pool: &PgPool,
+        requested: &[(&str, i64)],
+        tag_prefix: &str,
+        ttl_ms: u64,
+        not_found: (ErrorCode, &str),
+        loader: F,
+    ) -> AppResult<(T, Option<CacheWindow>)>
+    where
+        T: Serialize + DeserializeOwned,
+        F: for<'c> Fn(
+            &'c mut PgConnection,
+        )
+            -> std::pin::Pin<Box<dyn Future<Output = AppResult<Option<T>>> + Send + 'c>>,
+    {
+        self.load_versioned(
+            pool,
+            requested,
+            tag_prefix,
+            CacheLifetime::Windowed(ttl_ms),
+            not_found,
+            loader,
+        )
+        .await
+    }
+
+    async fn load_versioned<T, F>(
+        &self,
+        pool: &PgPool,
+        requested: &[(&str, i64)],
+        tag_prefix: &str,
+        lifetime: CacheLifetime,
+        not_found: (ErrorCode, &str),
+        loader: F,
+    ) -> AppResult<(T, Option<CacheWindow>)>
+    where
+        T: Serialize + DeserializeOwned,
+        F: for<'c> Fn(
+            &'c mut PgConnection,
+        )
+            -> std::pin::Pin<Box<dyn Future<Output = AppResult<Option<T>>> + Send + 'c>>,
+    {
         let config = self.cache_config();
         let enabled = config.v2_read_enabled;
+        let windowed = enabled && matches!(lifetime, CacheLifetime::Windowed(_));
         let mut expected = if enabled {
             self.load_authoritative_epochs(pool, tag_prefix, requested)
                 .await?
@@ -130,7 +191,8 @@ impl CacheClient {
             // Earlier families already use underscore-delimited tag prefixes.
             let separator = if tag_prefix.ends_with(':') { "" } else { "_" };
             let tag = format!("{tag_prefix}{separator}{tuple}");
-            let mut spec = CacheLoadSpec::new(&tag, &tuple, ttl_ms, not_found, config);
+            let mut spec = CacheLoadSpec::new(&tag, &tuple, lifetime.ttl_ms(), not_found, config);
+            spec.windowed = windowed;
             if separator.is_empty() {
                 spec.negative_ttl_secs = spec.negative_ttl_secs.min(30);
             }
@@ -165,11 +227,15 @@ impl CacheClient {
                 })
                 .await?;
             match loaded {
-                CacheLoad::Envelope(envelope) => return unwrap_loaded(envelope, not_found),
+                CacheLoad::Envelope(envelope) => {
+                    let window = CacheWindow::from_envelope(&envelope);
+                    return unwrap_loaded(envelope, not_found).map(|value| (value, window));
+                }
+                CacheLoad::BoundaryElapsed if windowed && attempt < LAST_ATTEMPT => continue,
                 CacheLoad::BoundaryElapsed => return Err(unavailable()),
                 CacheLoad::EpochChanged { epochs, value } => {
                     match after_epoch_drift(attempt, epochs, value, not_found) {
-                        ControlFlow::Break(result) => return result,
+                        ControlFlow::Break(result) => return result.map(|value| (value, None)),
                         ControlFlow::Continue(epochs) => expected = epochs,
                     }
                 }

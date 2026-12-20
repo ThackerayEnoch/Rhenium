@@ -1,6 +1,9 @@
 use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
-use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, ProblemId, UtcDateTime};
+use rhenium_core::{
+    AppError, AppResult, ContestId, ErrorCode, JudgeStatus, ProblemId, ProblemUserStatus,
+    UtcDateTime,
+};
 use rhenium_infra::cache::{CacheClient, SharedCacheFamily};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
@@ -21,12 +24,14 @@ struct LineupStatic {
     _language_ids: Vec<i64>,
 }
 
-#[derive(Default)]
+#[derive(sqlx::FromRow)]
 struct LineupProgress {
+    problem_id: ProblemId,
     submission_count: i64,
     ac_count: i64,
     accepted: bool,
     attempted: bool,
+    latest_status: Option<i16>,
 }
 
 fn epochs(id: ContestId) -> [(&'static str, i64); 3] {
@@ -80,14 +85,24 @@ pub(super) async fn lineup(
         return Ok(Vec::new());
     }
     let ids: Vec<_> = rows.iter().map(|row| row.problem_id).collect();
-    let progress: Vec<(ProblemId, i64, i64, bool, bool)> = sqlx::query_as(
-        "SELECT problem_id, COUNT(*) AS submission_count,
-          COUNT(*) FILTER (WHERE status = 0) AS ac_count,
-          COUNT(*) FILTER (WHERE user_id = $4 AND status = 0) > 0 AS accepted,
-          COUNT(*) FILTER (WHERE user_id = $4) > 0 AS attempted
-         FROM submission
-         WHERE contest_id = $1 AND created_at BETWEEN $2 AND $3 AND problem_id = ANY($5)
-         GROUP BY problem_id",
+    let progress: Vec<LineupProgress> = sqlx::query_as(
+        "WITH counts AS (
+           SELECT problem_id, COUNT(*) AS submission_count,
+             COUNT(*) FILTER (WHERE status = 0) AS ac_count,
+             COUNT(*) FILTER (WHERE user_id = $4 AND status = 0) > 0 AS accepted,
+             COUNT(*) FILTER (WHERE user_id = $4) > 0 AS attempted
+           FROM submission
+           WHERE contest_id = $1 AND created_at BETWEEN $2 AND $3 AND problem_id = ANY($5)
+           GROUP BY problem_id
+         )
+         SELECT counts.*, latest.status AS latest_status FROM counts
+         LEFT JOIN LATERAL (
+           SELECT s.status FROM submission s
+           WHERE s.contest_id = $1 AND s.created_at BETWEEN $2 AND $3
+             AND s.problem_id = counts.problem_id AND s.user_id = $4
+             AND counts.attempted AND NOT counts.accepted
+           ORDER BY s.id DESC LIMIT 1
+         ) latest ON TRUE",
     )
     .bind(id)
     .bind(access.start_time)
@@ -99,22 +114,13 @@ pub(super) async fn lineup(
     .map_err(AppError::internal)?;
     let mut progress: std::collections::HashMap<_, _> = progress
         .into_iter()
-        .map(|(id, submission_count, ac_count, accepted, attempted)| {
-            (
-                id,
-                LineupProgress {
-                    submission_count,
-                    ac_count,
-                    accepted,
-                    attempted,
-                },
-            )
-        })
+        .map(|stats| (stats.problem_id, stats))
         .collect();
     Ok(rows
         .into_iter()
         .map(|row| {
-            let stats = progress.remove(&row.problem_id).unwrap_or_default();
+            let stats = progress.remove(&row.problem_id);
+            let accepted = stats.as_ref().is_some_and(|stats| stats.accepted);
             ContestProblemDto {
                 problem_id: row.problem_id,
                 display_seq: row.display_seq,
@@ -122,14 +128,22 @@ pub(super) async fn lineup(
                 time_limit_ms: row.time_limit_ms,
                 memory_limit_mb: row.memory_limit_mb,
                 stack_limit_mb: row.stack_limit_mb,
-                submission_count: stats.submission_count,
-                ac_count: stats.ac_count,
-                progress: if stats.accepted {
+                submission_count: stats.as_ref().map_or(0, |stats| stats.submission_count),
+                ac_count: stats.as_ref().map_or(0, |stats| stats.ac_count),
+                progress: if accepted {
                     Some(ContestProblemProgress::Accepted)
-                } else if stats.attempted {
+                } else if stats.as_ref().is_some_and(|stats| stats.attempted) {
                     Some(ContestProblemProgress::Attempted)
                 } else {
                     None
+                },
+                user_status: if accepted {
+                    Some(ProblemUserStatus::Ac)
+                } else {
+                    stats
+                        .and_then(|stats| stats.latest_status)
+                        .and_then(JudgeStatus::from_i16)
+                        .and_then(ProblemUserStatus::from_contest_submission)
                 },
             }
         })

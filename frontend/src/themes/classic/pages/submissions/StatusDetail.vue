@@ -45,9 +45,11 @@ function isAbnormal(status: JudgeStatus) {
   return status === -4 || status === 4 || status === 10;
 }
 
-const highlightLanguage = computed(() =>
-  prismLanguage(languageName(submission.value?.language_id ?? 0)),
-);
+const submissionLanguage = computed(() => {
+  const record = submission.value;
+  return record ? record.language_name || languageName(record.language_id) : '';
+});
+const highlightLanguage = computed(() => prismLanguage(submissionLanguage.value));
 
 watch(failure, (outcome) => {
   if (outcome === 'forbidden') {
@@ -140,12 +142,12 @@ watchPostEffect(() => {
           运行时间: <span class="font-medium">{{ submission.time_ms }} ms </span> 运行内存:
           <span class="font-medium">{{ formatMemory(submission.memory_kb) }} </span> 代码长度:
           <span class="font-medium">{{ formatLength(submission.code_bytes) }}</span> 语言:
-          <span class="font-medium">{{ languageName(submission.language_id) }}</span> 作者:
+          <span class="font-medium">{{ submissionLanguage }}</span> 作者:
           <span class="font-medium">{{ authorLabel }}</span>
         </p>
         <p v-else>
           题目: <span class="font-medium">{{ problemLabel }}</span> 语言:
-          <span class="font-medium">{{ languageName(submission.language_id) }}</span> 作者:
+          <span class="font-medium">{{ submissionLanguage }}</span> 作者:
           <span class="font-medium">{{ authorLabel }}</span>
         </p>
       </div>

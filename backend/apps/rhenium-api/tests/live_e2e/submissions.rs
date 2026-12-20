@@ -110,7 +110,27 @@ pub(super) async fn run(
     assert_eq!(contest["solved_count"], 1);
     let overview = get(student, f, &format!("/api/contests/{contest_id}")).await?;
     assert_eq!(overview["data"]["solved_count"], 1);
-    let rank = get(student, f, &format!("/api/contests/{contest_id}/rank")).await?;
+    let rank_path = format!("/api/contests/{contest_id}/rank");
+    let cached_rank = get(student, f, &rank_path).await?;
+    let timestamp = |field: &str| -> TestResult<time::OffsetDateTime> {
+        let value = cached_rank["data"][field]
+            .as_str()
+            .ok_or_else(|| format!("rank omitted data.{field} timestamp"))?;
+        Ok(time::OffsetDateTime::parse(
+            value,
+            &time::format_description::well_known::Rfc3339,
+        )?)
+    };
+    let remaining =
+        (timestamp("cache_expires_at")? - timestamp("server_time")?).max(time::Duration::ZERO);
+    let wait = Duration::try_from(remaining)?;
+    assert!(
+        wait <= Duration::from_secs(5),
+        "rank cache window exceeded 5s"
+    );
+    eprintln!("Waiting {wait:?} for the rank cache window before refreshing");
+    tokio::time::sleep(wait).await;
+    let rank = get(student, f, &rank_path).await?;
     let rows = rank["data"]["rows"]
         .as_array()
         .ok_or("rank omitted data.rows array")?;

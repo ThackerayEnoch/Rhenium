@@ -7,6 +7,7 @@ import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import { getLineup } from '@/features/contests/api';
 import { useContestResource } from '@/features/contests/resource';
+import { attemptStatusTag } from '../../shared/attemptStatus';
 import { sequenceLabel } from './presentation';
 const { contestId } = defineProps<{ contestId: number }>();
 const {
@@ -40,12 +41,10 @@ const {
         </template>
         <template #body="slotProps">
           <div class="flex-1 text-center font-bold">
-            <Tag v-if="slotProps.data.progress === 'accepted'" severity="success" value="AC"></Tag>
             <Tag
-              v-if="slotProps.data.progress === 'attempted'"
-              severity="danger"
-              value="已提交"
-            ></Tag>
+              v-if="slotProps.data.user_status != null"
+              v-bind="attemptStatusTag(slotProps.data.user_status)"
+            />
           </div>
         </template>
       </Column>

@@ -179,7 +179,7 @@ const pageReport = computed(() => {
               :to="{ name: 'Submission', params: { submissionId: slotProps.data.submit_id } }"
               class="text-blue-400 hover:text-blue-600 truncate"
             >
-              {{ languageName(slotProps.data.language_id) }}
+              {{ slotProps.data.language_name || languageName(slotProps.data.language_id) }}
             </RouterLink>
           </template>
         </Column>
@@ -192,7 +192,7 @@ const pageReport = computed(() => {
               :to="{ name: 'User', params: { userId: slotProps.data.user_id } }"
               class="text-blue-400 hover:text-blue-600 truncate"
             >
-              {{ slotProps.data.username }}
+              {{ slotProps.data.nickname || slotProps.data.username }}
             </RouterLink>
           </template>
         </Column>

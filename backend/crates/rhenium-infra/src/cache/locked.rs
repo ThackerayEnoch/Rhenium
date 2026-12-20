@@ -1,3 +1,4 @@
+pub(super) use super::locked_window::local_envelope;
 use super::{keys::RedisKey, metrics::CacheCounter, CacheClient, CacheMetrics};
 use super::{
     locked_versioned::{CacheLoad, CacheLoadSpec},
@@ -40,6 +41,8 @@ impl CacheEnvelope<serde_json::Value> {
         if envelope.schema_ver != 1
             || envelope.epoch_tuple != spec.epoch_tuple
             || (spec.requires_valid_until && !super::locked_authz::bounded(&envelope, spec))
+            || (spec.windowed
+                && envelope.valid_until_ms != Some(spec.window_deadline(envelope.published_at_ms)))
             || envelope
                 .valid_until_ms
                 .is_some_and(|until| now_ms() >= until)
@@ -201,6 +204,7 @@ impl CacheClient {
             metrics: &self.metrics,
         };
         let flight_key = format!("{redis_available}:{}:{}", spec.tag, spec.epoch_tuple);
+        let requested_at_ms = now_ms();
         let result = self
             .singleflight
             .run(flight_key, &wait, async {
@@ -214,14 +218,14 @@ impl CacheClient {
             })
             .await?;
         let loaded: CacheLoad<T> = serde_json::from_str(&result).map_err(|_| unavailable())?;
-        match &loaded {
-            CacheLoad::Envelope(value)
-                if value.valid_until_ms.is_some_and(|until| now_ms() >= until) =>
-            {
-                Ok(CacheLoad::BoundaryElapsed)
-            }
-            _ => Ok(loaded),
+        // A windowed load can serve its current callers even if publishing took too long.
+        // A new caller joining that flight after expiry must retry; fixed boundaries still fail closed.
+        if matches!(&loaded, CacheLoad::Envelope(value) if value.valid_until_ms.is_some_and(
+            |until| (if spec.windowed { requested_at_ms } else { now_ms() }) >= until
+        )) {
+            return Ok(CacheLoad::BoundaryElapsed);
         }
+        Ok(loaded)
     }
 
     async fn read_envelope<T: DeserializeOwned>(
@@ -390,7 +394,7 @@ impl CacheClient {
                 return Err(error);
             }
         };
-        if lease_lost {
+        if lease_lost && !spec.windowed {
             return self.read_after_lease_loss(spec, &data_key).await;
         }
         let payload = serde_json::to_string(&envelope).map_err(AppError::internal)?;
@@ -399,7 +403,14 @@ impl CacheClient {
             .map(|until| until.saturating_sub(now_ms()));
         if remaining.is_some_and(|millis| millis <= 0) {
             release.release_checked(spec.fail_closed).await?;
-            return Ok(CacheLoad::BoundaryElapsed);
+            return Ok(if spec.windowed {
+                CacheLoad::Envelope(envelope)
+            } else {
+                CacheLoad::BoundaryElapsed
+            });
+        }
+        if lease_lost {
+            return self.read_after_lease_loss(spec, &data_key).await;
         }
         let ttl = remaining
             .map(|millis| spec.ttl_ms.min(millis as u64))
@@ -444,17 +455,6 @@ impl CacheClient {
             .await?
             .map(CacheLoad::Envelope)
             .ok_or_else(unavailable)
-    }
-}
-
-pub(super) fn local_envelope<T>(spec: &CacheLoadSpec<'_>, value: Option<T>) -> CacheEnvelope<T> {
-    let entry = value.map_or(CacheEntry::NotFound, CacheEntry::Found);
-    CacheEnvelope {
-        schema_ver: 1,
-        epoch_tuple: spec.epoch_tuple.to_owned(),
-        published_at_ms: now_ms(),
-        valid_until_ms: spec.valid_until_ms,
-        entry,
     }
 }
 

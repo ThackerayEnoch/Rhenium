@@ -6417,10 +6417,18 @@
             "type": "object",
             "required": [
               "server_time",
+              "cached_at",
+              "cache_expires_at",
               "problems",
               "rows"
             ],
             "properties": {
+              "cache_expires_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "cached_at": {
+                "$ref": "#/components/schemas/UtcDateTime"
+              },
               "problems": {
                 "type": "array",
                 "items": {
@@ -6810,7 +6818,9 @@
                     "problem_title",
                     "user_id",
                     "username",
+                    "nickname",
                     "language_id",
+                    "language_name",
                     "status",
                     "code_bytes",
                     "time_ms",
@@ -6839,9 +6849,15 @@
                       "type": "integer",
                       "format": "int64"
                     },
+                    "language_name": {
+                      "type": "string"
+                    },
                     "memory_kb": {
                       "type": "integer",
                       "format": "int32"
+                    },
+                    "nickname": {
+                      "type": "string"
                     },
                     "problem_id": {
                       "$ref": "#/components/schemas/ProblemId"
@@ -7575,6 +7591,7 @@
                     "is_visible",
                     "start_time",
                     "end_time",
+                    "updated_at",
                     "phase",
                     "has_password",
                     "is_registered",
@@ -7642,6 +7659,9 @@
                     },
                     "title": {
                       "type": "string"
+                    },
+                    "updated_at": {
+                      "$ref": "#/components/schemas/UtcDateTime"
                     }
                   }
                 }
@@ -8199,11 +8219,16 @@
               "tle_count",
               "mle_count",
               "re_count",
+              "ce_count",
               "languages",
               "tags"
             ],
             "properties": {
               "ac_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "ce_count": {
                 "type": "integer",
                 "format": "int32"
               },
@@ -8402,10 +8427,15 @@
               "tle_count",
               "mle_count",
               "re_count",
+              "ce_count",
               "tags"
             ],
             "properties": {
               "ac_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "ce_count": {
                 "type": "integer",
                 "format": "int32"
               },
@@ -8461,6 +8491,16 @@
               "tle_count": {
                 "type": "integer",
                 "format": "int32"
+              },
+              "user_status": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ProblemUserStatus"
+                  }
+                ]
               },
               "visibility": {
                 "type": "integer",
@@ -9621,6 +9661,16 @@
                 },
                 "title": {
                   "type": "string"
+                },
+                "user_status": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemUserStatus"
+                    }
+                  ]
                 }
               }
             }
@@ -10873,6 +10923,7 @@
           "is_visible",
           "start_time",
           "end_time",
+          "updated_at",
           "phase",
           "has_password",
           "is_registered",
@@ -10940,6 +10991,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
           }
         }
       },
@@ -11115,6 +11169,16 @@
           },
           "title": {
             "type": "string"
+          },
+          "user_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProblemUserStatus"
+              }
+            ]
           }
         }
       },
@@ -11209,10 +11273,18 @@
         "type": "object",
         "required": [
           "server_time",
+          "cached_at",
+          "cache_expires_at",
           "problems",
           "rows"
         ],
         "properties": {
+          "cache_expires_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
+          "cached_at": {
+            "$ref": "#/components/schemas/UtcDateTime"
+          },
           "problems": {
             "type": "array",
             "items": {
@@ -11543,7 +11615,9 @@
                 "problem_title",
                 "user_id",
                 "username",
+                "nickname",
                 "language_id",
+                "language_name",
                 "status",
                 "code_bytes",
                 "time_ms",
@@ -11572,9 +11646,15 @@
                   "type": "integer",
                   "format": "int64"
                 },
+                "language_name": {
+                  "type": "string"
+                },
                 "memory_kb": {
                   "type": "integer",
                   "format": "int32"
+                },
+                "nickname": {
+                  "type": "string"
                 },
                 "problem_id": {
                   "$ref": "#/components/schemas/ProblemId"
@@ -12860,11 +12940,16 @@
           "tle_count",
           "mle_count",
           "re_count",
+          "ce_count",
           "languages",
           "tags"
         ],
         "properties": {
           "ac_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ce_count": {
             "type": "integer",
             "format": "int32"
           },
@@ -13057,10 +13142,15 @@
           "tle_count",
           "mle_count",
           "re_count",
+          "ce_count",
           "tags"
         ],
         "properties": {
           "ac_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ce_count": {
             "type": "integer",
             "format": "int32"
           },
@@ -13117,6 +13207,16 @@
             "type": "integer",
             "format": "int32"
           },
+          "user_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProblemUserStatus"
+              }
+            ]
+          },
           "visibility": {
             "type": "integer",
             "format": "int32"
@@ -13155,6 +13255,17 @@
             "format": "int64"
           }
         }
+      },
+      "ProblemUserStatus": {
+        "type": "string",
+        "enum": [
+          "AC",
+          "WA",
+          "TLE",
+          "MLE",
+          "RE",
+          "CE"
+        ]
       },
       "ProblemWrite": {
         "type": "object",
@@ -13455,6 +13566,8 @@
         "type": "object",
         "required": [
           "user_id",
+          "username",
+          "nickname",
           "solved_count",
           "total_penalty_mins",
           "problems"
@@ -13469,6 +13582,9 @@
                 "$ref": "#/components/schemas/UtcDateTime"
               }
             ]
+          },
+          "nickname": {
+            "type": "string"
           },
           "problems": {
             "type": "array",
@@ -13486,6 +13602,9 @@
           },
           "user_id": {
             "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -14221,7 +14340,9 @@
           "problem_title",
           "user_id",
           "username",
+          "nickname",
           "language_id",
+          "language_name",
           "status",
           "code_bytes",
           "time_ms",
@@ -14250,9 +14371,15 @@
             "type": "integer",
             "format": "int64"
           },
+          "language_name": {
+            "type": "string"
+          },
           "memory_kb": {
             "type": "integer",
             "format": "int32"
+          },
+          "nickname": {
+            "type": "string"
           },
           "problem_id": {
             "$ref": "#/components/schemas/ProblemId"

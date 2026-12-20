@@ -1722,6 +1722,8 @@ export interface components {
     ApiResponse_ContestRankDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
+        cache_expires_at: components['schemas']['UtcDateTime'];
+        cached_at: components['schemas']['UtcDateTime'];
         problems: components['schemas']['RankProblemDto'][];
         rows: components['schemas']['RankRowDto'][];
         server_time: components['schemas']['UtcDateTime'];
@@ -1816,8 +1818,10 @@ export interface components {
           created_at: components['schemas']['UtcDateTime'];
           /** Format: int64 */
           language_id: number;
+          language_name: string;
           /** Format: int32 */
           memory_kb: number;
+          nickname: string;
           problem_id: components['schemas']['ProblemId'];
           problem_title: string;
           status: components['schemas']['JudgeStatus'];
@@ -2015,6 +2019,7 @@ export interface components {
           solved_count: number;
           start_time: components['schemas']['UtcDateTime'];
           title: string;
+          updated_at: components['schemas']['UtcDateTime'];
         }[];
         /** Format: int32 */
         page: number;
@@ -2160,6 +2165,8 @@ export interface components {
       data?: {
         /** Format: int32 */
         ac_count: number;
+        /** Format: int32 */
+        ce_count: number;
         code_share: boolean;
         description?: string | null;
         display_id?: string | null;
@@ -2218,6 +2225,8 @@ export interface components {
       data?: {
         /** Format: int32 */
         ac_count: number;
+        /** Format: int32 */
+        ce_count: number;
         display_id?: string | null;
         /** Format: int64 */
         id: number;
@@ -2239,6 +2248,7 @@ export interface components {
         title: string;
         /** Format: int32 */
         tle_count: number;
+        user_status?: null | components['schemas']['ProblemUserStatus'];
         /** Format: int32 */
         visibility: number;
         /** Format: int32 */
@@ -2540,6 +2550,7 @@ export interface components {
         /** Format: int32 */
         time_limit_ms: number;
         title: string;
+        user_status?: null | components['schemas']['ProblemUserStatus'];
       }[];
       message: string;
       trace_id: string;
@@ -2861,6 +2872,7 @@ export interface components {
       solved_count: number;
       start_time: components['schemas']['UtcDateTime'];
       title: string;
+      updated_at: components['schemas']['UtcDateTime'];
     };
     ContestOverviewDto: components['schemas']['ContestListItemDto'] & {
       can_join: boolean;
@@ -2905,6 +2917,7 @@ export interface components {
       /** Format: int32 */
       time_limit_ms: number;
       title: string;
+      user_status?: null | components['schemas']['ProblemUserStatus'];
     };
     ContestProblemExample: {
       input: string;
@@ -2937,6 +2950,8 @@ export interface components {
       wa_count: number;
     };
     ContestRankDto: {
+      cache_expires_at: components['schemas']['UtcDateTime'];
+      cached_at: components['schemas']['UtcDateTime'];
       problems: components['schemas']['RankProblemDto'][];
       rows: components['schemas']['RankRowDto'][];
       server_time: components['schemas']['UtcDateTime'];
@@ -3017,8 +3032,10 @@ export interface components {
         created_at: components['schemas']['UtcDateTime'];
         /** Format: int64 */
         language_id: number;
+        language_name: string;
         /** Format: int32 */
         memory_kb: number;
+        nickname: string;
         problem_id: components['schemas']['ProblemId'];
         problem_title: string;
         status: components['schemas']['JudgeStatus'];
@@ -3411,6 +3428,8 @@ export interface components {
     ProblemDetailDto: {
       /** Format: int32 */
       ac_count: number;
+      /** Format: int32 */
+      ce_count: number;
       code_share: boolean;
       description?: string | null;
       display_id?: string | null;
@@ -3472,6 +3491,8 @@ export interface components {
     ProblemListItemDto: {
       /** Format: int32 */
       ac_count: number;
+      /** Format: int32 */
+      ce_count: number;
       display_id?: string | null;
       /** Format: int64 */
       id: number;
@@ -3493,6 +3514,7 @@ export interface components {
       title: string;
       /** Format: int32 */
       tle_count: number;
+      user_status?: null | components['schemas']['ProblemUserStatus'];
       /** Format: int32 */
       visibility: number;
       /** Format: int32 */
@@ -3507,6 +3529,8 @@ export interface components {
       /** Format: int64 */
       total: number;
     };
+    /** @enum {string} */
+    ProblemUserStatus: 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
     ProblemWrite: {
       code_share: boolean;
       description?: string | null;
@@ -3580,11 +3604,13 @@ export interface components {
     };
     RankRowDto: {
       last_ac_at?: null | components['schemas']['UtcDateTime'];
+      nickname: string;
       problems: components['schemas']['RankCellDto'][];
       solved_count: number;
       /** Format: int64 */
       total_penalty_mins: number;
       user_id: components['schemas']['UserId'];
+      username: string;
     };
     RedisHealthDto: {
       /** Format: int64 */
@@ -3775,8 +3801,10 @@ export interface components {
       created_at: components['schemas']['UtcDateTime'];
       /** Format: int64 */
       language_id: number;
+      language_name: string;
       /** Format: int32 */
       memory_kb: number;
+      nickname: string;
       problem_id: components['schemas']['ProblemId'];
       problem_title: string;
       status: components['schemas']['JudgeStatus'];
