@@ -47,6 +47,7 @@ done
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 source "$ROOT_DIR/scripts/lib/db-migrate.sh"
+source "$ROOT_DIR/scripts/lib/env-token.sh"
 cd -- "$ROOT_DIR" || exit 2
 
 if (( infra_only == 1 )); then
@@ -125,8 +126,10 @@ check_docker_ready() {
 }
 
 prepare_env() {
-  if [[ ! -f "$ENV_FILE" ]]; then
-    cp "$ROOT_DIR/.env.example" "$ENV_FILE"
+  local existed=1
+  [[ -f "$ENV_FILE" ]] || existed=0
+  rhenium_ensure_judger_internal_token "$ENV_FILE" "$ROOT_DIR/.env.example" || return 1
+  if (( existed == 0 )); then
     printf '  ✓ 已从 .env.example 生成 %s\n' "$ENV_FILE"
   else
     printf '  ℹ 保留现有 .env：%s\n' "$ENV_FILE"
@@ -173,7 +176,7 @@ if ! run_step '检查 Docker 环境' '确认 docker CLI、Compose v2 与后台�
 fi
 
 env_ok=1
-if ! run_step '准备本地 .env 配置' '缺失时从 .env.example 复制，已有 .env 不会被覆盖。' prepare_env; then
+if ! run_step '准备本地 .env 配置' '按需从模板创建 .env 并补齐 Judger 内部令牌。' prepare_env; then
   env_ok=0
 fi
 

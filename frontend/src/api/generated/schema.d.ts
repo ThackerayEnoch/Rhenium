@@ -1515,8 +1515,12 @@ export interface components {
       updated_at: components['schemas']['UtcDateTime'];
       username: string;
     };
-    AdminUserListQuery: components['schemas']['PageQuery'] & {
+    AdminUserListQuery: {
       keyword?: string | null;
+      /** Format: int32 */
+      page?: number | null;
+      /** Format: int32 */
+      page_size?: number | null;
     };
     ApiHealthDto: {
       /** Format: int32 */
@@ -3048,18 +3052,6 @@ export interface components {
       /** Format: int64 */
       next_cursor?: number | null;
     };
-    CursorPageQuery: {
-      /**
-       * Format: int64
-       * @default null
-       */
-      cursor: number | null;
-      /**
-       * Format: int32
-       * @default 20
-       */
-      size: number;
-    };
     EmptyResponse: {
       code: components['schemas']['ErrorCode'];
       data?: Record<string, never> | null;
@@ -3191,6 +3183,7 @@ export interface components {
      */
     IssueId: number;
     IssueListQuery: {
+      exclude_closed?: boolean | null;
       keyword?: string | null;
       mine?: boolean | null;
       /** Format: int32 */
@@ -3257,9 +3250,13 @@ export interface components {
       user_id?: null | components['schemas']['UserId'];
       username: string;
     };
-    LoginLogQuery: components['schemas']['CursorPageQuery'] & {
+    LoginLogQuery: {
+      /** Format: int64 */
+      cursor?: number | null;
       ip?: string | null;
       is_success?: boolean | null;
+      /** Format: int32 */
+      size?: number | null;
       username?: string | null;
     };
     LoginLogStatsDto: {
@@ -3336,7 +3333,12 @@ export interface components {
       user_id: components['schemas']['UserId'];
       username: string;
     };
-    OnlineUsersQuery: components['schemas']['PageQuery'];
+    OnlineUsersQuery: {
+      /** Format: int32 */
+      page?: number | null;
+      /** Format: int32 */
+      page_size?: number | null;
+    };
     OperationLogDto: {
       /** Format: date-time */
       created_at: string;
@@ -3382,18 +3384,6 @@ export interface components {
       total_users: number;
       /** Format: int64 */
       unresolved_error_count: number;
-    };
-    PageQuery: {
-      /**
-       * Format: int32
-       * @default 1
-       */
-      page: number;
-      /**
-       * Format: int32
-       * @default 20
-       */
-      page_size: number;
     };
     PermissionDto: {
       code: string;
@@ -6126,6 +6116,7 @@ export interface operations {
         tag_id?: number;
         keyword?: string;
         mine?: boolean;
+        exclude_closed?: boolean;
       };
       header?: never;
       path?: never;

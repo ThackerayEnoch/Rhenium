@@ -68,7 +68,7 @@ pub(super) async fn list_users(
     pool: PgPool,
     query: dto::AdminUserListQuery,
 ) -> AppResult<PageData<dto::AdminUserDto>> {
-    let page = query.page.validate()?;
+    let page = query.page_query().validate()?;
     let keyword = query
         .keyword
         .as_deref()

@@ -227,8 +227,9 @@ pub(super) async fn list(
          WHERE (i.is_visible OR i.user_id = $1 OR $2) AND ($3::bigint IS NULL OR i.user_id = $3)
              AND ($4::smallint IS NULL OR i.status = $4) AND ($5::smallint IS NULL OR i.priority = $5)
              AND ($6::bigint IS NULL OR EXISTS (SELECT 1 FROM issue_tag it WHERE it.issue_id = i.id AND it.tag_id = $6))
-             AND ($7::text IS NULL OR i.title ILIKE $7 OR i.description ILIKE $7)",
-    ).bind(actor_id).bind(all).bind(mine).bind(query.status).bind(query.priority).bind(query.tag_id).bind(&keyword)
+             AND ($7::text IS NULL OR i.title ILIKE $7 OR i.description ILIKE $7)
+             AND (NOT COALESCE($8::bool, FALSE) OR i.status <> 4)",
+    ).bind(actor_id).bind(all).bind(mine).bind(query.status).bind(query.priority).bind(query.tag_id).bind(&keyword).bind(query.exclude_closed)
         .fetch_one(&pool).await.map_err(AppError::internal)?;
     let rows: Vec<IssueRow> = sqlx::query_as(
         "WITH page AS (
@@ -238,13 +239,14 @@ pub(super) async fn list(
                 AND ($4::smallint IS NULL OR i.status = $4) AND ($5::smallint IS NULL OR i.priority = $5)
                 AND ($6::bigint IS NULL OR EXISTS (SELECT 1 FROM issue_tag it WHERE it.issue_id = i.id AND it.tag_id = $6))
                 AND ($7::text IS NULL OR i.title ILIKE $7 OR i.description ILIKE $7)
-            ORDER BY i.created_at DESC, i.id DESC LIMIT $8 OFFSET $9
+                AND (NOT COALESCE($8::bool, FALSE) OR i.status <> 4)
+            ORDER BY i.created_at DESC, i.id DESC LIMIT $9 OFFSET $10
         ), comment_counts AS (
             SELECT c.issue_id, COUNT(*) AS comment_count FROM issue_comment c JOIN page p ON p.id = c.issue_id GROUP BY c.issue_id
         ) SELECT p.*, u.username, u.nickname, COALESCE(cc.comment_count, 0) AS comment_count
           FROM page p LEFT JOIN user_account u ON u.id = p.user_id
           LEFT JOIN comment_counts cc ON cc.issue_id = p.id ORDER BY p.created_at DESC, p.id DESC",
-    ).bind(actor_id).bind(all).bind(mine).bind(query.status).bind(query.priority).bind(query.tag_id).bind(keyword)
+    ).bind(actor_id).bind(all).bind(mine).bind(query.status).bind(query.priority).bind(query.tag_id).bind(keyword).bind(query.exclude_closed)
         .bind(page.limit).bind(page.offset).fetch_all(&pool).await.map_err(AppError::internal)?;
     let ids: Vec<_> = rows.iter().map(|row| row.id.get()).collect();
     let mut tags = load_tags(&pool, &ids).await?;

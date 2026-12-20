@@ -42,6 +42,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = ApiConfig::load_from_env()?;
+    if config.judger_internal_token.is_none() {
+        tracing::warn!(
+            config_key = "JUDGER_INTERNAL_TOKEN",
+            "judger internal token is not configured; checker compile requests remain fail-closed"
+        );
+    }
     let storage = StoragePaths::with_config(&config.storage)?;
     let storage_for_init = storage.clone();
     tokio::task::spawn_blocking(move || storage_for_init.ensure_base_dirs())

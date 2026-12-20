@@ -95,7 +95,7 @@ where
         perm::ISSUE_MANAGE,
     ))
 }
-#[utoipa::path(get,operation_id = "issue_list", path="/api/issues",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("page"=Option<u32>,Query),("page_size"=Option<u32>,Query),("status"=Option<i16>,Query),("priority"=Option<i16>,Query),("tag_id"=Option<i64>,Query),("keyword"=Option<String>,Query),("mine"=Option<bool>,Query)),responses((status=200,body=ApiResponse<PageData<dto::IssueDto>>)))]
+#[utoipa::path(get,operation_id = "issue_list", path="/api/issues",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("page"=Option<u32>,Query),("page_size"=Option<u32>,Query),("status"=Option<i16>,Query),("priority"=Option<i16>,Query),("tag_id"=Option<i64>,Query),("keyword"=Option<String>,Query),("mine"=Option<bool>,Query),("exclude_closed"=Option<bool>,Query)),responses((status=200,body=ApiResponse<PageData<dto::IssueDto>>)))]
 pub async fn list(
     State(pool): State<PgPool>,
     OptionalUser(actor): OptionalUser,

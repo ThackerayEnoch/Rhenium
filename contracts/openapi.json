@@ -4001,6 +4001,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "exclude_closed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -5547,22 +5555,32 @@
         }
       },
       "AdminUserListQuery": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/PageQuery"
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          {
-            "type": "object",
-            "properties": {
-              "keyword": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            }
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
-        ]
+        },
+        "additionalProperties": false
       },
       "ApiHealthDto": {
         "type": "object",
@@ -11690,25 +11708,6 @@
           }
         }
       },
-      "CursorPageQuery": {
-        "type": "object",
-        "properties": {
-          "cursor": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "default": null
-          },
-          "size": {
-            "type": "integer",
-            "format": "int32",
-            "default": 20,
-            "minimum": 0
-          }
-        }
-      },
       "EmptyResponse": {
         "type": "object",
         "required": [
@@ -12063,6 +12062,12 @@
       "IssueListQuery": {
         "type": "object",
         "properties": {
+          "exclude_closed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "keyword": {
             "type": [
               "string",
@@ -12325,34 +12330,43 @@
         }
       },
       "LoginLogQuery": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/CursorPageQuery"
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           },
-          {
-            "type": "object",
-            "properties": {
-              "ip": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "is_success": {
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
-              "username": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            }
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_success": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
-        ]
+        },
+        "additionalProperties": false
       },
       "LoginLogStatsDto": {
         "type": "object",
@@ -12639,11 +12653,26 @@
         }
       },
       "OnlineUsersQuery": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/PageQuery"
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
-        ]
+        },
+        "additionalProperties": false
       },
       "OperationLogDto": {
         "type": "object",
@@ -12786,23 +12815,6 @@
           "unresolved_error_count": {
             "type": "integer",
             "format": "int64"
-          }
-        }
-      },
-      "PageQuery": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "integer",
-            "format": "int32",
-            "default": 1,
-            "minimum": 0
-          },
-          "page_size": {
-            "type": "integer",
-            "format": "int32",
-            "default": 20,
-            "minimum": 0
           }
         }
       },

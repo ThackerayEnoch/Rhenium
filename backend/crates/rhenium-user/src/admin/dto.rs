@@ -24,9 +24,19 @@ pub struct AdminUserDto {
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdminUserListQuery {
-    #[serde(flatten)]
-    pub page: rhenium_core::PageQuery,
+    pub page: Option<u32>,
+    pub page_size: Option<u32>,
     pub keyword: Option<String>,
+}
+
+impl AdminUserListQuery {
+    pub fn page_query(&self) -> rhenium_core::PageQuery {
+        let defaults = rhenium_core::PageQuery::default();
+        rhenium_core::PageQuery {
+            page: self.page.unwrap_or(defaults.page),
+            page_size: self.page_size.unwrap_or(defaults.page_size),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

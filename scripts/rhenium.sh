@@ -55,6 +55,7 @@ MANIFEST="$BACKEND_DIR/Cargo.toml"
 cd -- "$ROOT_DIR" || exit 2
 source "$ROOT_DIR/scripts/lib/db-migrate.sh"
 source "$ROOT_DIR/scripts/lib/tool-path.sh"
+source "$ROOT_DIR/scripts/lib/env-token.sh"
 rhenium_init_tool_path
 
 BOLD='' DIM='' GREEN='' RED='' YELLOW='' CYAN='' RESET=''
@@ -471,10 +472,7 @@ ensure_dev_compose_ready() {
     printf '%s✗ Docker 守护进程未运行，请先启动 Docker 后重试。%s\n' "$RED" "$RESET" >&2
     return 2
   fi
-  if [[ ! -f "$DEV_ENV_FILE" && -f "$ROOT_DIR/.env.example" ]]; then
-    cp "$ROOT_DIR/.env.example" "$DEV_ENV_FILE"
-    printf '  ℹ 已从 .env.example 生成 %s\n' "$DEV_ENV_FILE"
-  fi
+  rhenium_ensure_judger_internal_token "$DEV_ENV_FILE" "$ROOT_DIR/.env.example"
 }
 
 dev_compose() {

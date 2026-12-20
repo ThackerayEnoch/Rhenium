@@ -105,6 +105,43 @@ fn components() -> [Router<TestState>; 4] {
     ]
 }
 
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires a disposable PostgreSQL instance via DATABASE_URL"]
+async fn issue_listing_intersects_closed_filter_with_status_and_visibility(
+    pool: PgPool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::query(
+        "INSERT INTO issue (user_id, title, status, is_visible)
+         VALUES (1, 'open', 0, TRUE), (1, 'closed', 4, TRUE), (1, 'hidden', 0, FALSE)",
+    )
+    .execute(&pool)
+    .await?;
+    let router = Router::new()
+        .nest("/api", rhenium_user::issue_optional_routes::<PgPool>())
+        .with_state(pool);
+    for (query, total, statuses) in [
+        ("", 2, &[4, 0][..]),
+        ("?exclude_closed=false", 2, &[4, 0][..]),
+        ("?exclude_closed=true", 1, &[0][..]),
+        ("?status=4", 1, &[4][..]),
+        ("?status=4&exclude_closed=true", 0, &[][..]),
+        ("?exclude_closed=true&page=2&page_size=1", 1, &[][..]),
+    ] {
+        let uri = format!("/api/issues{query}");
+        let response = call(router.clone(), request(Method::GET, &uri, None)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        let body = to_bytes(response.into_body(), usize::MAX).await?;
+        let page: rhenium_core::ApiResponse<
+            rhenium_core::PageData<rhenium_user::issue::dto::IssueDto>,
+        > = serde_json::from_slice(&body)?;
+        let page = page.data.ok_or("successful issue list has no data")?;
+        assert_eq!(page.total, total, "{uri}");
+        let actual: Vec<_> = page.items.iter().map(|issue| issue.status).collect();
+        assert_eq!(actual, statuses, "{uri}");
+    }
+    Ok(())
+}
+
 #[sqlx::test]
 async fn remaining_admin_routes_reject_missing_permissions_without_business_io() {
     let state = state().await;

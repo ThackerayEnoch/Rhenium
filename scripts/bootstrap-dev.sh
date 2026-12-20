@@ -4,7 +4,7 @@ set -uo pipefail
 # ==============================================================================
 # Rhenium 本地开发环境初始化脚本
 # - 检查基础工具链 (cargo / rustc / pnpm)
-# - 按 .env.example 生成缺失的 .env（保留已有配置）
+# - 初始化 .env 并补齐本地 Judger 内部令牌
 # - 安装 frontend 依赖，最后统一输出步骤汇总与后续启动指引
 # ==============================================================================
 
@@ -17,7 +17,7 @@ Rhenium 本地开发环境初始化脚本
 
 执行步骤：
   [1/3] 检查本机必需工具链（cargo、rustc、pnpm）
-  [2/3] 初始化环境变量文件（若缺少 .env 则从 .env.example 复制）
+  [2/3] 初始化 .env 并检查 Judger 内部令牌
   [3/3] 安装前端依赖（cd frontend && pnpm install）
 
 环境变量与退出码：
@@ -41,6 +41,7 @@ case "${1:-}" in
 esac
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
+source "$ROOT_DIR/scripts/lib/env-token.sh"
 cd -- "$ROOT_DIR" || exit 2
 
 BOLD='' DIM='' GREEN='' RED='' YELLOW='' CYAN='' RESET=''
@@ -113,11 +114,13 @@ check_toolchains() {
 }
 
 init_env_file() {
-  if [[ ! -f '.env' ]]; then
-    cp .env.example .env
+  local existed=1
+  [[ -f "$ROOT_DIR/.env" ]] || existed=0
+  rhenium_ensure_judger_internal_token "$ROOT_DIR/.env" "$ROOT_DIR/.env.example" || return 1
+  if (( existed == 0 )); then
     printf '  %s✓ 已创建%s  .env（来源：.env.example）\n' "$GREEN" "$RESET"
   else
-    printf '  %sℹ 已跳过%s  检测到现有 .env，保留当前本地配置\n' "$YELLOW" "$RESET"
+    printf '  %sℹ 已检查%s  保留现有 .env 配置\n' "$YELLOW" "$RESET"
   fi
 }
 
@@ -136,7 +139,7 @@ if ! run_step '检查必需工具链 (cargo / rustc / pnpm)' '确认基础构建
   tools_ok=0
 fi
 
-run_step '检查本地 .env 环境配置' '若缺少 .env 则从 .env.example 复制，已有文件不会被覆盖。' init_env_file || true
+run_step '检查本地 .env 环境配置' '按需从模板创建 .env 并补齐 Judger 内部令牌。' init_env_file || true
 
 if (( tools_ok == 1 )); then
   run_step '安装前端依赖 (frontend)' '在 frontend/ 下执行 pnpm install。' install_frontend_deps || true

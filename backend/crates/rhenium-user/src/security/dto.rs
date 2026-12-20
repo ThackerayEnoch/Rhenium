@@ -17,11 +17,21 @@ pub struct OnlineUserDto {
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LoginLogQuery {
-    #[serde(flatten)]
-    pub page: rhenium_core::CursorPageQuery,
+    pub cursor: Option<i64>,
+    pub size: Option<u32>,
     pub username: Option<String>,
     pub ip: Option<String>,
     pub is_success: Option<bool>,
+}
+
+impl LoginLogQuery {
+    pub fn cursor_query(&self) -> rhenium_core::CursorPageQuery {
+        let defaults = rhenium_core::CursorPageQuery::default();
+        rhenium_core::CursorPageQuery {
+            cursor: self.cursor,
+            size: self.size.unwrap_or(defaults.size),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
@@ -115,6 +125,16 @@ pub struct BatchIpStrategyImportResponse {
 #[derive(Debug, Clone, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OnlineUsersQuery {
-    #[serde(flatten)]
-    pub page: rhenium_core::PageQuery,
+    pub page: Option<u32>,
+    pub page_size: Option<u32>,
+}
+
+impl OnlineUsersQuery {
+    pub fn page_query(&self) -> rhenium_core::PageQuery {
+        let defaults = rhenium_core::PageQuery::default();
+        rhenium_core::PageQuery {
+            page: self.page.unwrap_or(defaults.page),
+            page_size: self.page_size.unwrap_or(defaults.page_size),
+        }
+    }
 }

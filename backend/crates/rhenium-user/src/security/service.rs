@@ -45,7 +45,7 @@ pub(super) async fn list_online_users(
     sessions: SessionStore,
     query: dto::OnlineUsersQuery,
 ) -> AppResult<PageData<dto::OnlineUserDto>> {
-    let page = query.page.validate()?;
+    let page = query.page_query().validate()?;
     let result = sessions.list_online_sessions(page).await?;
     let items = result
         .items
@@ -124,7 +124,7 @@ pub(super) async fn list_login_logs(
     pool: PgPool,
     query: dto::LoginLogQuery,
 ) -> AppResult<CursorPageData<dto::LoginLogDto>> {
-    let page = query.page.validate()?;
+    let page = query.cursor_query().validate()?;
     let username = query
         .username
         .as_deref()

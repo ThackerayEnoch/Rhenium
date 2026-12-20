@@ -62,6 +62,7 @@ pub struct IssueListQuery {
     pub tag_id: Option<i64>,
     pub keyword: Option<String>,
     pub mine: Option<bool>,
+    pub exclude_closed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, sqlx::FromRow)]

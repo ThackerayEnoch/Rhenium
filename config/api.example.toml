@@ -1,7 +1,8 @@
 # API deployment and business-tunable defaults. Set RHENIUM_CONFIG to this file path.
 # Precedence is environment > TOML > code default. Values ending in _secs are seconds,
 # and byte limits are bytes. Inject DATABASE_URL, REDIS_URL, AMQP_URL, and GO_JUDGE_TOKEN through
-# the environment as applicable to the service.
+# the environment as applicable to the service. JUDGER_INTERNAL_TOKEN must be
+# provided in the environment and shared by rhenium-api and rhenium-judger.
 # Credentials and internal engineering constants are prohibited in TOML.
 
 # HTTP listener and Judger internal service endpoints.
