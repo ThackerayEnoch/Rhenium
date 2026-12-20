@@ -10,10 +10,19 @@ import { useAuthSession } from '@/features/auth/injection';
 import { getContestRank } from '@/features/contests/api';
 import { useContestResource } from '@/features/contests/resource';
 import { sequenceLabel } from './presentation';
+import type { RankExportKind } from './rankExport';
 
 type Row = components['schemas']['RankRowDto'];
 type Cell = components['schemas']['RankCellDto'];
-const { contestId, canManage } = defineProps<{ contestId: number; canManage: boolean }>();
+const {
+  contestId,
+  canManage,
+  contestTitle = '',
+} = defineProps<{
+  contestId: number;
+  canManage: boolean;
+  contestTitle?: string;
+}>();
 const auth = useAuthSession();
 const {
   data: rank,
@@ -118,6 +127,18 @@ function attempts(cell: Cell) {
   return cell.wrong_tries + Number(cell.is_solved);
 }
 
+async function exportRanking(kind: RankExportKind) {
+  const result = rank.value;
+  if (!canManage || !result) return;
+  const title = contestTitle;
+  const [{ buildRankExport }, { writeFileXLSX }] = await Promise.all([
+    import('./rankExport'),
+    import('xlsx'),
+  ]);
+  const { workbook, filename } = buildRankExport(result, title, kind);
+  writeFileXLSX(workbook, filename);
+}
+
 const acColor = ['bg-green-400', 'bg-green-500', 'bg-green-600', 'bg-green-700'];
 const waColor = ['bg-red-400', 'bg-red-500', 'bg-red-600', 'bg-red-700'];
 function getBackgroundClass(cell: Cell) {
@@ -184,6 +205,11 @@ function getBackgroundClass(cell: Cell) {
                 severity="info"
               />
             </div>
+          </div>
+          <div v-if="canManage" class="ml-auto flex flex-wrap justify-end gap-2">
+            <Button label="导出已做名单" size="small" @click="exportRanking('solved')" />
+            <Button label="导出未做名单" size="small" @click="exportRanking('unsolved')" />
+            <Button label="导出全部名单" size="small" @click="exportRanking('all')" />
           </div>
         </div>
       </template>

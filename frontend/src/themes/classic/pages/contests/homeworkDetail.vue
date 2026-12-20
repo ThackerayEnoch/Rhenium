@@ -423,6 +423,7 @@ function getProgressBarColor(accuracy: number) {
               :key="homework.id"
               :contest-id="homework.id"
               :can-manage="homework.can_manage"
+              :contest-title="homework.title"
             />
             <StatusIndex
               v-else-if="selectedTab === 'submissions'"

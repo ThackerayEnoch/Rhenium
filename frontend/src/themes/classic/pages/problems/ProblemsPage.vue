@@ -35,20 +35,26 @@ const {
 const selectedId = ref<number>();
 const selectedProblem = computed(() => rows.value.find((row) => row.id === selectedId.value));
 const verdictFields = [
-  ['AC', 'ac_count'],
-  ['WA', 'wa_count'],
-  ['TLE', 'tle_count'],
-  ['MLE', 'mle_count'],
-  ['RE', 're_count'],
-  ['CE', 'ce_count'],
+  ['AC', 'ac_count', 'bg-[#10b981] text-white'],
+  ['WA', 'wa_count', 'bg-[#f56c6c] text-white'],
+  ['TLE', 'tle_count', 'bg-black text-white'],
+  ['MLE', 'mle_count', 'bg-black text-white'],
+  ['RE', 're_count', 'bg-[#9c3dcd] text-white'],
+  ['CE', 'ce_count', 'bg-[#eab308] text-gray-900'],
 ] as const;
 
 const verdicts = computed(() => {
   const row = selectedProblem.value;
-  return verdictFields.map(([label, field]) => {
+  return verdictFields.map(([label, field, badgeClass]) => {
     const percentage =
       row && row.submission_count > 0 ? ((row[field] ?? 0) / row.submission_count) * 100 : 0;
-    return { label, percentage, text: `${percentage.toFixed(2)}%`, showValue: percentage >= 20 };
+    return {
+      label,
+      badgeClass,
+      percentage,
+      text: `${percentage.toFixed(2)}%`,
+      showValue: percentage >= 20,
+    };
   });
 });
 
@@ -239,7 +245,8 @@ function onPage(event: DataTablePageEvent) {
                 style="pointer-events: none"
               >
                 <span
-                  class="rounded bg-gray-900 px-1 text-xs font-semibold tabular-nums text-white"
+                  class="rounded px-1 text-xs font-semibold tabular-nums"
+                  :class="verdict.badgeClass"
                 >
                   {{ verdict.text }}
                 </span>
@@ -272,6 +279,9 @@ function onPage(event: DataTablePageEvent) {
               role="button"
               tabindex="0"
               :aria-pressed="query.tag_id === tag.id"
+              :class="{
+                'ring-2 ring-blue-600 ring-offset-2 dark:ring-blue-400': query.tag_id === tag.id,
+              }"
               @click="selectTag(tag.id)"
               @keydown.enter.prevent="selectTag(tag.id)"
               @keydown.space.prevent="selectTag(tag.id)"

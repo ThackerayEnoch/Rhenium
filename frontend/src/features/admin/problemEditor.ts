@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue';
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiError } from '@/api/errors';
 import { listProblemTags } from '@/features/problems/api';
@@ -54,6 +54,7 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
   const diagnostic = ref('');
   const compiled = ref('');
   const initialChecker = ref('');
+  let checkerVersion = 0;
   const canCompile = computed(() => actor.permits('problem:update'));
   const canCreateTag = computed(() => actor.permits('tag:manage'));
   const checkerSnapshot = computed(() =>
@@ -102,10 +103,18 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
       (!editing || !!detail.data.value),
   );
 
-  async function load() {
+  function clearCompileFeedback() {
+    checkerVersion += 1;
     compiled.value = '';
-    initialChecker.value = '';
     diagnostic.value = '';
+  }
+
+  watch(checkerSnapshot, clearCompileFeedback, { flush: 'sync' });
+  onScopeDispose(clearCompileFeedback);
+
+  async function load() {
+    clearCompileFeedback();
+    initialChecker.value = '';
     if (!editing) return;
     await detail.load();
     if (detail.data.value?.id !== id.value || !detail.data.value) return;
@@ -119,8 +128,6 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
     draft.value.judge_mode = mode;
     draft.value.spj_code = '';
     draft.value.spj_language = '';
-    compiled.value = '';
-    diagnostic.value = '';
   }
 
   async function save() {
@@ -132,17 +139,30 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
 
   async function verifyChecker() {
     const { judge_mode, spj_code, spj_language } = draft.value;
-    if (!canCompile.value || !hasChecker.value || !spj_code?.trim() || !spj_language) return false;
+    if (
+      compile.busy.value ||
+      !canCompile.value ||
+      !hasChecker.value ||
+      !spj_code?.trim() ||
+      !spj_language
+    ) {
+      return false;
+    }
+    clearCompileFeedback();
+    const version = checkerVersion;
     const snapshot = checkerSnapshot.value;
-    compiled.value = '';
-    diagnostic.value = '';
+    let response: Awaited<ReturnType<typeof compileChecker>> | undefined;
     const verified = await compile.run(async () => {
-      const result = await compileChecker(judge_mode, { code: spj_code, language: spj_language });
-      if (checkerSnapshot.value !== snapshot) return;
-      if (result.ok) compiled.value = snapshot;
-      else diagnostic.value = result.compile_output || '编译未通过。';
+      response = await compileChecker(judge_mode, { code: spj_code, language: spj_language });
     });
-    if (!verified) diagnostic.value = compile.error.value;
+    if (version !== checkerVersion) return false;
+    if (!verified) {
+      diagnostic.value = compile.error.value;
+    } else if (response?.ok === true) {
+      compiled.value = snapshot;
+    } else {
+      diagnostic.value = response?.compile_output || '编译未通过。';
+    }
     return isCompiled.value;
   }
 

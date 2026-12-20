@@ -8,12 +8,14 @@ import ProgressSpinner from 'primevue/progressspinner';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
 import ToggleButton from 'primevue/togglebutton';
+import ToggleSwitch from 'primevue/toggleswitch';
 import { useIssueCatalog } from '@/features/issues/catalog';
 import { authorName, formatDate, priorityOptions, statusOptions } from './presentation';
 
 const router = useRouter();
 const {
   status,
+  showClosed,
   priority,
   tagId,
   mine,
@@ -66,7 +68,7 @@ function onPageChange(event: { page: number; rows: number }) {
           <!-- 主内容区域 -->
           <div class="md:col-span-8 space-y-4">
             <!-- 筛选条 -->
-            <div class="flex items-center gap-2 text-sm">
+            <div class="flex flex-wrap items-center gap-2 text-sm">
               <span class="font-medium">筛选：</span>
               <Button
                 label="全部"
@@ -82,6 +84,10 @@ function onPageChange(event: { page: number; rows: number }) {
                 :class="{ 'font-bold text-primary': status === filter.value }"
                 @click="status = filter.value"
               />
+              <div class="flex items-center gap-2">
+                <ToggleSwitch v-model="showClosed" input-id="issue-show-closed" />
+                <label for="issue-show-closed">显示已关闭</label>
+              </div>
             </div>
             <div v-if="loading" class="flex flex-col items-center justify-center">
               <ProgressSpinner

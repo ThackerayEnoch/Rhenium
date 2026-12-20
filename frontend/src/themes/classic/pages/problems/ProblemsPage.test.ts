@@ -37,11 +37,13 @@ function problem(id: number, fields: Partial<Problem> = {}): Problem {
   };
 }
 
-async function mountProblems(items: Problem[]) {
+async function mountProblems(items: Problem[], location = '/problems') {
   fetchResponse.mockImplementation(async (request) => {
-    const path = new URL(request.url, 'http://localhost').pathname;
+    const url = new URL(request.url, 'http://localhost');
     const data =
-      path === '/api/problems' ? { items, page: 1, page_size: 20, total: items.length } : [];
+      url.pathname === '/api/problems'
+        ? { items, page: Number(url.searchParams.get('page')), page_size: 30, total: 100 }
+        : [{ id: 8, name: 'DP', color: '#334455' }];
     return Response.json({ code: 'OK', message: 'success', trace_id: 'test', data });
   });
   const router = createRouter({
@@ -51,7 +53,7 @@ async function mountProblems(items: Problem[]) {
       component: ProblemsPage,
     })),
   });
-  await router.push('/problems');
+  await router.push(location);
   const container = document.createElement('div');
   root = container;
   document.body.append(container);
@@ -84,6 +86,72 @@ it('shows the caller’s verdict tag, leaving null and missing statuses empty', 
     undefined,
     undefined,
   ]);
+});
+
+it('toggles a selected tag, preserves the keyword and resets pagination on both clicks', async () => {
+  const page = await mountProblems([problem(1)], '/problems?keyword=stack&page=2');
+  const tag = () => page.querySelector<HTMLElement>('[aria-pressed]');
+  await vi.waitFor(() => {
+    expect(tag()?.textContent?.trim()).toBe('DP');
+  });
+  const latestQuery = () => {
+    const request = fetchResponse.mock.calls
+      .map(([input]) => new URL(input.url, 'http://localhost'))
+      .filter((url) => url.pathname === '/api/problems')
+      .at(-1);
+    return request && Object.fromEntries(request.searchParams);
+  };
+  expect(latestQuery()).toMatchObject({ keyword: 'stack', page: '2' });
+  tag()?.click();
+  await vi.waitFor(() => {
+    expect(latestQuery()).toMatchObject({ keyword: 'stack', page: '1', tag_id: '8' });
+    expect(tag()?.getAttribute('aria-pressed')).toBe('true');
+    expect(tag()?.classList.contains('ring-2')).toBe(true);
+  });
+  tag()?.click();
+  await vi.waitFor(() => {
+    expect(latestQuery()).not.toHaveProperty('tag_id');
+    expect(latestQuery()).toMatchObject({ keyword: 'stack', page: '1' });
+    expect(tag()?.getAttribute('aria-pressed')).toBe('false');
+    expect(tag()?.classList.contains('ring-2')).toBe(false);
+  });
+});
+
+it.each([
+  { count: 0, total: 0, width: '0%', text: '0.00%' },
+  { count: 1, total: 80, width: '1.25%', text: '1.25%' },
+])('uses each verdict color on the $text label without changing fill width', async (scenario) => {
+  const { count, total, width, text } = scenario;
+  const page = await mountProblems([
+    problem(1, {
+      submission_count: total,
+      ac_count: count,
+      wa_count: count,
+      tle_count: count,
+      mle_count: count,
+      re_count: count,
+      ce_count: count,
+    }),
+  ]);
+  page.querySelector('tbody a')?.dispatchEvent(new FocusEvent('focus'));
+  await nextTick();
+  const expected = [
+    ['AC', 'bg-[#10b981]', 'text-white'],
+    ['WA', 'bg-[#f56c6c]', 'text-white'],
+    ['TLE', 'bg-black', 'text-white'],
+    ['MLE', 'bg-black', 'text-white'],
+    ['RE', 'bg-[#9c3dcd]', 'text-white'],
+    ['CE', 'bg-[#eab308]', 'text-gray-900'],
+  ];
+  for (const [verdict, background, foreground] of expected) {
+    const bar = page.querySelector(`[aria-label="${verdict} 占比"]`);
+    const label = bar?.parentElement?.querySelector('[aria-hidden="true"] span');
+    expect(label?.textContent?.trim()).toBe(text);
+    expect(Array.from(label?.classList ?? [])).toEqual(
+      expect.arrayContaining([background, foreground]),
+    );
+    expect(bar?.querySelector<HTMLElement>('.p-progressbar-value')?.style.width).toBe(width);
+  }
 });
 
 it.each([

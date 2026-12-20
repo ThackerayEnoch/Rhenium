@@ -66,8 +66,13 @@ export function useProblemCatalog() {
   }
 
   function selectTag(tagId?: number) {
+    const { keyword, tag_id: activeTagId } = query.value;
     void router.push({
-      query: problemRouteQuery({ page: 1, keyword: query.value.keyword, tag_id: tagId }),
+      query: problemRouteQuery({
+        page: 1,
+        keyword,
+        tag_id: tagId === activeTagId ? undefined : tagId,
+      }),
     });
   }
 
