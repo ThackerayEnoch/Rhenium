@@ -14,7 +14,7 @@ import AccessDenied from '../../components/AccessDenied.vue';
 import {
   formatLength,
   formatMemory,
-  formatDateTime,
+  formatTimeAgo,
   statusClassMap,
   statusMap,
   statusMapMin,
@@ -169,7 +169,7 @@ watchPostEffect(() => {
           <span class="flex-1 text-center font-bold">提交时间</span>
         </template>
         <template #body="slotProps">
-          {{ formatDateTime(slotProps.data.created_at) }}
+          {{ formatTimeAgo(slotProps.data.created_at) }}
         </template>
       </Column>
       <Column style="text-align: center">

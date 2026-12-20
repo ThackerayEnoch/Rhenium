@@ -8,11 +8,14 @@ import InputText from 'primevue/inputtext';
 import Button from 'primevue/button';
 import DataTable, { type DataTablePageEvent } from 'primevue/datatable';
 import Column from 'primevue/column';
+import ProgressBar from 'primevue/progressbar';
 import { useContestHall, contestPageSize } from '@/features/contests/hall';
 import type { ContestRow } from '@/features/contests/api';
 import {
   accessClass,
   accessLabel,
+  completionColor,
+  completionPercentage,
   contestTime,
   formatDate,
   phaseLabel,
@@ -100,17 +103,21 @@ const onPage = (event: DataTablePageEvent) => navigate(event.page + 1);
             </RouterLink>
           </template>
         </Column>
-        <Column field="total" style="text-align: center">
+        <Column field="problem_count" style="text-align: center">
           <template #header>
             <span class="flex-1 text-center font-bold">题目数</span>
           </template>
         </Column>
-        <Column field="completeRate" style="text-align: center; min-width: 12%">
+        <Column style="text-align: center; min-width: 12%">
           <template #header>
             <span class="flex-1 text-center font-bold">完成进度</span>
           </template>
           <template #body="slotProps">
-            <span aria-hidden="true" class="block h-5"></span>
+            <ProgressBar
+              :value="completionPercentage(slotProps.data)"
+              :class="completionColor(completionPercentage(slotProps.data))"
+              aria-label="完成进度"
+            />
           </template>
         </Column>
         <Column field="startTime" style="text-align: center">
@@ -158,6 +165,7 @@ const onPage = (event: DataTablePageEvent) => navigate(event.page + 1);
           <template #header>
             <span class="flex-1 text-center text-base font-bold">作者</span>
           </template>
+          <template #body="{ data }">{{ data.creator_nickname || data.creator_username }}</template>
         </Column>
       </DataTable>
     </div>

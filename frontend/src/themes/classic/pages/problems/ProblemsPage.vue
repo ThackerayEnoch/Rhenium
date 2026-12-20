@@ -33,6 +33,19 @@ const {
 
 const selectedId = ref<number>();
 const selectedProblem = computed(() => rows.value.find((row) => row.id === selectedId.value));
+const verdicts = [
+  { label: 'AC', field: 'ac_count', severity: 'success', color: '#10b981' },
+  { label: 'WA', field: 'wa_count', severity: 'danger', color: '#f56c6c' },
+  { label: 'TLE', field: 'tle_count', severity: 'contrast', color: '#000' },
+  { label: 'MLE', field: 'mle_count', severity: 'contrast', color: '#000' },
+  { label: 'RE', field: 're_count', severity: 'secondary', color: '#9c3dcd' },
+] as const;
+
+function verdictPercentage(field: (typeof verdicts)[number]['field']) {
+  const row = selectedProblem.value;
+  if (!row || row.submission_count <= 0) return 0;
+  return (row[field] / row.submission_count) * 100;
+}
 
 function selectRow(event: MouseEvent) {
   if (!(event.target instanceof Element)) return;
@@ -120,8 +133,8 @@ function onPage(event: DataTablePageEvent) {
 
           <Column header="状态" style="width: 5%">
             <template #body="slotProps">
-              <div class="flex-1 text-center font-bold text-green-500" aria-label="当前用户已AC">
-                {{ slotProps.data.is_solved ? '✓' : '' }}
+              <div class="flex-1 text-center font-bold">
+                <Tag v-if="slotProps.data.is_solved" severity="success" value="AC" />
               </div>
             </template>
           </Column>
@@ -189,30 +202,36 @@ function onPage(event: DataTablePageEvent) {
           {{ selectedProblem?.title ?? '请点击或悬停鼠标至问题行查看提交状态' }}
         </h2>
         <div class="flex flex-col space-y-4">
-          <!-- 所有统计项... -->
-          <div class="flex items-center justify-between">
-            <Tag value="AC" severity="success" class="mr-2 w-12 text-center" />
-            <ProgressBar
-              :value="selectedProblem ? acceptancePercentage(selectedProblem) : 0"
-              class="w-full progress-80"
+          <div
+            v-for="verdict in verdicts"
+            :key="verdict.label"
+            class="flex items-center justify-between"
+          >
+            <Tag
+              :value="verdict.label"
+              :severity="verdict.severity"
+              :style="
+                verdict.severity === 'contrast' || verdict.label === 'RE'
+                  ? { backgroundColor: verdict.color, color: '#fff' }
+                  : undefined
+              "
+              class="mr-2 w-12 shrink-0 text-center"
             />
-            <span class="ml-2">{{ selectedProblem?.ac_count ?? '' }}</span>
+            <ProgressBar
+              :value="verdictPercentage(verdict.field)"
+              :show-value="false"
+              :aria-label="`${verdict.label} 占比`"
+              :style="{ '--verdict-color': verdict.color }"
+              class="w-full verdict-progress"
+            />
           </div>
-          <div class="flex items-center justify-between text-sm">
-            <Tag value="WA" severity="danger" class="mr-2 w-12 text-center" />
-            <span>{{ selectedProblem?.wa_count ?? '' }}</span>
-          </div>
-          <div class="flex items-center justify-between text-sm">
-            <Tag value="TLE" severity="info" class="mr-2 w-12 text-center" />
-            <span>{{ selectedProblem?.tle_count ?? '' }}</span>
-          </div>
-          <div class="flex items-center justify-between text-sm">
-            <Tag value="MLE" severity="warn" class="mr-2 w-12 text-center" />
-            <span>{{ selectedProblem?.mle_count ?? '' }}</span>
-          </div>
-          <div class="flex items-center justify-between text-sm">
-            <Tag value="RE" severity="secondary" class="mr-2 w-12 text-center" />
-            <span>{{ selectedProblem?.re_count ?? '' }}</span>
+          <div class="flex items-center justify-between">
+            <Tag value="CE" severity="warn" class="mr-2 w-12 shrink-0 text-center" />
+            <span
+              role="img"
+              aria-label="CE 占比暂无数据"
+              class="h-5 w-full rounded-md bg-yellow-100 dark:bg-yellow-900/40"
+            ></span>
           </div>
         </div>
       </div>
@@ -256,12 +275,7 @@ function onPage(event: DataTablePageEvent) {
 </template>
 
 <style scoped>
-.progress-80 :deep(.p-progressbar-value) {
-  background-color: #10b981 !important;
-}
-
-.custom-button {
-  padding: 0.38rem 0.6rem;
-  font-size: 0.975rem;
+.verdict-progress :deep(.p-progressbar-value) {
+  background-color: var(--verdict-color) !important;
 }
 </style>

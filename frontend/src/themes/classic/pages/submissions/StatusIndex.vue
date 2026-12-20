@@ -10,7 +10,7 @@ import { useSubmissionCatalog, useSubmissionLanguages } from '@/features/submiss
 import {
   formatLength,
   formatMemory,
-  formatDateTime,
+  formatTimeAgo,
   statusClassMap,
   statusMap,
 } from './presentation';
@@ -203,7 +203,7 @@ const pageReport = computed(() => {
           </template>
           <template #body="slotProps">
             <span>
-              {{ formatDateTime(slotProps.data.created_at) }}
+              {{ formatTimeAgo(slotProps.data.created_at) }}
             </span>
           </template>
         </Column>

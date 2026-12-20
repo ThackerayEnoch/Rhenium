@@ -154,14 +154,20 @@ test('submit failures retain code and a progress retry sends no extra POST', asy
 test('cursor navigation and the own-record filter use the surviving classic controls', async ({
   page,
 }) => {
-  await mockSite(page, false);
+  await mockSite(page, true);
+  const agesInMinutes = [20, 323, 54 * 1440];
+  const createdAt = agesInMinutes.map((age) => new Date(Date.now() - age * 60_000).toISOString());
   await page.route('**/api/submissions?**', (route) => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get('mine') === 'true') return ok(route, { items: [submission], has_more: false });
     if (params.has('cursor'))
       return ok(route, { items: [{ ...submission, submit_id: 50 }], has_more: false });
     return ok(route, {
-      items: Array.from({ length: 30 }, (_, i) => ({ ...submission, submit_id: 80 - i })),
+      items: Array.from({ length: 30 }, (_, i) => ({
+        ...submission,
+        submit_id: 80 - i,
+        created_at: createdAt[i % createdAt.length],
+      })),
       has_more: true,
       next_cursor: 51,
     });
@@ -181,7 +187,9 @@ test('cursor navigation and the own-record filter use the surviving classic cont
   ]);
   await expect(page.getByRole('link', { name: '练习题' }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'alice' }).first()).toBeVisible();
-  await expect(page.getByText(/^2026-12-\d{2} \d{2}:\d{2}$/).first()).toBeVisible();
+  await expect(page.getByText('20分钟前', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('5h前', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('54天前', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('显示 1 到 30 条')).toBeVisible();
   await page.getByRole('button', { name: '下一页' }).press('Enter');
   await expect(page).toHaveURL(/cursor=51/);
@@ -191,7 +199,6 @@ test('cursor navigation and the own-record filter use the surviving classic cont
   await page.getByRole('button', { name: '上一页' }).press('Enter');
   await expect(page.getByText('显示 1 到 30 条')).toBeVisible();
   await page.getByRole('switch', { name: '只显示自己' }).press('Space');
-  await signIn(page);
   await expect(page).toHaveURL(/mine=true/);
   await expect(page.getByRole('switch', { name: '只显示自己' })).toBeChecked();
   await expect(page.getByRole('link', { name: 'C++ 17' })).toHaveAttribute(

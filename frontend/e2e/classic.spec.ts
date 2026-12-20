@@ -800,7 +800,14 @@ test('a delayed route shows global progress and a failed view import can return 
 test('V04 problem catalog keeps the legacy two-column order and contract fields', async ({
   page,
 }) => {
-  await mockAnonymousSession(page);
+  await page.route('**/api/users/me', (route) =>
+    route.fulfill({
+      json: {
+        ...loginSummary,
+        data: { ...loginSummary.data, password_initialized: true, roles: [] },
+      },
+    }),
+  );
   await page.route('**/api/tags**', (route) =>
     route.fulfill({
       status: 200,
@@ -877,14 +884,22 @@ test('V04 problem catalog keeps the legacy two-column order and contract fields'
     '通过率',
   ]);
   await expect(table.getByText('60%', { exact: true })).toBeVisible();
-  await expect(table.getByRole('row').nth(1).getByRole('cell').first()).toContainText('✓');
+  await expect(table.getByRole('row').nth(1).getByRole('cell').first()).toHaveText('AC');
   await expect(sidebar.getByRole('heading', { name: '最短路' })).toHaveCount(0);
   await page.getByRole('link', { name: '最短路' }).focus();
   await expect(sidebar.getByRole('heading', { name: '最短路' })).toBeVisible();
-  await expect(sidebar.getByText('WA', { exact: true })).toBeVisible();
-  await expect(sidebar.getByText('TLE', { exact: true })).toBeVisible();
-  await expect(sidebar.getByText('MLE', { exact: true })).toBeVisible();
-  await expect(sidebar.getByText('RE', { exact: true })).toBeVisible();
+  for (const [verdict, percentage] of [
+    ['AC', '60'],
+    ['WA', '20'],
+    ['TLE', '10'],
+    ['MLE', '0'],
+    ['RE', '10'],
+  ] as const) {
+    const bar = sidebar.getByRole('progressbar', { name: `${verdict} 占比` });
+    await expect(bar).toHaveAttribute('aria-valuenow', percentage);
+    await expect(bar).toHaveText('');
+  }
+  await expect(sidebar.getByRole('img', { name: 'CE 占比暂无数据' })).toBeVisible();
   await page.getByRole('link', { name: '最短路' }).hover();
   const nextPage = page.getByRole('button', { name: 'Next Page' });
   await nextPage.press('Enter');
