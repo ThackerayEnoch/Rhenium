@@ -12,7 +12,8 @@ pub async fn load_auth_entry_state<'e>(
     sqlx::query_as(
         "SELECT COALESCE(session.version, 0) AS session_epoch,
                 COALESCE(authz.version, 0) AS user_authz_epoch,
-                COALESCE(rbac.version, 0) AS rbac_epoch, account.expire_at
+                COALESCE(rbac.version, 0) AS rbac_epoch, account.expire_at,
+                COALESCE(account.must_change_initial_password, FALSE) AS must_change_initial_password
          FROM (SELECT $1::bigint AS id) subject
          LEFT JOIN user_account account ON account.id = subject.id
          LEFT JOIN cache_epoch session ON session.scope = 'user_session' AND session.entity_id = subject.id

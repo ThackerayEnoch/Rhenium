@@ -82,6 +82,8 @@ async fn preview_and_both_write_paths_preserve_the_same_whitelist_errors() {
                 remark: None,
                 expire_at: None,
                 whitelist: whitelist.clone(),
+                create_only: None,
+                expected_updated_at: None,
             },
         )
         .await

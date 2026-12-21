@@ -16,6 +16,8 @@ const {
   errorMessage,
   successMessage,
   firstChange,
+  restricted,
+  cancelFirstChange,
   retrySession,
   submit,
 } = usePasswordForm();
@@ -33,7 +35,11 @@ const {
         <Button label="重试" severity="secondary" text @click="retrySession" />
       </Message>
       <p v-if="firstChange" class="-mt-2 mb-4 text-center text-surface-600">
-        首次登录请设置新密码，设置后会保持当前登录状态。
+        {{
+          restricted
+            ? '请更换初始密码，然后使用新密码重新登录。'
+            : '首次登录请设置新密码，设置后会保持当前登录状态。'
+        }}
       </p>
       <Message v-if="successMessage" severity="success" :closable="false" role="status">
         {{ successMessage }}
@@ -144,7 +150,16 @@ const {
           />
         </section>
       </form>
-      <p class="mt-4 text-center text-surface-500"><RouterLink to="/">返回首页</RouterLink></p>
+      <p class="mt-4 text-center text-surface-500">
+        <Button
+          v-if="restricted"
+          label="退出登录"
+          text
+          :disabled="submitting"
+          @click="cancelFirstChange"
+        />
+        <RouterLink v-else to="/">返回首页</RouterLink>
+      </p>
     </div>
   </div>
 </template>

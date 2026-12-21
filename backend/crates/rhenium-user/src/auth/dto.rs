@@ -17,6 +17,8 @@ pub struct LoginUserDto {
     pub roles: Vec<String>,
     pub perms: Vec<String>,
     pub password_initialized: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_password_required: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

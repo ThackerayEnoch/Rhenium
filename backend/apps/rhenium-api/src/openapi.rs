@@ -72,6 +72,7 @@ impl Modify for SecurityAddon {
         security::kick_online_user,
         security::list_login_logs,
         security::login_log_stats,
+        security::list_ip_strategies,
         security::get_ip_strategy,
         security::update_ip_strategy,
         security::parse_ip_strategy_import,
@@ -217,6 +218,8 @@ impl Modify for SecurityAddon {
         security::dto::LoginLogDto,
         security::dto::LoginLogStatsDto,
         security::dto::IpStrategyDto,
+        security::dto::IpStrategyListItemDto,
+        security::dto::IpStrategyStatus,
         security::dto::UpsertUserIpStrategyRequest,
         security::dto::BatchIpStrategyImportRequest,
         security::dto::BatchIpStrategyImportItem,
@@ -357,7 +360,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(operation_counts.values().sum::<usize>(), 111);
+        assert_eq!(operation_counts.values().sum::<usize>(), 112);
         assert_eq!(monitor_ids.len(), 8);
         for id in monitor_ids {
             assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -429,8 +432,26 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum();
-        assert_eq!(document["paths"].as_object().unwrap().len(), 90);
-        assert_eq!(operation_count, 111);
+        assert_eq!(document["paths"].as_object().unwrap().len(), 91);
+        assert_eq!(operation_count, 112);
+        let list = &paths["/api/admin/ip-strategies"]["get"];
+        assert_eq!(list["security"], protected);
+        assert_eq!(list["operationId"], "list_ip_strategies");
+        let put = &paths["/api/admin/users/{id}/ip-strategy"]["put"];
+        assert_eq!(put["security"], protected);
+        assert!(put["responses"]["409"].is_object());
+        let batch = &paths["/api/admin/users/import"]["post"]["responses"];
+        assert!(batch["201"]["headers"]["Cache-Control"].is_object());
+        assert!(batch["400"].is_object() && batch["403"].is_object() && batch["409"].is_object());
+        let first_change = &paths["/api/users/me/password/first"]["put"]["responses"];
+        assert!(first_change["200"]["headers"]["Set-Cookie"].is_object());
+        assert!(paths["/api/users/me"]["get"]["responses"]["403"].is_object());
+        let schemas = &document["components"]["schemas"];
+        assert_eq!(
+            schemas["BatchImportUsersRequest"]["properties"]["initial_password"]["writeOnly"],
+            true
+        );
+        assert!(schemas["LoginUserDto"]["properties"]["first_password_required"].is_object());
         assert!(document["paths"].get("/api/admin/monitor/ping").is_none());
     }
 

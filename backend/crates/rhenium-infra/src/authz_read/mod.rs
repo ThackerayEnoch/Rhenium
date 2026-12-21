@@ -14,6 +14,7 @@ pub struct AuthEntryState {
     pub user_authz_epoch: i64,
     pub rbac_epoch: i64,
     pub expire_at: Option<UtcDateTime>,
+    pub must_change_initial_password: bool,
 }
 
 impl AuthEntryState {

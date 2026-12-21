@@ -1,10 +1,13 @@
-import { computed, onScopeDispose, ref, shallowRef } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { importUsers, type UserImport } from './api';
-import { useAdminAction } from './requests';
+import { ApiError } from '@/api/errors';
+import { randomInitialPassword, type BulkMode } from './bulkUserSettings';
+import { useBulkUserResult } from './bulkUserResult';
+import { useAdminAction, useAdminActor } from './requests';
 
 export const spreadsheetLimit = 5 * 1024 * 1024;
 const batchLimit = 500;
-type DraftUser = UserImport['items'][number];
+type DraftUser = Omit<UserImport['items'][number], 'password'>;
 
 export async function parseUserWorkbook(file: File): Promise<DraftUser[]> {
   if (!/\.xlsx?$/i.test(file.name) || file.size > spreadsheetLimit) {
@@ -60,86 +63,145 @@ export function useUserImport() {
   const parsing = ref(false);
   const validation = ref('');
   const visible = ref(false);
-  const expireTime = ref<Date | null>(null);
-  const generated = shallowRef<Awaited<ReturnType<typeof importUsers>>>();
-  const importOptions = ref<Omit<UserImport, 'items'>>({});
+  const preview = ref<{
+    mode: BulkMode;
+    expiry: Date | null;
+    expiryText: string;
+    firstChange: boolean;
+  }>();
+  const unavailable = ref(false);
+  const unknownOutcome = ref(false);
   const { busy, error, run } = useAdminAction();
-  let active = true;
-  onScopeDispose(() => {
-    active = false;
-    generated.value = undefined;
+  const { user, permits } = useAdminActor();
+  const result = useBulkUserResult(() => user.value);
+  let revision = 0;
+
+  function clear() {
+    revision += 1;
+    result.clear();
     users.value = [];
+    visible.value = false;
+    preview.value = undefined;
+    unknownOutcome.value = false;
+    error.value = '';
+  }
+
+  watch([user, () => permits('user:create')], clear, { flush: 'sync' });
+  window.addEventListener('pagehide', clear);
+  onScopeDispose(() => {
+    window.removeEventListener('pagehide', clear);
+    clear();
   });
 
   const batchError = computed(() => {
     if (!users.value.length || users.value.length > batchLimit) return '每批应包含 1–500 名用户。';
-    const names = users.value.map(({ username }) => username.trim());
-    if (names.some((name) => !name)) return '用户名不能为空。';
+    const names = users.value.map(({ username }) => username.trim().toLowerCase());
+    if (names.some((name) => !/^[a-z0-9_]{4,20}$/.test(name)))
+      return '用户名须为 4 至 20 位字母、数字或下划线。';
     if (new Set(names).size !== names.length) return '预览中有重复用户名。';
     return '';
   });
 
-  function startPreview(drafts: DraftUser[], options: Omit<UserImport, 'items'>) {
-    if (!active || busy.value) return;
+  function startPreview(drafts: DraftUser[], options: NonNullable<typeof preview.value>) {
+    if (!permits('user:create') || busy.value) return;
+    clear();
     users.value = drafts.map((row, index) => ({ ...row, id: index + 1 }));
-    importOptions.value = options;
-    generated.value = undefined;
+    preview.value = options;
     validation.value = '';
-    error.value = '';
     visible.value = true;
   }
 
-  async function parseFiles() {
+  async function parseFiles(options: NonNullable<typeof preview.value>) {
     if (!selectedFiles.value.length || parsing.value) return;
     parsing.value = true;
     validation.value = '';
     const files = [...selectedFiles.value];
+    const attempt = revision;
     try {
       const drafts: DraftUser[] = [];
       for (const file of files) {
         try {
           drafts.push(...(await parseUserWorkbook(file)));
         } catch (reason) {
+          if (attempt !== revision) return;
           validation.value = `${file.name}：${reason instanceof Error ? reason.message : '解析失败。'}`;
           return;
         }
       }
-      if (!active) return;
-      startPreview(drafts, {
-        default_expire_at: expireTime.value?.toISOString(),
-        need_change_password: true,
-      });
+      if (attempt !== revision || !permits('user:create')) return;
+      startPreview(drafts, options);
       uploadedFiles.value = files;
       selectedFiles.value = [];
     } finally {
-      if (active) parsing.value = false;
+      parsing.value = false;
     }
   }
 
-  async function save() {
-    if (!visible.value || batchError.value) return;
-    const items = users.value.map(({ id: _id, ...row }) => ({
-      ...row,
-      username: row.username.trim(),
-    }));
-    let result: Awaited<ReturnType<typeof importUsers>> | undefined;
+  async function save(custom: string) {
+    const options = preview.value;
     if (
-      await run(async () => {
-        result = await importUsers({ ...importOptions.value, items });
-      })
-    ) {
-      generated.value = result;
-      visible.value = false;
-      users.value = [];
-      uploadedFiles.value = [];
+      !options ||
+      !visible.value ||
+      batchError.value ||
+      busy.value ||
+      unknownOutcome.value ||
+      !permits('user:create')
+    )
+      return;
+    if (options.mode === 'RANDOM_ALPHANUMERIC_10' && !globalThis.crypto?.getRandomValues) {
+      error.value = '浏览器无法安全生成随机密码。';
+      return;
+    }
+    const attempt = revision;
+    let confirmed: Awaited<ReturnType<typeof importUsers>> | undefined;
+    const names: string[] = [];
+    const ok = await run(async () => {
+      const items = users.value.map(({ id: _id, ...row }) => {
+        const username = row.username.trim().toLowerCase();
+        names.push(username);
+        if (options.mode !== 'RANDOM_ALPHANUMERIC_10') return { ...row, username };
+        const password = randomInitialPassword();
+        result.rememberRandom(username, password);
+        return { ...row, username, password };
+      });
+      try {
+        confirmed = await importUsers({
+          items,
+          default_expire_at: options.expiry?.toISOString(),
+          need_change_password: options.firstChange,
+          initial_password_mode: options.mode,
+          ...(options.mode === 'CUSTOM_UNIFORM' ? { initial_password: custom } : {}),
+        });
+      } catch (reason) {
+        if (attempt === revision) {
+          if (reason instanceof ApiError && reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE')
+            unavailable.value = true;
+          if (!(reason instanceof ApiError) || reason.status >= 500 || reason.status === 408) {
+            unknownOutcome.value = true;
+          }
+        }
+        throw reason;
+      }
+    });
+    if (ok && attempt === revision && permits('user:create') && confirmed) {
+      if (result.complete(names, confirmed)) {
+        visible.value = false;
+        users.value = [];
+        preview.value = undefined;
+        uploadedFiles.value = [];
+      } else {
+        unknownOutcome.value = true;
+      }
+    } else {
+      result.discardRandom();
+    }
+    if (attempt !== revision) {
+      error.value = '';
     }
   }
 
   function closePreview() {
-    if (busy.value) return;
-    visible.value = false;
-    users.value = [];
-    error.value = '';
+    if (!busy.value) clear();
   }
 
   return {
@@ -149,41 +211,25 @@ export function useUserImport() {
     parsing,
     validation,
     visible,
-    expireTime,
-    generated,
+    result,
+    preview,
     busy,
     error,
     batchError,
+    unavailable,
+    unknownOutcome,
     startPreview,
     parseFiles,
     save,
     closePreview,
+    clear,
   };
 }
 
-export function userGenerationDraft(
-  names: string,
-  nicknames: string,
-  passwords: string,
-  manual: boolean,
-  needChangePassword: boolean,
-  expireTime: Date | null,
-): UserImport {
+export function userGenerationDraft(names: string, nicknames: string): DraftUser[] {
   const nick = nicknames.split(/\r?\n/);
-  const pass = passwords.split(/\r?\n/);
-  return {
-    default_expire_at: expireTime?.toISOString(),
-    need_change_password: needChangePassword,
-    items: names.split(/\r?\n/).flatMap((line, index) => {
-      const username = line.trim();
-      if (!username) return [];
-      return [
-        {
-          username,
-          nickname: nick[index]?.trim() || undefined,
-          password: manual ? pass[index] : undefined,
-        },
-      ];
-    }),
-  };
+  return names.split(/\r?\n/).flatMap((line, index) => {
+    const username = line.trim();
+    return username ? [{ username, nickname: nick[index]?.trim() || undefined }] : [];
+  });
 }

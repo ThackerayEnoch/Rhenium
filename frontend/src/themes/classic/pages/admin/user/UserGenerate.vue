@@ -3,53 +3,22 @@ import { computed, ref } from 'vue';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
-import DatePicker from 'primevue/datepicker';
-import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
-import ToggleButton from 'primevue/togglebutton';
 import type { UserImport } from '@/features/admin/api';
 import { userGenerationDraft } from '@/features/admin/userImport';
 
-const emit = defineEmits<{ preview: [UserImport] }>();
+defineProps<{ blocked: boolean }>();
+const emit = defineEmits<{ preview: [UserImport['items']] }>();
 const usernameInput = ref('');
 const nicknameInput = ref('');
-const passwordInput = ref('');
-const passwordMode = ref<'generated' | 'manual'>('generated');
-const needChangePassword = ref(true);
-const expireTime = ref<Date | null>(null);
-const passwordOptions = [
-  { label: '服务端生成', value: 'generated' },
-  { label: '手动输入', value: 'manual' },
-];
-const draft = computed(() =>
-  userGenerationDraft(
-    usernameInput.value,
-    nicknameInput.value,
-    passwordInput.value,
-    passwordMode.value === 'manual',
-    needChangePassword.value,
-    expireTime.value,
-  ),
-);
-const canPreview = computed(
-  () =>
-    draft.value.items.length > 0 &&
-    draft.value.items.length <= 500 &&
-    (passwordMode.value !== 'manual' || draft.value.items.every(({ password }) => !!password)),
-);
+const draft = computed(() => userGenerationDraft(usernameInput.value, nicknameInput.value));
 const generatedAccounts = computed(() =>
-  draft.value.items.map(({ username, nickname, password }, index) => ({
-    index,
-    username,
-    nickname,
-    password: password ? '••••••' : '提交后生成',
-  })),
+  draft.value.map(({ username, nickname }, index) => ({ index, username, nickname })),
 );
 const columns = [
   { field: 'index', header: '序号', style: 'width: 15%' },
   { field: 'username', header: '用户名' },
   { field: 'nickname', header: '昵称' },
-  { field: 'password', header: '密码' },
 ];
 </script>
 
@@ -59,7 +28,7 @@ const columns = [
     <h1 class="text-xl lg:text-2xl font-semibold text-gray-800 mb-4 lg:mb-6">批量账号生成器</h1>
 
     <!-- 输入区域 -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 lg:gap-4 mb-6">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4 mb-6">
       <!-- 用户名输入 -->
       <div class="flex flex-col h-full space-y-1">
         <label class="text-sm font-medium text-gray-700 px-1">用户名</label>
@@ -68,27 +37,6 @@ const columns = [
           rows="10"
           class="flex-grow p-2 text-sm border rounded-lg focus:ring-2 ring-blue-100 focus:border-blue-400"
           placeholder="每行一个用户名"
-        />
-      </div>
-
-      <!-- 密码设置 -->
-      <div class="flex flex-col h-full space-y-1">
-        <div class="flex justify-between items-center px-1">
-          <label class="text-sm font-medium text-gray-700">密码设置</label>
-          <Select
-            v-model="passwordMode"
-            :options="passwordOptions"
-            optionLabel="label"
-            optionValue="value"
-            class="w-32 text-sm [&_.p-dropdown-label]:py-2"
-          />
-        </div>
-        <Textarea
-          v-model="passwordInput"
-          :disabled="passwordMode !== 'manual'"
-          rows="10"
-          class="flex-grow p-2 text-sm border rounded-lg disabled:bg-gray-50/50"
-          placeholder="手动设置时每行一个密码"
         />
       </div>
 
@@ -103,25 +51,6 @@ const columns = [
         />
       </div>
     </div>
-    <div class="flex items-center gap-2 mt-2 mb-6">
-      <span class="text-gray-700">过期时间</span>
-      <DatePicker
-        v-model="expireTime"
-        dateFormat="yy/mm/dd"
-        showTime
-        hourFormat="24"
-        timeFormat="HH:mm"
-      />
-      <span class="text-gray-700 ml-6">首次登录需要修改密码</span>
-      <ToggleButton
-        v-model="needChangePassword"
-        onLabel="是"
-        offLabel="否"
-        onIcon="pi pi-check"
-        offIcon="pi pi-times"
-      />
-    </div>
-
     <!-- 结果展示 -->
     <!-- 结果展示部分 -->
     <div class="border-t pt-4 lg:pt-6">
@@ -133,7 +62,7 @@ const columns = [
           <Button
             label="预览并导入"
             icon="pi pi-save"
-            :disabled="!canPreview"
+            :disabled="blocked || !draft.length || draft.length > 500"
             class="p-button-sm !text-sm !px-3 !py-1.5"
             severity="success"
             @click="emit('preview', draft)"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
@@ -12,6 +13,8 @@ import Skeleton from 'primevue/skeleton';
 import vTooltip from 'primevue/tooltip';
 import { useAdminUsers } from '@/features/admin/users';
 import CustomToggleButton from './CustomToggleButton.vue';
+import UserCreateDialog from './UserCreateDialog.vue';
+import UserListRowDetails from './UserListRowDetails.vue';
 import { formatDate } from '../presentation';
 
 const {
@@ -23,6 +26,7 @@ const {
   query,
   search: onSearch,
   permits,
+  canView,
   canUpdate,
   canAssign,
   selectedUser,
@@ -42,6 +46,15 @@ const {
   error,
 } = useAdminUsers();
 const isloading = query.loading;
+const detailId = ref<number>();
+const detailUser = computed(() =>
+  canView.value && !isloading.value
+    ? users.value.find((row) => row.id === detailId.value)
+    : undefined,
+);
+watch(detailUser, (row) => {
+  if (!row) detailId.value = undefined;
+});
 
 function onPage(event: { page: number }) {
   page.value = event.page + 1;
@@ -49,42 +62,41 @@ function onPage(event: { page: number }) {
 </script>
 
 <template>
-  <div class="bg-white dark:bg-gray-800 mt-1 ml-2 mr-2 p-4 rounded-none shadow-md font-sans">
+  <div
+    class="min-w-0 bg-white dark:bg-gray-800 mt-1 ml-2 mr-2 p-2 sm:p-4 rounded-none shadow-md font-sans"
+  >
     <div id="functionArea">
-      <!-- 标题 -->
       <div class="p-4 space-x-4 flex items-center">
         <h2 class="text-2xl font-bold text-blue-500">用户列表</h2>
       </div>
-      <!-- 操作栏 -->
-      <div class="flex items-center space-x-5 p-4">
-        <!-- 按钮：创建 -->
+      <form class="flex flex-wrap items-center gap-3 p-2 sm:p-4" @submit.prevent="onSearch">
         <button
           v-if="permits('user:create')"
+          type="button"
           @click="open('create')"
           class="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded shadow-md"
         >
           + 创建
         </button>
-        <!-- 搜索框 -->
-        <span class="relative">
+        <span class="flex w-full min-w-0 gap-1 sm:w-64">
           <InputText
             placeholder="输入关键词"
             v-model="content"
-            class="p-2 w-64 rounded-md border border-gray-300"
-            @keyup.enter="onSearch"
+            aria-label="用户关键词"
+            class="p-2 w-full min-w-0 rounded-md border border-gray-300"
           />
-          <i
-            class="pi pi-search absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400"
-            @click="onSearch"
-          ></i>
+          <Button type="submit" icon="pi pi-search" aria-label="搜索用户" text />
         </span>
-      </div>
+      </form>
     </div>
-    <div id="DataTableArea">
+    <div v-if="canView" id="DataTableArea" class="min-w-0">
       <p v-if="query.error.value" role="alert">
         {{ query.error.value }} <Button label="重试" text @click="query.load" />
       </p>
+      <p v-else-if="isloading" role="status">正在加载用户…</p>
+      <p v-else-if="!users.length" role="status">没有匹配的用户。</p>
       <DataTable
+        v-if="isloading || users.length || totalRecords"
         :value="isloading ? Array(pageLimit).fill({}) : users"
         stripedRows
         :paginator="true"
@@ -92,6 +104,14 @@ function onPage(event: { page: number }) {
         lazy
         :first="(page - 1) * pageLimit"
         :totalRecords="totalRecords"
+        :pt="{
+          tableContainer: {
+            role: 'region',
+            'aria-label': '用户列表表格',
+            tabindex: 0,
+            class: 'overflow-x-auto',
+          },
+        }"
         @page="onPage"
       >
         <Column field="id" style="text-align: center">
@@ -109,7 +129,9 @@ function onPage(event: { page: number }) {
           </template>
           <template #body="slotProps">
             <Skeleton v-if="isloading" width="80px"></Skeleton>
-            <span v-else>{{ slotProps.data.nickname }}</span>
+            <span v-else class="inline-block max-w-48 break-all">{{
+              slotProps.data.nickname
+            }}</span>
           </template>
         </Column>
         <Column field="username" style="text-align: center">
@@ -127,7 +149,7 @@ function onPage(event: { page: number }) {
           </template>
           <template #body="slotProps">
             <Skeleton v-if="isloading" width="80px"></Skeleton>
-            <span v-else>{{ formatDate(slotProps.data.last_login_at) }}</span>
+            <span v-else>{{ formatDate(slotProps.data.last_login_at) || '无成功登录记录' }}</span>
           </template>
         </Column>
         <Column field="created_at" style="text-align: center">
@@ -139,14 +161,13 @@ function onPage(event: { page: number }) {
             <span v-else>{{ formatDate(slotProps.data.created_at) }}</span>
           </template>
         </Column>
-
         <Column field="expire_at" style="text-align: center">
           <template #header>
             <span class="flex-1 text-center font-bold">过期时间</span>
           </template>
           <template #body="slotProps">
             <Skeleton v-if="isloading" width="80px"></Skeleton>
-            <span v-else>{{ formatDate(slotProps.data.expire_at) }}</span>
+            <span v-else>{{ formatDate(slotProps.data.expire_at) || '长期有效' }}</span>
           </template>
         </Column>
         <Column field="status" style="text-align: center" class="m-0 p-0">
@@ -175,6 +196,13 @@ function onPage(event: { page: number }) {
           <template #body="slotProps">
             <Skeleton v-if="isloading" width="80px"></Skeleton>
             <div v-else class="flex space-x-2 justify-center">
+              <Button
+                label="详情"
+                :aria-label="`查看 ${slotProps.data.username} 的详情`"
+                aria-haspopup="dialog"
+                text
+                @click="detailId = slotProps.data.id"
+              />
               <button
                 aria-label="编辑昵称"
                 v-tooltip.top="'编辑昵称'"
@@ -217,6 +245,7 @@ function onPage(event: { page: number }) {
       </DataTable>
     </div>
   </div>
+  <UserListRowDetails :user="detailUser" @close="detailId = undefined" />
   <Dialog
     id="nickname"
     :visible="dialog === 'nickname'"
@@ -230,7 +259,6 @@ function onPage(event: { page: number }) {
     headerClass="font-bold text-xl border-b-2 border-primary-100 pb-2"
     class="rounded-lg shadow-xl"
   >
-    <!-- 主内容区 -->
     <div class="px-6 py-4">
       <InputGroup class="group relative">
         <InputGroupAddon class="!bg-primary-400 !border-primary-100">
@@ -244,14 +272,11 @@ function onPage(event: { page: number }) {
           autocomplete="off"
         />
       </InputGroup>
-
       <div class="text-gray-500 text-sm mt-3 ml-1">
         <i class="pi pi-info-circle mr-1"></i>
         支持中文/英文/数字组合
       </div>
     </div>
-
-    <!-- 底部操作 -->
     <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-between w-full px-4 pb-4">
@@ -262,7 +287,6 @@ function onPage(event: { page: number }) {
           @click="close()"
           :disabled="busy"
         />
-
         <Button
           label="保存修改"
           icon="pi pi-check"
@@ -287,7 +311,6 @@ function onPage(event: { page: number }) {
     headerClass="font-bold text-xl border-b-2 border-primary-100 pb-2"
     class="rounded-lg shadow-xl"
   >
-    <!-- 输入框区域 -->
     <div class="px-6 py-4">
       <InputGroup class="flex items-center">
         <InputGroupAddon class="!bg-primary-400 !border-primary-100">
@@ -301,13 +324,10 @@ function onPage(event: { page: number }) {
           autocomplete="new-password"
         />
       </InputGroup>
-
       <div class="text-gray-500 text-sm mt-3 ml-1">
         <i class="pi pi-info-circle mr-1"></i>建议包含字母、数字和特殊字符
       </div>
     </div>
-
-    <!-- 操作按钮 -->
     <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-between w-full px-4 pb-4">
@@ -318,7 +338,6 @@ function onPage(event: { page: number }) {
           @click="close()"
           :disabled="busy"
         />
-
         <Button
           label="确认修改"
           :loading="busy"
@@ -338,7 +357,6 @@ function onPage(event: { page: number }) {
     :modal="true"
   >
     <div class="p-fluid">
-      <!-- 用户信息行 -->
       <div class="field grid mb-4">
         <label class="col-fixed font-medium text-gray-600" style="width: 80px">用户</label>
         <div class="col">
@@ -347,8 +365,6 @@ function onPage(event: { page: number }) {
           </div>
         </div>
       </div>
-
-      <!-- 角色选择行 -->
       <div class="field grid mb-4">
         <label class="col-fixed font-medium text-gray-600" style="width: 80px">角色</label>
         <div class="col">
@@ -371,7 +387,6 @@ function onPage(event: { page: number }) {
         </div>
       </div>
     </div>
-
     <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-end gap-2">
@@ -393,101 +408,15 @@ function onPage(event: { page: number }) {
       </div>
     </template>
   </Dialog>
-  <Dialog
+  <UserCreateDialog
     :visible="dialog === 'create'"
-    @update:visible="!$event && close()"
-    header="新建用户"
-    :style="{ width: '520px' }"
-    :modal="true"
-  >
-    <div class="p-fluid space-y-4">
-      <!-- 用户名 -->
-      <div class="field grid items-center">
-        <label class="col-fixed font-medium text-gray-600" style="width: 90px"
-          >用户名 <span class="text-red-500">*</span></label
-        >
-        <div class="col">
-          <InputText
-            v-model="form.username"
-            class="w-full"
-            placeholder="输入用户名"
-            aria-label="用户名"
-          />
-        </div>
-      </div>
-
-      <!-- 密码 -->
-      <div class="field grid items-center">
-        <label class="col-fixed font-medium text-gray-600" style="width: 90px"
-          >密码 <span class="text-red-500">*</span></label
-        >
-        <div class="col">
-          <InputText
-            v-model="form.password"
-            type="password"
-            autocomplete="new-password"
-            class="w-full"
-            aria-label="密码"
-          />
-        </div>
-      </div>
-
-      <!-- 昵称 -->
-      <div class="field grid items-center">
-        <label class="col-fixed font-medium text-gray-600" style="width: 90px">昵称</label>
-        <div class="col">
-          <InputText v-model="form.nickname" class="w-full" placeholder="输入显示名称" />
-        </div>
-      </div>
-
-      <!-- 邮箱 -->
-      <div class="field grid items-center">
-        <label class="col-fixed font-medium text-gray-600" style="width: 90px">邮箱</label>
-        <div class="col">
-          <InputText
-            v-model="form.email"
-            class="w-full"
-            placeholder="name@example.com"
-            type="email"
-          />
-        </div>
-      </div>
-
-      <!-- 专业 -->
-      <div class="field grid items-center">
-        <label class="col-fixed font-medium text-gray-600" style="width: 90px">专业</label>
-        <div class="col">
-          <InputText v-model="form.major" class="w-full" placeholder="输入专业全称" />
-        </div>
-      </div>
-      <div class="field grid items-center">
-        <label class="col-fixed font-medium text-gray-600" style="width: 90px">过期时间</label>
-        <div class="col">
-          <DatePicker v-model="expireTime" />
-        </div>
-      </div>
-    </div>
-
-    <p v-if="error" role="alert">{{ error }}</p>
-    <template #footer>
-      <div class="flex justify-end gap-2">
-        <Button
-          label="取消"
-          @click="close()"
-          :disabled="busy"
-          class="p-button-text text-gray-500 hover:bg-gray-100"
-        />
-        <Button
-          label="创建用户"
-          :loading="busy"
-          :disabled="!form.username.trim() || !form.password"
-          class="bg-blue-500 hover:bg-blue-600 border-blue-500"
-          icon="pi pi-user-plus"
-          @click="save"
-        />
-      </div>
-    </template>
-  </Dialog>
+    :form="form"
+    v-model:expire-time="expireTime"
+    :busy="busy"
+    :error="error"
+    @close="close"
+    @save="save"
+  />
   <Dialog
     id="expiration"
     :visible="dialog === 'expire'"
@@ -501,7 +430,6 @@ function onPage(event: { page: number }) {
     headerClass="font-bold text-xl border-b-2 border-primary-100 pb-2"
     class="rounded-lg shadow-xl"
   >
-    <!-- 主内容区 -->
     <div class="px-6 py-4">
       <InputGroup class="group relative">
         <InputGroupAddon class="!bg-primary-400 !border-primary-100">
@@ -518,14 +446,11 @@ function onPage(event: { page: number }) {
           fluid
         />
       </InputGroup>
-
       <div class="text-gray-500 text-sm mt-3 ml-1">
         <i class="pi pi-info-circle mr-1"></i>
         清空日期可取消过期时间
       </div>
     </div>
-
-    <!-- 底部操作 -->
     <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-between w-full px-4 pb-4">

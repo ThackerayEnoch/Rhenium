@@ -10,6 +10,8 @@ export type UserImport = Schemas['BatchImportUsersRequest'];
 export type Role = Schemas['RoleDto'];
 export type Permission = Schemas['PermissionDto'];
 export type IpStrategy = Schemas['IpStrategyDto'];
+export type IpStrategyListItem = Schemas['IpStrategyListItemDto'];
+export type IpStrategyQuery = NonNullable<operations['list_ip_strategies']['parameters']['query']>;
 export type IpStrategyWrite = Schemas['UpsertUserIpStrategyRequest'];
 export type IpImport = Schemas['BatchIpStrategyImportRequest'];
 export type LoginLogQuery = NonNullable<operations['list_login_logs']['parameters']['query']>;
@@ -94,6 +96,10 @@ export async function listRoleMembers(id: number, page: number, size: number) {
       }),
     ),
   );
+}
+
+export async function listIpStrategies(query: IpStrategyQuery) {
+  return required(unwrap(await apiClient.GET('/api/admin/ip-strategies', { params: { query } })));
 }
 
 export async function getIpStrategy(id: number) {

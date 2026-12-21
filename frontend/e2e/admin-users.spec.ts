@@ -131,7 +131,7 @@ test('user update, reset and role assignment keep their separate contracts', asy
   await expect(page.getByRole('button', { name: '启用', exact: true })).toBeVisible();
 });
 
-test('spreadsheet import previews legacy columns and displays generated credentials only in the result', async ({
+test('spreadsheet import previews legacy columns and submits browser-random values only on confirmation', async ({
   page,
 }) => {
   await session(page, ['user:create']);
@@ -152,7 +152,6 @@ test('spreadsheet import previews legacy columns and displays generated credenti
         items: [
           {
             user: { ...account, username: '000912', nickname: 'A组访客' },
-            generated_password: 'test-generated-credential',
           },
         ],
       },
@@ -168,25 +167,49 @@ test('spreadsheet import previews legacy columns and displays generated credenti
   await page.getByRole('button', { name: '解析文件' }).click();
   const preview = page.getByRole('dialog');
   await expect(preview.getByRole('cell', { name: '000912' })).toBeVisible();
-  await expect(preview.getByRole('cell', { name: '提交后生成' })).toBeVisible();
+  await expect(preview.getByText('逐人随机密码')).toBeVisible();
+  await expect(preview.getByRole('columnheader', { name: '密码' })).toHaveCount(0);
+  expect(body).toBeUndefined();
   await expect(preview.getByRole('button', { name: '导出' })).toHaveCount(0);
   await preview.getByRole('button', { name: '确认导入' }).click();
-  await expect(page.getByRole('dialog', { name: '导入结果' })).toContainText(
-    'test-generated-credential',
-  );
-  expect(body).toMatchObject({
-    items: [{ username: '000912', student_no: '000912', nickname: 'A组访客' }],
-    need_change_password: true,
-  });
-  expect(JSON.stringify(body)).not.toContain('"password":');
+  await expect(page.getByRole('dialog', { name: '导入结果' })).toContainText('已创建 1 名用户');
+  const request = body as {
+    initial_password_mode: string;
+    need_change_password: boolean;
+    items: { username: string; student_no: string; nickname: string; password: string }[];
+  };
+  const { password, ...accountFields } = request.items[0] ?? {};
+  expect(accountFields).toEqual({ username: '000912', student_no: '000912', nickname: 'A组访客' });
+  expect(request.initial_password_mode).toBe('RANDOM_ALPHANUMERIC_10');
+  expect(request.need_change_password).toBe(true);
+  expect(!!password && /^[A-Za-z2-9]{10}$/.test(password) && !/[OoIl]/.test(password)).toBe(true);
+  await expect(page.getByRole('columnheader', { name: '生成密码' })).toHaveCount(0);
   await page.getByRole('button', { name: '关闭', exact: true }).last().click();
-  await expect(page.getByText('test-generated-credential')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '导入结果' })).toHaveCount(0);
 });
 
 test('IP strategy reads by user ID and imports the server-reviewed normalized batch', async ({
   page,
 }) => {
   await session(page, ['whitelist:view', 'whitelist:manage']);
+  await page.route('**/api/admin/ip-strategies?**', (route) =>
+    reply(route, {
+      items: [
+        {
+          ...strategy,
+          user_id: 9,
+          username: 'alice',
+          nickname: 'Alice',
+          status: 'enabled',
+          ipv4_cidr_count: 1,
+          ipv6_cidr_count: 0,
+        },
+      ],
+      total: 1,
+      page: 1,
+      page_size: 10,
+    }),
+  );
   await page.route('**/api/admin/users/9/ip-strategy', (route) => reply(route, strategy));
   await page.route('**/api/admin/ip-strategies/import/parse', (route) => {
     const { items } = route.request().postDataJSON();
@@ -202,7 +225,7 @@ test('IP strategy reads by user ID and imports the server-reviewed normalized ba
   await page.goto('/admin/users/ip-strategies');
   await page.getByRole('textbox', { name: '用户 ID' }).fill('9');
   await page.getByRole('textbox', { name: '用户 ID' }).press('Enter');
-  await expect(page.getByRole('cell', { name: '白名单 1 个IP' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /白名单.*1 个 IP/ })).toBeVisible();
   await page.getByRole('button', { name: '查看详情' }).click();
   await expect(page.getByRole('dialog', { name: '规则详情' })).toContainText('192.0.2.0/24');
   await page.getByRole('button', { name: '关闭', exact: true }).last().click();

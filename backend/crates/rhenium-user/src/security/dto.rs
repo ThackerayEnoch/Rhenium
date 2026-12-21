@@ -75,6 +75,42 @@ pub struct UpsertUserIpStrategyRequest {
     pub remark: Option<String>,
     pub expire_at: Option<UtcDateTime>,
     pub whitelist: Vec<String>,
+    pub create_only: Option<bool>,
+    pub expected_updated_at: Option<UtcDateTime>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IpStrategyStatus {
+    Enabled,
+    Disabled,
+    Expired,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IpStrategyListQuery {
+    pub page: Option<u32>,
+    pub page_size: Option<u32>,
+    pub keyword: Option<String>,
+    pub status: Option<IpStrategyStatus>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IpStrategyListItemDto {
+    pub user_id: UserId,
+    pub username: String,
+    pub nickname: String,
+    pub ipv4_mode: IpMode,
+    pub ipv6_mode: IpMode,
+    pub ip_scope: IpScope,
+    pub is_enabled: bool,
+    pub status: IpStrategyStatus,
+    pub remark: Option<String>,
+    pub expire_at: Option<UtcDateTime>,
+    pub updated_at: UtcDateTime,
+    pub ipv4_cidr_count: i64,
+    pub ipv6_cidr_count: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

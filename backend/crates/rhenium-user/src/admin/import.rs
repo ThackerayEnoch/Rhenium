@@ -1,6 +1,119 @@
 use rand::{rngs::OsRng, seq::SliceRandom};
 use rhenium_auth::{validate_strong_password_with_policy, PasswordPolicyConfig};
-use rhenium_core::{AppError, AppResult};
+use rhenium_core::{AppError, AppResult, ErrorCode};
+use std::sync::Arc;
+
+use super::dto::{BatchImportUsersRequest, InitialPasswordMode};
+use crate::shared::{reject_reserved_password, validation_error};
+
+#[derive(Clone, Default)]
+pub struct FixedInitialPassword(Option<Arc<str>>);
+
+impl FixedInitialPassword {
+    pub fn configured(value: Option<String>, policy: PasswordPolicyConfig) -> Self {
+        Self(
+            value
+                .filter(|password| {
+                    password.ends_with('.') && validate_password(password, policy).is_ok()
+                })
+                .map(Arc::from),
+        )
+    }
+}
+
+pub(super) enum BatchPasswords {
+    Legacy,
+    Fixed(Arc<str>),
+    Custom(String),
+    Random,
+}
+
+impl BatchPasswords {
+    pub(super) fn validate(
+        request: &BatchImportUsersRequest,
+        fixed: FixedInitialPassword,
+        policy: PasswordPolicyConfig,
+    ) -> AppResult<Self> {
+        let batch_password = request.initial_password.as_deref();
+        let any_item_password = request.items.iter().any(|item| item.password.is_some());
+        let invalid_fields = || validation_error("初始化方式和密码字段不匹配");
+        match request.initial_password_mode {
+            None if batch_password.is_none() => Ok(Self::Legacy),
+            Some(InitialPasswordMode::OwnerDefault)
+                if batch_password.is_none() && !any_item_password =>
+            {
+                if request.need_change_password == Some(false)
+                    || request
+                        .items
+                        .iter()
+                        .any(|item| item.need_change_password == Some(false))
+                {
+                    return Err(validation_error("固定初始密码必须在首次登录后更换"));
+                }
+                let value = fixed
+                    .0
+                    .filter(|password| validate_password(password, policy).is_ok())
+                    .ok_or_else(|| {
+                        AppError::biz(
+                            ErrorCode::InitialPasswordModeUnavailable,
+                            "固定初始密码模式不可用",
+                        )
+                    })?;
+                Ok(Self::Fixed(value))
+            }
+            Some(InitialPasswordMode::CustomUniform) if !any_item_password => {
+                let value = batch_password.ok_or_else(invalid_fields)?;
+                validate_password(value, policy)?;
+                Ok(Self::Custom(value.to_owned()))
+            }
+            Some(InitialPasswordMode::RandomAlphanumeric10) if batch_password.is_none() => {
+                for item in &request.items {
+                    let value = item.password.as_deref().ok_or_else(invalid_fields)?;
+                    if value.len() != 10
+                        || !value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() && !b"0Oo1Il".contains(&byte))
+                    {
+                        return Err(validation_error("随机初始密码的格式无效"));
+                    }
+                    validate_password(value, policy)?;
+                }
+                Ok(Self::Random)
+            }
+            _ => Err(invalid_fields()),
+        }
+    }
+
+    pub(super) fn restricted(&self) -> bool {
+        matches!(self, Self::Fixed(_))
+    }
+
+    pub(super) fn for_row(
+        &self,
+        password: Option<String>,
+        policy: PasswordPolicyConfig,
+    ) -> AppResult<(String, Option<String>)> {
+        match (self, password) {
+            (Self::Legacy, Some(value)) => {
+                validate_password(&value, policy)?;
+                Ok((value, None))
+            }
+            (Self::Legacy, None) => {
+                let value = generate_password(policy)?;
+                Ok((value.clone(), Some(value)))
+            }
+            (Self::Fixed(value), _) => Ok((value.to_string(), None)),
+            (Self::Custom(value), _) => Ok((value.clone(), None)),
+            (Self::Random, Some(value)) => Ok((value, None)),
+            (Self::Random, None) => Err(validation_error("随机初始密码缺失")),
+        }
+    }
+}
+
+fn validate_password(value: &str, policy: PasswordPolicyConfig) -> AppResult<()> {
+    reject_reserved_password(value)?;
+    validate_strong_password_with_policy(value, policy)
+}
 
 const PASSWORD_CLASSES: [&[u8]; 4] = [
     b"ABCDEFGHJKLMNPQRSTUVWXYZ",

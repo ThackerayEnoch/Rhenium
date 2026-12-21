@@ -1,33 +1,37 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AutoComplete from 'primevue/autocomplete';
 import Button from 'primevue/button';
-import Checkbox from 'primevue/checkbox';
-import Chips from 'primevue/chips';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
-import DatePicker from 'primevue/datepicker';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
-import ToggleButton from 'primevue/togglebutton';
 import vTooltip from 'primevue/tooltip';
-import { splitAddresses, useIpStrategy } from '@/features/admin/ip';
+import { useIpStrategy } from '@/features/admin/ip';
 import { formatDate } from '../presentation';
 import UserIPImportBatch from './UserIPImportBatch.vue';
+import UserIpStrategyEditor from './UserIpStrategyEditor.vue';
+import UserIpStrategyDetail from './UserIpStrategyDetail.vue';
+import { useAdminActor } from '@/features/admin/requests';
+import type { IpStrategyQuery } from '@/features/admin/api';
 import {
-  policyOptions,
-  accessAreaOptions,
   getIpModeLabel,
   getIpScopeLabel,
   getPolicySeverity,
   getAreaSeverity,
 } from './ipPresentation';
 
+const route = useRoute();
+const { permits } = useAdminActor();
+const canView = computed(() => permits('whitelist:view'));
+const mayWrite = computed(() => permits('whitelist:manage'));
+const canSearch = computed(() => permits('user:view:all'));
+const batch = computed(() => mayWrite.value && (route.query.mode === 'batch' || !canView.value));
+const listActive = computed(() => canView.value && !batch.value);
 const {
-  permits,
   searchText,
   userId,
   userChoice,
@@ -39,26 +43,27 @@ const {
   neverExpire,
   expire,
   editing,
-  confirmingToggle,
+  pendingAction,
   validation,
+  feedback,
+  list,
+  page,
+  filterList,
+  goToPage,
   openUser,
   queryByInput,
   searchUsers,
   edit,
   save,
-  toggle,
-} = useIpStrategy();
+  confirmAction,
+} = useIpStrategy(() => listActive.value);
 const { loading, error, load: loadData } = strategy;
 const { busy, error: actionError } = action;
-const route = useRoute();
-const batch = computed(
-  () => permits('whitelist:manage') && (route.query.mode === 'batch' || !canView.value),
-);
-const canView = computed(() => permits('whitelist:view'));
-const mayWrite = computed(() => permits('whitelist:manage'));
-const canSearch = computed(() => permits('user:view:all'));
 const suggestions = computed(() => userSearch.data.value?.items ?? []);
 const showDetailDialog = ref(false);
+const keyword = ref('');
+const status = ref<IpStrategyQuery['status']>();
+const statusLabels = { enabled: '启用', disabled: '禁用', expired: '已过期' };
 const selectedDetail = computed(() => {
   const data = strategy.data.value;
   if (!data?.updated_at) return;
@@ -70,13 +75,14 @@ const selectedDetail = computed(() => {
     ipScope: data.ip_scope,
     expireTime: data.expire_at,
     isEnabled: data.is_enabled,
+    remark: data.remark,
     whitelist: data.whitelist,
   };
 });
-const tableData = computed(() => (selectedDetail.value ? [selectedDetail.value] : []));
-const isExpired = (value: string) => Date.parse(value) <= Date.now();
-const getIpv4Count = (row: { whitelist: string[] }) => splitAddresses(row.whitelist, false).length;
-const getIpv6Count = (row: { whitelist: string[] }) => splitAddresses(row.whitelist, true).length;
+watch(selectedDetail, (detail) => {
+  if (!detail) showDetailDialog.value = false;
+});
+watch(status, () => filterList(keyword.value, status.value));
 </script>
 
 <template>
@@ -127,398 +133,164 @@ const getIpv6Count = (row: { whitelist: string[] }) => splitAddresses(row.whitel
       />
     </div>
 
-    <template v-if="canView">
+    <template v-if="listActive">
+      <form
+        class="mb-3 flex flex-wrap items-end gap-3"
+        @submit.prevent="filterList(keyword, status)"
+      >
+        <label class="grid gap-1"
+          >用户名或昵称前缀
+          <InputText v-model="keyword" maxlength="100" />
+        </label>
+        <label class="grid gap-1"
+          >策略状态
+          <select v-model="status" class="rounded border bg-surface-0 p-2">
+            <option :value="undefined">全部</option>
+            <option v-for="(label, value) in statusLabels" :key="value" :value="value">
+              {{ label }}
+            </option>
+          </select>
+        </label>
+        <Button type="submit" label="筛选" />
+      </form>
+      <p v-if="list.error.value" role="alert">
+        {{ list.error.value }} <Button label="重试列表" text @click="list.load()" />
+      </p>
+      <DataTable
+        :value="list.data.value?.items ?? []"
+        :loading="list.loading.value"
+        paginator
+        lazy
+        :rows="10"
+        :first="(page - 1) * 10"
+        :totalRecords="list.data.value?.total ?? 0"
+        dataKey="user_id"
+        @page="goToPage($event.page + 1)"
+      >
+        <template #empty>没有已保存的 IP 策略。</template>
+        <Column field="user_id" header="用户 ID" />
+        <Column field="username" header="用户名" />
+        <Column field="nickname" header="昵称" />
+        <Column header="IPv4"
+          ><template #body="{ data }">
+            <Tag :severity="getPolicySeverity(data.ipv4_mode)">{{
+              getIpModeLabel(data.ipv4_mode)
+            }}</Tag>
+            <span v-if="data.ipv4_cidr_count"> {{ data.ipv4_cidr_count }} 个 IP</span>
+          </template></Column
+        >
+        <Column header="IPv6"
+          ><template #body="{ data }">
+            <Tag :severity="getPolicySeverity(data.ipv6_mode)">{{
+              getIpModeLabel(data.ipv6_mode)
+            }}</Tag>
+            <span v-if="data.ipv6_cidr_count"> {{ data.ipv6_cidr_count }} 个 IP</span>
+          </template></Column
+        >
+        <Column header="访问区域"
+          ><template #body="{ data }">
+            <Tag :severity="getAreaSeverity(data.ip_scope)">{{
+              getIpScopeLabel(data.ip_scope)
+            }}</Tag>
+          </template></Column
+        >
+        <Column header="状态"
+          ><template #body="{ data }">{{
+            statusLabels[data.status as keyof typeof statusLabels]
+          }}</template></Column
+        >
+        <Column field="remark" header="备注" />
+        <Column header="过期时间"
+          ><template #body="{ data }">{{
+            formatDate(data.expire_at) || '永不过期'
+          }}</template></Column
+        >
+        <Column header="更新时间"
+          ><template #body="{ data }">{{ formatDate(data.updated_at) }}</template></Column
+        >
+        <Column header="操作"
+          ><template #body="{ data }">
+            <Button
+              label="选择规则"
+              :aria-label="'选择规则 ' + data.username"
+              text
+              @click="openUser(data.user_id, data)"
+            /> </template
+        ></Column>
+      </DataTable>
       <p v-if="error || validation || userSearch.error.value" role="alert">
         {{ error || validation || userSearch.error.value }}
       </p>
-      <!-- 数据表格 -->
-      <DataTable
-        :value="tableData"
-        class="p-datatable-sm"
-        stripedRows
-        paginator
-        :rows="10"
-        :loading="loading"
-        paginatorTemplate="FirstPageLink PrevPageLink PageLinks NextPageLink LastPageLink CurrentPageReport"
-        currentPageReportTemplate="显示 {first} 到 {last} 条，共 {totalRecords} 条"
-      >
-        <template #empty>{{ userId ? '此用户暂无 IP 策略' : '请选择要查询的用户' }}</template>
-        <Column field="username" header="学号" sortable></Column>
-        <Column field="nickname" header="昵称" sortable></Column>
-        <Column header="IPv4策略" class="policy-column">
-          <template #body="{ data }">
-            <div class="flex items-center gap-2">
-              <i class="pi pi-desktop text-blue-500 text-sm"></i>
-              <div class="flex flex-col gap-1">
-                <Tag :severity="getPolicySeverity(data.ipv4Mode)" class="policy-tag">
-                  {{ getIpModeLabel(data.ipv4Mode) }}
-                </Tag>
-                <span v-if="data.ipv4Mode === 'WHITELIST'" class="text-xs text-gray-500 pl-1">
-                  {{ getIpv4Count(data) }} 个IP
-                </span>
-              </div>
-            </div>
-          </template>
-        </Column>
-        <Column header="IPv6策略" class="policy-column">
-          <template #body="{ data }">
-            <div class="flex items-center gap-2">
-              <i class="pi pi-globe text-green-500 text-sm"></i>
-              <div class="flex flex-col gap-1">
-                <Tag :severity="getPolicySeverity(data.ipv6Mode)" class="policy-tag">
-                  {{ getIpModeLabel(data.ipv6Mode) }}
-                </Tag>
-                <span v-if="data.ipv6Mode === 'WHITELIST'" class="text-xs text-gray-500 pl-1">
-                  {{ getIpv6Count(data) }} 个IP
-                </span>
-              </div>
-            </div>
-          </template>
-        </Column>
-        <Column field="ipScope" header="登录区域" sortable>
-          <template #body="{ data }">
-            <Tag :severity="getAreaSeverity(data.ipScope)" class="!text-xs">
-              {{ getIpScopeLabel(data.ipScope) }}
-            </Tag>
-          </template>
-        </Column>
-        <Column field="expireTime" header="过期时间" sortable>
-          <template #body="{ data }">
-            <span v-if="data.expireTime" :class="{ 'text-red-500': isExpired(data.expireTime) }">
-              {{ formatDate(data.expireTime) }}
-            </span>
-            <span v-else class="text-gray-400">
-              <!-- 永不过期显示空白 -->
-            </span>
-          </template>
-        </Column>
-        <Column field="isEnabled" header="状态" class="w-32">
-          <template #body="{ data }">
-            <ToggleButton
-              :model-value="data.isEnabled"
-              :disabled="!mayWrite"
-              onLabel="启用"
-              offLabel="禁用"
-              onIcon="pi pi-check"
-              offIcon="pi pi-times"
-              class="w-24"
-              @change="confirmingToggle = true"
-            />
-          </template>
-        </Column>
-        <Column header="操作" class="w-40">
-          <template #body="{ data }">
-            <div class="flex gap-1">
-              <Button
-                icon="pi pi-eye"
-                class="p-button-text p-button-sm"
-                @click="showDetailDialog = true"
-                aria-label="查看详情"
-                v-tooltip.top="'查看详情'"
-              />
-              <Button
-                icon="pi pi-pencil"
-                class="p-button-text p-button-sm"
-                v-if="mayWrite"
-                @click="edit"
-                aria-label="编辑策略"
-                v-tooltip.top="'编辑'"
-              />
-            </div>
-          </template>
-        </Column>
-      </DataTable>
+      <p v-if="feedback" role="status">{{ feedback }}</p>
+      <section v-if="userId" class="mt-4 border-t pt-3" aria-label="选定的用户规则">
+        <h2 class="mb-2 font-semibold">{{ selected?.username ?? userId }} 的登录 IP 策略</h2>
+        <p v-if="loading" role="status">正在加载规则…</p>
+        <p v-else-if="!error && !selectedDetail">尚未配置 IP 规则。</p>
+        <div v-if="selectedDetail" class="flex flex-wrap items-center gap-2">
+          <span>{{ selectedDetail.isEnabled ? '启用' : '禁用' }}</span>
+          <span
+            v-if="
+              selectedDetail.isEnabled &&
+              selectedDetail.expireTime &&
+              Date.parse(selectedDetail.expireTime) <= Date.now()
+            "
+            >已过期</span
+          >
+          <Button label="查看详情" text @click="showDetailDialog = true" />
+          <Button v-if="mayWrite" label="编辑规则" text @click="edit" />
+          <Button
+            v-if="mayWrite"
+            :label="selectedDetail.isEnabled ? '禁用策略' : '启用策略'"
+            text
+            @click="pendingAction = 'toggle'"
+          />
+          <Button
+            v-if="mayWrite"
+            label="重置为放行"
+            severity="warn"
+            text
+            @click="pendingAction = 'reset'"
+          />
+        </div>
+      </section>
     </template>
-    <!-- 编辑弹窗 -->
-    <Dialog
-      v-model:visible="editing"
-      :header="tableData.length ? 'IP规则编辑' : '新增IP规则'"
-      :closable="!busy"
-      :closeOnEscape="!busy"
-      :style="{ width: '600px' }"
-      modal
-    >
-      <div class="grid gap-4 p-4">
-        <div class="col-12 bg-blue-50 p-3 rounded-lg border-l-4 border-blue-400">
-          <div class="flex items-center gap-2">
-            <i class="pi pi-info-circle text-blue-500"></i>
-            <span class="text-sm text-blue-700 font-medium">
-              配置用户的IP访问策略，支持IPv4和IPv6策略独立设置
-            </span>
-          </div>
-        </div>
-        <div class="col-12">
-          <label class="block mb-2 font-medium text-gray-700">
-            <i class="pi pi-user text-indigo-500 mr-1"></i>
-            选择用户
-          </label>
-          <InputText
-            :model-value="selected?.username ?? String(userId ?? '')"
-            class="w-full"
-            disabled
-          />
-          <small class="text-gray-500 mt-1 block">编辑模式下不能更改用户</small>
-        </div>
-
-        <div class="col-12">
-          <label class="block mb-2 font-medium text-gray-700">
-            <i class="pi pi-desktop text-blue-500 mr-1"></i>
-            IPv4策略
-          </label>
-          <Select
-            v-model="editData.ipv4Mode"
-            :options="policyOptions"
-            optionLabel="label"
-            optionValue="value"
-            class="w-full"
-          />
-        </div>
-
-        <div v-if="editData.ipv4Mode === 'WHITELIST'" class="col-12">
-          <label class="block mb-2 font-medium text-gray-700">IPv4白名单 (按回车保存)</label>
-          <Chips v-model="editData.ipv4" placeholder="请输入IP地址或CIDR网段" class="w-full" />
-          <small class="text-gray-500 mt-1 block">
-            例如：192.168.1.1,10.0.0.0/24,172.16.1.100/32,203.0.113.0/28 (单独IP会自动添加/32)
-          </small>
-        </div>
-
-        <div class="col-12">
-          <label class="block mb-2 font-medium text-gray-700">
-            <i class="pi pi-globe text-green-500 mr-1"></i>
-            IPv6策略
-          </label>
-          <Select
-            v-model="editData.ipv6Mode"
-            :options="policyOptions"
-            optionLabel="label"
-            optionValue="value"
-            class="w-full"
-          />
-        </div>
-
-        <div v-if="editData.ipv6Mode === 'WHITELIST'" class="col-12">
-          <label class="block mb-2 font-medium text-gray-700">IPv6白名单 (按回车保存)</label>
-          <Chips v-model="editData.ipv6" placeholder="请输入IPv6地址或CIDR网段" class="w-full" />
-          <small class="text-gray-500 mt-1 block">
-            例如：2001:db8::1,2001:db8:1::/48,fe80::/64,::1/128 (单独IP会自动添加/128)
-          </small>
-        </div>
-
-        <div class="col-12">
-          <label class="block mb-2 font-medium text-gray-700">
-            <i class="pi pi-map-marker text-orange-500 mr-1"></i>
-            访问区域
-          </label>
-          <Select
-            v-model="editData.ipScope"
-            :options="accessAreaOptions"
-            optionLabel="label"
-            optionValue="value"
-            class="w-full"
-          />
-        </div>
-
-        <div class="col-12">
-          <label class="block mb-2 font-medium text-gray-700">
-            <i class="pi pi-calendar text-purple-500 mr-1"></i>
-            过期时间
-          </label>
-          <div class="flex flex-col gap-2">
-            <div class="flex items-center gap-2">
-              <Checkbox v-model="neverExpire" binary />
-              <label for="neverExpire" class="text-sm">永不过期</label>
-            </div>
-            <DatePicker
-              v-if="!neverExpire"
-              v-model="expire"
-              showTime
-              hourFormat="24"
-              class="w-full"
-              placeholder="选择过期时间"
-              dateFormat="yy/mm/dd"
-            />
-          </div>
-        </div>
-
-        <p v-if="actionError" role="alert">{{ actionError }}</p>
-        <div class="col-12 flex justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
-          <Button
-            label="取消"
-            icon="pi pi-times"
-            class="p-button-text p-button-secondary"
-            @click="editing = false"
-            :disabled="busy"
-          />
-          <Button
-            label="保存"
-            icon="pi pi-check"
-            class="p-button-success"
-            @click="save"
-            :loading="busy"
-          />
-        </div>
-      </div>
-    </Dialog>
-
-    <!-- 详情弹窗 -->
-    <Dialog v-model:visible="showDetailDialog" header="规则详情" :style="{ width: '700px' }" modal>
-      <div v-if="selectedDetail" class="space-y-6">
-        <!-- 基本信息 -->
-        <div class="bg-gray-50 p-4 rounded-lg">
-          <h3 class="text-lg font-semibold text-gray-800 mb-4">基本信息</h3>
-          <div class="grid grid-cols-2 gap-4">
-            <div class="space-y-2">
-              <div class="flex justify-between">
-                <span class="text-gray-600 font-medium">学号:</span>
-                <span class="text-gray-900">{{ selectedDetail.username }}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-gray-600 font-medium">昵称:</span>
-                <span class="text-gray-900">{{ selectedDetail.nickname }}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-gray-600 font-medium">过期时间:</span>
-                <span
-                  v-if="selectedDetail.expireTime"
-                  class="text-gray-900"
-                  :class="{ 'text-red-500': isExpired(selectedDetail.expireTime) }"
-                >
-                  {{ formatDate(selectedDetail.expireTime) }}
-                </span>
-                <span v-else class="text-gray-400"> 永不过期 </span>
-              </div>
-            </div>
-            <div class="space-y-2">
-              <div class="flex justify-between">
-                <span class="text-gray-600 font-medium">登录区域:</span>
-                <Tag :severity="getAreaSeverity(selectedDetail.ipScope)" class="!text-xs">
-                  {{ getIpScopeLabel(selectedDetail.ipScope) }}
-                </Tag>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-gray-600 font-medium">创建人:</span>
-                <Tag severity="info" class="!text-xs">
-                  {{ '' }}
-                </Tag>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-gray-600 font-medium">状态:</span>
-                <Tag :severity="selectedDetail.isEnabled ? 'success' : 'danger'" class="!text-xs">
-                  {{ selectedDetail.isEnabled ? '启用' : '禁用' }}
-                </Tag>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- IP策略设置 -->
-        <div class="grid grid-cols-2 gap-6">
-          <!-- IPv4设置 -->
-          <div class="bg-blue-50 p-4 rounded-lg border-l-4 border-blue-400">
-            <div class="flex items-center gap-2 mb-3">
-              <i class="pi pi-desktop text-blue-500"></i>
-              <h4 class="font-semibold text-blue-700">IPv4策略设置</h4>
-            </div>
-            <div class="space-y-3">
-              <div class="flex justify-between items-center">
-                <span class="text-gray-600 font-medium">策略类型:</span>
-                <Tag :severity="getPolicySeverity(selectedDetail.ipv4Mode)" class="policy-tag">
-                  {{ getIpModeLabel(selectedDetail.ipv4Mode) }}
-                </Tag>
-              </div>
-              <div v-if="selectedDetail.ipv4Mode === 'WHITELIST'" class="mt-3">
-                <span class="text-gray-600 font-medium block mb-2">白名单IP:</span>
-                <div class="bg-white p-3 rounded border text-sm">
-                  <div
-                    v-if="
-                      selectedDetail.whitelist &&
-                      Array.isArray(selectedDetail.whitelist) &&
-                      splitAddresses(selectedDetail.whitelist, false).length > 0
-                    "
-                    class="space-y-1"
-                  >
-                    <div
-                      v-for="item in splitAddresses(selectedDetail.whitelist, false)"
-                      :key="item"
-                      class="inline-block bg-gray-100 px-2 py-1 rounded mr-2 mb-1"
-                    >
-                      {{ item }}
-                    </div>
-                  </div>
-                  <div v-else class="text-gray-400 italic">未设置白名单IP</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- IPv6设置 -->
-          <div class="bg-green-50 p-4 rounded-lg border-l-4 border-green-400">
-            <div class="flex items-center gap-2 mb-3">
-              <i class="pi pi-globe text-green-500"></i>
-              <h4 class="font-semibold text-green-700">IPv6策略设置</h4>
-            </div>
-            <div class="space-y-3">
-              <div class="flex justify-between items-center">
-                <span class="text-gray-600 font-medium">策略类型:</span>
-                <Tag :severity="getPolicySeverity(selectedDetail.ipv6Mode)" class="policy-tag">
-                  {{ getIpModeLabel(selectedDetail.ipv6Mode) }}
-                </Tag>
-              </div>
-              <div v-if="selectedDetail.ipv6Mode === 'WHITELIST'" class="mt-3">
-                <span class="text-gray-600 font-medium block mb-2">白名单IP:</span>
-                <div class="bg-white p-3 rounded border text-sm">
-                  <div
-                    v-if="
-                      selectedDetail.whitelist &&
-                      Array.isArray(selectedDetail.whitelist) &&
-                      splitAddresses(selectedDetail.whitelist, true).length > 0
-                    "
-                    class="space-y-1"
-                  >
-                    <div
-                      v-for="item in splitAddresses(selectedDetail.whitelist, true)"
-                      :key="item"
-                      class="inline-block bg-gray-100 px-2 py-1 rounded mr-2 mb-1"
-                    >
-                      {{ item }}
-                    </div>
-                  </div>
-                  <div v-else class="text-gray-400 italic">未设置白名单IP</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 关闭按钮 -->
-        <div class="flex justify-end pt-4 border-t border-gray-200">
-          <Button
-            label="关闭"
-            icon="pi pi-times"
-            class="p-button-secondary"
-            @click="showDetailDialog = false"
-          />
-        </div>
-      </div>
-    </Dialog>
+    <UserIpStrategyEditor
+      v-model:editing="editing"
+      v-model:never-expire="neverExpire"
+      v-model:expire="expire"
+      :edit-data="editData"
+      :saved="!!selectedDetail"
+      :target="selected?.username ?? String(userId ?? '')"
+      :busy="busy"
+      :action-error="actionError"
+      @save="save"
+    />
+    <UserIpStrategyDetail v-model="showDetailDialog" :selected-detail="selectedDetail" />
   </div>
   <Dialog
-    v-model:visible="confirmingToggle"
+    :visible="!!pendingAction"
     modal
     header="确认策略状态"
     :closable="!busy"
     :closeOnEscape="!busy"
+    @update:visible="!$event && (pendingAction = undefined)"
   >
-    <p>{{ selectedDetail?.isEnabled ? '禁用' : '启用' }}当前用户的登录 IP 策略？</p>
+    <p v-if="pendingAction === 'reset'">
+      重置 {{ selected?.username ?? userId }} 的策略为放行并禁用，保留备注和白名单？
+    </p>
+    <p v-else>
+      {{ selectedDetail?.isEnabled ? '禁用' : '启用' }} {{ selected?.username ?? userId }} 的登录 IP
+      策略？
+    </p>
     <p v-if="actionError" role="alert">{{ actionError }}</p>
     <template #footer>
       <Button
         label="取消"
         severity="secondary"
         :disabled="busy"
-        @click="confirmingToggle = false"
+        @click="pendingAction = undefined"
       />
-      <Button label="确认" :loading="busy" @click="toggle" />
+      <Button label="确认" :loading="busy" @click="confirmAction" />
     </template>
   </Dialog>
 </template>

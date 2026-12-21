@@ -52,18 +52,31 @@ pub struct AdminCreateUserRequest {
     pub need_change_password: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BatchImportUsersRequest {
     pub items: Vec<BatchImportUserItem>,
     pub default_expire_at: Option<UtcDateTime>,
     pub need_change_password: Option<bool>,
+    pub initial_password_mode: Option<InitialPasswordMode>,
+    #[schema(write_only)]
+    pub initial_password: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InitialPasswordMode {
+    OwnerDefault,
+    CustomUniform,
+    #[serde(rename = "RANDOM_ALPHANUMERIC_10")]
+    RandomAlphanumeric10,
+}
+
+#[derive(Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BatchImportUserItem {
     pub username: String,
+    #[schema(write_only)]
     pub password: Option<String>,
     pub nickname: Option<String>,
     pub email: Option<String>,

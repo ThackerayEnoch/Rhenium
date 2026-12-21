@@ -77,6 +77,7 @@ impl Fixture {
             include_str!("../../../../../db/migrations/0005_problem_id_start_1000.sql"),
             include_str!("../../../../../db/migrations/0006_cache_version_epochs.sql"),
             INDEX_MIGRATION,
+            include_str!("../../../../../db/migrations/0008_user_fixed_initial_password.sql"),
             include_str!("../../../../../db/seed/001_init_rbac_languages.sql"),
         ] {
             sqlx::raw_sql(migration)

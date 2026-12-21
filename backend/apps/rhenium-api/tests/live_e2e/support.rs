@@ -27,7 +27,7 @@ pub(super) async fn health_and_openapi(
             matches!(method.as_str(), "get" | "post" | "put" | "patch" | "delete")
         })
         .count();
-    assert_eq!(operations, 111);
+    assert_eq!(operations, 112);
     Ok(())
 }
 

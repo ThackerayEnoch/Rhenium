@@ -180,6 +180,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/ip-strategies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description List saved IP strategies. Requires whitelist:view. */
+    get: operations['list_ip_strategies'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/ip-strategies/import': {
     parameters: {
       query?: never;
@@ -1987,6 +2004,7 @@ export interface components {
     ApiResponse_LoginUserDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
+        first_password_required?: boolean | null;
         id: components['schemas']['UserId'];
         nickname: string;
         password_initialized: boolean;
@@ -2082,6 +2100,36 @@ export interface components {
           start_time: components['schemas']['UtcDateTime'];
           title: string;
           updated_at: components['schemas']['UtcDateTime'];
+        }[];
+        /** Format: int32 */
+        page: number;
+        /** Format: int32 */
+        page_size: number;
+        /** Format: int64 */
+        total: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_PageData_IpStrategyListItemDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: {
+          expire_at?: null | components['schemas']['UtcDateTime'];
+          ip_scope: components['schemas']['IpScope'];
+          /** Format: int64 */
+          ipv4_cidr_count: number;
+          ipv4_mode: components['schemas']['IpMode'];
+          /** Format: int64 */
+          ipv6_cidr_count: number;
+          ipv6_mode: components['schemas']['IpMode'];
+          is_enabled: boolean;
+          nickname: string;
+          remark?: string | null;
+          status: components['schemas']['IpStrategyStatus'];
+          updated_at: components['schemas']['UtcDateTime'];
+          user_id: components['schemas']['UserId'];
+          username: string;
         }[];
         /** Format: int32 */
         page: number;
@@ -2775,6 +2823,8 @@ export interface components {
     };
     BatchImportUsersRequest: {
       default_expire_at?: null | components['schemas']['UtcDateTime'];
+      initial_password?: string | null;
+      initial_password_mode?: null | components['schemas']['InitialPasswordMode'];
       items: components['schemas']['BatchImportUserItem'][];
       need_change_password?: boolean | null;
     };
@@ -3154,12 +3204,15 @@ export interface components {
       | 'AUTH_ACCOUNT_LOCKED'
       | 'AUTH_TOKEN_EXPIRED'
       | 'AUTH_IP_BLOCKED'
+      | 'AUTH_FIRST_PASSWORD_REQUIRED'
       | 'PERM_FORBIDDEN'
       | 'PERM_RESOURCE_OWNERSHIP_REQUIRED'
       | 'USER_NOT_FOUND'
       | 'ROLE_NOT_FOUND'
       | 'USER_ALREADY_EXISTS'
       | 'USER_PASSWORD_MISMATCH'
+      | 'INITIAL_PASSWORD_MODE_UNAVAILABLE'
+      | 'IP_STRATEGY_VERSION_CONFLICT'
       | 'PROBLEM_NOT_FOUND'
       | 'PROBLEM_ALREADY_EXISTS'
       | 'PROBLEM_HIDDEN'
@@ -3215,6 +3268,8 @@ export interface components {
       file: string;
     };
     /** @enum {string} */
+    InitialPasswordMode: 'OWNER_DEFAULT' | 'CUSTOM_UNIFORM' | 'RANDOM_ALPHANUMERIC_10';
+    /** @enum {string} */
     IpMode: 'ALLOW_ALL' | 'DENY_ALL' | 'WHITELIST';
     /** @enum {string} */
     IpScope: 'ALL' | 'PRIVATE_ONLY' | 'PUBLIC_ONLY';
@@ -3228,6 +3283,25 @@ export interface components {
       updated_at?: null | components['schemas']['UtcDateTime'];
       whitelist: string[];
     };
+    IpStrategyListItemDto: {
+      expire_at?: null | components['schemas']['UtcDateTime'];
+      ip_scope: components['schemas']['IpScope'];
+      /** Format: int64 */
+      ipv4_cidr_count: number;
+      ipv4_mode: components['schemas']['IpMode'];
+      /** Format: int64 */
+      ipv6_cidr_count: number;
+      ipv6_mode: components['schemas']['IpMode'];
+      is_enabled: boolean;
+      nickname: string;
+      remark?: string | null;
+      status: components['schemas']['IpStrategyStatus'];
+      updated_at: components['schemas']['UtcDateTime'];
+      user_id: components['schemas']['UserId'];
+      username: string;
+    };
+    /** @enum {string} */
+    IpStrategyStatus: 'enabled' | 'disabled' | 'expired';
     IssueCommentDto: {
       content: string;
       created_at: components['schemas']['UtcDateTime'];
@@ -3352,6 +3426,7 @@ export interface components {
       username: string;
     };
     LoginUserDto: {
+      first_password_required?: boolean | null;
       id: components['schemas']['UserId'];
       nickname: string;
       password_initialized: boolean;
@@ -4081,6 +4156,8 @@ export interface components {
       url: string;
     };
     UpsertUserIpStrategyRequest: {
+      create_only?: boolean | null;
+      expected_updated_at?: null | components['schemas']['UtcDateTime'];
       expire_at?: null | components['schemas']['UtcDateTime'];
       ip_scope: components['schemas']['IpScope'];
       ipv4_mode: components['schemas']['IpMode'];
@@ -4551,6 +4628,53 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  list_ip_strategies: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+        keyword?: string;
+        status?: components['schemas']['IpStrategyStatus'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_PageData_IpStrategyListItemDto'];
+        };
+      };
+      /** @description Invalid query */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
       };
     };
   };
@@ -5808,10 +5932,48 @@ export interface operations {
     responses: {
       201: {
         headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
           [name: string]: unknown;
         };
         content: {
           'application/json': components['schemas']['ApiResponse_BatchImportUsersResponse'];
+        };
+      };
+      /** @description Invalid batch or INITIAL_PASSWORD_MODE_UNAVAILABLE */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Requires user:create and unrestricted session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Duplicate account identifiers */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
@@ -5883,6 +6045,47 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_IpStrategyDto'];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description IP_STRATEGY_VERSION_CONFLICT: reload current strategy before retrying */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
@@ -6842,6 +7045,15 @@ export interface operations {
           'application/json': components['schemas']['ApiResponse_CurrentUserDto'];
         };
       };
+      /** @description AUTH_FIRST_PASSWORD_REQUIRED for a restricted session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
     };
   };
   update_me: {
@@ -6932,6 +7144,15 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description AUTH_FIRST_PASSWORD_REQUIRED for a restricted session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
     };
   };
   first_password: {
@@ -6949,6 +7170,8 @@ export interface operations {
     responses: {
       200: {
         headers: {
+          /** @description Cleared after a restricted initial password change; sign in again */
+          'Set-Cookie'?: string;
           [name: string]: unknown;
         };
         content: {
@@ -6961,6 +7184,15 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Missing or expired session */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
       };
     };
   };

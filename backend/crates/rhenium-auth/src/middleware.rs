@@ -1,7 +1,8 @@
-use crate::{AuthSession, SessionStore};
-use axum::extract::{FromRequestParts, Request, State};
+use crate::{authz::AuthzContext, AuthSession, SessionStore};
+use axum::extract::{FromRequestParts, MatchedPath, Request, State};
 use axum::http::header::{AUTHORIZATION, COOKIE};
 use axum::http::request::Parts;
+use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use rhenium_core::{AppError, AppResult, ErrorCode, UserId};
@@ -55,6 +56,7 @@ pub async fn require_auth_middleware(
         .get_and_renew_with_context(&token)
         .await?
         .ok_or_else(|| AppError::biz(ErrorCode::AuthTokenExpired, "登录态已过期，请重新登录"))?;
+    enforce_first_password(&request, &context)?;
     let user_id = context.actor().user_id;
     request.extensions_mut().insert(context.actor().clone());
     request.extensions_mut().insert(context.clone());
@@ -73,6 +75,9 @@ pub async fn optional_auth_middleware(
     if let Some(token) = extract_token_from_headers(request.headers()) {
         match store.get_and_renew_with_context(&token).await {
             Ok(Some(context)) => {
+                if let Err(error) = enforce_first_password(&request, &context) {
+                    return error.into_response();
+                }
                 let user_id = context.actor().user_id;
                 request.extensions_mut().insert(context.actor().clone());
                 request.extensions_mut().insert(context.clone());
@@ -95,6 +100,22 @@ pub async fn optional_auth_middleware(
         }
     }
     next.run(request).await
+}
+
+fn enforce_first_password(request: &Request, context: &AuthzContext) -> AppResult<()> {
+    if context.first_password_required()
+        && !(request.method() == Method::PUT
+            && request
+                .extensions()
+                .get::<MatchedPath>()
+                .is_some_and(|path| path.as_str() == "/api/users/me/password/first"))
+    {
+        return Err(AppError::biz(
+            ErrorCode::AuthFirstPasswordRequired,
+            "请先更换初始密码",
+        ));
+    }
+    Ok(())
 }
 
 pub async fn auth_middleware(

@@ -3,7 +3,7 @@ pub mod dto;
 use crate::audit::{record_login_log, LoginLog};
 use crate::auth::dto::{LoginRequest, LoginUserDto, RegisterRequest, RegisteredUserDto};
 use crate::ip_policy::{
-    evaluate_ip_login_policy, ip_blocked, IpCidr, IpMode, IpScope, UserIpStrategyRecord,
+    evaluate_ip_login_policy, ip_blocked, load_strategy_snapshot, IpCidr, UserIpStrategyRecord,
 };
 use crate::shared::{
     normalize_email, normalize_student_no, validate_nickname, validation_error, EmptyResponse,
@@ -102,7 +102,6 @@ struct LoginAccount {
     username: String,
     nickname: String,
     password_hash: String,
-    password_initialized: bool,
 }
 
 async fn login_user(
@@ -154,8 +153,13 @@ async fn login_user(
         record_login_log(pool, event).await?;
         return Err(error);
     }
-    let account = sqlx::query_as::<_, LoginAccount>("SELECT id, username, nickname, password_hash, password_initialized FROM user_account WHERE username = $1")
-        .bind(&username).fetch_optional(pool).await.map_err(AppError::internal)?;
+    let account = sqlx::query_as::<_, LoginAccount>(
+        "SELECT id, username, nickname, password_hash FROM user_account WHERE username = $1",
+    )
+    .bind(&username)
+    .fetch_optional(pool)
+    .await
+    .map_err(AppError::internal)?;
     let Some(account) = account else {
         guard.record_login_failure(&username).await?;
         event.failure_reason = Some("用户名或密码错误");
@@ -193,8 +197,9 @@ async fn login_user(
         None
     };
     let mut transaction = pool.begin().await.map_err(AppError::internal)?;
-    let (disabled, expire_at, password_hash): (bool, Option<UtcDateTime>, String) = sqlx::query_as(
-        "SELECT is_disabled, expire_at, password_hash FROM user_account WHERE id=$1 FOR UPDATE",
+    let (disabled, expire_at, password_hash, initialized, restricted):
+        (bool, Option<UtcDateTime>, String, bool, bool) = sqlx::query_as(
+        "SELECT is_disabled, expire_at, password_hash, password_initialized, must_change_initial_password FROM user_account WHERE id=$1 FOR UPDATE",
     )
     .bind(account.id)
     .fetch_one(&mut *transaction)
@@ -266,9 +271,10 @@ async fn login_user(
             id: account.id,
             username: account.username,
             nickname: account.nickname,
-            roles,
-            perms,
-            password_initialized: account.password_initialized,
+            roles: if restricted { Vec::new() } else { roles },
+            perms: if restricted { Vec::new() } else { perms },
+            password_initialized: initialized,
+            first_password_required: restricted.then_some(true),
         },
         issued.token,
     ))
@@ -278,47 +284,30 @@ fn invalid_credentials() -> AppError {
     AppError::biz(ErrorCode::AuthInvalidCredentials, "用户名或密码错误")
 }
 
-#[derive(sqlx::FromRow)]
-struct IpStrategyRow {
-    ipv4_mode: String,
-    ipv6_mode: String,
-    ip_scope: String,
-    is_enabled: bool,
-    expire_at: Option<UtcDateTime>,
-}
-
 async fn load_ip_policy(
     pool: &PgPool,
     id: UserId,
     now: UtcDateTime,
 ) -> AppResult<(Option<UserIpStrategyRecord>, Vec<IpCidr>)> {
-    let row = sqlx::query_as::<_, IpStrategyRow>("SELECT ipv4_mode, ipv6_mode, ip_scope, is_enabled, expire_at FROM user_ip_strategy WHERE user_id = $1")
-        .bind(id).fetch_optional(pool).await.map_err(AppError::internal)?;
-    let Some(row) = row else {
+    let Some(snapshot) = load_strategy_snapshot(pool, id).await? else {
         return Ok((None, Vec::new()));
     };
-    let strategy = UserIpStrategyRecord {
-        ipv4_mode: IpMode::from_db_str(&row.ipv4_mode)?,
-        ipv6_mode: IpMode::from_db_str(&row.ipv6_mode)?,
-        ip_scope: IpScope::from_db_str(&row.ip_scope)?,
-        is_enabled: row.is_enabled,
-        expire_at: row.expire_at,
-    };
-    if !strategy.is_live(now) {
-        return Ok((Some(strategy), Vec::new()));
+    if snapshot.updated_at.is_none() {
+        return Ok((None, Vec::new()));
     }
-    let raw: Vec<String> =
-        sqlx::query_scalar("SELECT ip_cidr FROM user_ip_whitelist WHERE user_id = $1 ORDER BY id")
-            .bind(id)
-            .fetch_all(pool)
-            .await
-            .map_err(AppError::internal)?;
-    let whitelist = raw
-        .iter()
-        .map(|raw| {
-            IpCidr::parse_canonical(raw).map_err(|_| AppError::internal("invalid stored IP CIDR"))
-        })
-        .collect::<AppResult<Vec<_>>>()?;
+    let strategy = snapshot.policy()?;
+    let whitelist = if strategy.is_live(now) {
+        snapshot
+            .whitelist
+            .iter()
+            .map(|raw| {
+                IpCidr::parse_canonical(raw)
+                    .map_err(|_| AppError::internal("invalid stored IP CIDR"))
+            })
+            .collect::<AppResult<_>>()?
+    } else {
+        Vec::new()
+    };
     Ok((Some(strategy), whitelist))
 }
 

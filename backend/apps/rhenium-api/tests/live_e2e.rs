@@ -12,6 +12,12 @@ use std::{
     time::Duration,
 };
 use uuid::Uuid;
+#[path = "live_e2e/admin_batch.rs"]
+mod admin_batch;
+#[path = "live_e2e/batch_boundaries.rs"]
+mod batch_boundaries;
+#[path = "live_e2e/ip_strategy.rs"]
+mod ip_strategy;
 #[path = "live_e2e/journeys.rs"]
 mod journeys;
 #[path = "live_e2e/submissions.rs"]
@@ -155,11 +161,16 @@ impl Fixture {
             "db/migrations/0005_problem_id_start_1000.sql",
             "db/migrations/0006_cache_version_epochs.sql",
             "db/migrations/0007_submission_user_problem_idx.sql",
-            "db/seed/001_init_rbac_languages.sql",
         ] {
             let sql = tokio::fs::read_to_string(repo_path(path)).await?;
             sqlx::raw_sql(AssertSqlSafe(sql)).execute(&database).await?;
         }
+        batch_boundaries::upgrade_from_0007(&database).await?;
+        let seed =
+            tokio::fs::read_to_string(repo_path("db/seed/001_init_rbac_languages.sql")).await?;
+        sqlx::raw_sql(AssertSqlSafe(seed))
+            .execute(&database)
+            .await?;
         database.close().await;
         self.redis_attempted = true;
         self.flush_redis().await?;
@@ -195,8 +206,12 @@ impl Fixture {
         self.verify_bootstrap_conflict_refused().await?;
         self.start_api(false)?;
         self.wait_until_healthy().await?;
+        batch_boundaries::verify_disabled_configurations(self).await?;
         let (admin, student) = authentication_lifecycle(self).await?;
         health_and_openapi(self, &admin).await?;
+        batch_boundaries::verify_migrated_login(self).await?;
+        admin_batch::run(self, &admin).await?;
+        ip_strategy::run(self, &admin).await?;
         admin_and_issues(self, &admin, &student).await?;
         let (problem_id, practice_language, contest_language) =
             problem_journey(self, &admin).await?;
@@ -252,6 +267,7 @@ impl Fixture {
         let status = tokio::time::timeout(
             STARTUP_TIMEOUT,
             tokio::process::Command::new(env!("CARGO_BIN_EXE_rhenium-api"))
+                .current_dir(&self.data_dir)
                 .env_remove("RHENIUM_CONFIG")
                 .env("DATABASE_URL", &self.database_url)
                 .env("REDIS_URL", &self.redis_url)
@@ -284,30 +300,45 @@ impl Fixture {
         Ok(())
     }
     fn start_api(&mut self, restart: bool) -> TestResult {
-        self.child = Some(
-            Command::new(env!("CARGO_BIN_EXE_rhenium-api"))
-                .env_remove("RHENIUM_CONFIG")
-                .env("DATABASE_URL", &self.database_url)
-                .env("REDIS_URL", &self.redis_url)
-                .env("AMQP_URL", &self.rabbit_base_url)
-                .env("DATA_DIR", &self.data_dir)
-                .env("API_BIND_ADDR", self.bind_addr.to_string())
-                .env("SUBMISSION_COOLDOWN_SECS", "0")
-                .env("RHENIUM_BOOTSTRAP_ADMIN_USERNAME", ADMIN_USERNAME)
-                .env(
-                    "RHENIUM_BOOTSTRAP_ADMIN_PASSWORD",
-                    if restart {
-                        "E2e-bootstrap-Password-99!"
-                    } else {
-                        ADMIN_PASSWORD
-                    },
-                )
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()?,
-        );
+        self.child = Some(self.launch_api(self.bind_addr, restart)?);
         Ok(())
+    }
+    fn launch_api(&self, bind_addr: SocketAddr, restart: bool) -> TestResult<Child> {
+        self.launch_api_with_fixed(bind_addr, restart, Some(&admin_batch::fixture_initial()))
+    }
+    fn launch_api_with_fixed(
+        &self,
+        bind_addr: SocketAddr,
+        restart: bool,
+        fixed: Option<&str>,
+    ) -> TestResult<Child> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rhenium-api"));
+        command.current_dir(&self.data_dir).env_clear();
+        if let Some(fixed) = fixed {
+            command.env("ADMIN_BATCH_FIXED_INITIAL_PASSWORD", fixed);
+        }
+        Ok(command
+            .env("DATABASE_URL", &self.database_url)
+            .env("REDIS_URL", &self.redis_url)
+            .env("AMQP_URL", &self.rabbit_base_url)
+            .env("DATA_DIR", &self.data_dir)
+            .env("API_BIND_ADDR", bind_addr.to_string())
+            .env("SUBMISSION_COOLDOWN_SECS", "0")
+            .env("AUTH_SESSION_TOKEN_TTL_SECS", "900")
+            .env("AUTH_SESSION_RENEW_THRESHOLD_SECS", "30")
+            .env("RHENIUM_BOOTSTRAP_ADMIN_USERNAME", ADMIN_USERNAME)
+            .env(
+                "RHENIUM_BOOTSTRAP_ADMIN_PASSWORD",
+                if restart {
+                    "E2e-bootstrap-Password-99!"
+                } else {
+                    ADMIN_PASSWORD
+                },
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?)
     }
     async fn wait_until_healthy(&self) -> TestResult {
         tokio::time::timeout(STARTUP_TIMEOUT, async {

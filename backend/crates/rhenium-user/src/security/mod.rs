@@ -1,5 +1,6 @@
 use crate::shared::gated_permission;
 pub mod dto;
+mod ip_strategy_list;
 mod service;
 
 use crate::shared::EmptyResponse;
@@ -34,6 +35,10 @@ where
     .merge(gated_permission(
         Router::new().route("/login-logs/stats", get(login_log_stats)),
         perm::LOGIN_LOG_VIEW,
+    ))
+    .merge(gated_permission(
+        Router::new().route("/ip-strategies", get(list_ip_strategies)),
+        perm::WHITELIST_VIEW,
     ))
     .merge(gated_permission(
         Router::new().route("/users/{id}/ip-strategy", get(get_ip_strategy)),
@@ -106,6 +111,23 @@ pub async fn login_log_stats(
     Ok(ApiResponse::ok(service::login_log_stats(pool).await?))
 }
 
+#[utoipa::path(get, path = "/api/admin/ip-strategies", tag = "admin",
+    description = "List saved IP strategies. Requires whitelist:view.",
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
+    params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query),
+        ("keyword" = Option<String>, Query), ("status" = Option<dto::IpStrategyStatus>, Query)),
+    responses((status = 200, body = ApiResponse<PageData<dto::IpStrategyListItemDto>>),
+        (status = 400, description = "Invalid query"), (status = 401, body = EmptyResponse),
+        (status = 403, body = EmptyResponse)))]
+pub async fn list_ip_strategies(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    Query(query): Query<dto::IpStrategyListQuery>,
+) -> AppResult<ApiResponse<PageData<dto::IpStrategyListItemDto>>> {
+    PolicyGuard::require_permission(&actor, perm::WHITELIST_VIEW)?;
+    Ok(ApiResponse::ok(ip_strategy_list::list(&pool, query).await?))
+}
+
 #[utoipa::path(get,path="/api/admin/users/{id}/ip-strategy",tag="admin",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=UserId,Path)),responses((status=200,body=ApiResponse<dto::IpStrategyDto>)))]
 pub async fn get_ip_strategy(
     State(pool): State<PgPool>,
@@ -116,7 +138,10 @@ pub async fn get_ip_strategy(
     Ok(ApiResponse::ok(service::get_ip_strategy(pool, id).await?))
 }
 
-#[utoipa::path(put,path="/api/admin/users/{id}/ip-strategy",tag="admin",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=UserId,Path)),request_body=dto::UpsertUserIpStrategyRequest,responses((status=200,body=ApiResponse<dto::IpStrategyDto>)))]
+#[utoipa::path(put,path="/api/admin/users/{id}/ip-strategy",tag="admin",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=UserId,Path)),request_body=dto::UpsertUserIpStrategyRequest,
+    responses((status=200,body=ApiResponse<dto::IpStrategyDto>), (status=400,body=EmptyResponse),
+        (status=401,body=EmptyResponse),(status=403,body=EmptyResponse),(status=404,body=EmptyResponse),
+        (status=409,body=EmptyResponse,description="IP_STRATEGY_VERSION_CONFLICT: reload current strategy before retrying")))]
 pub async fn update_ip_strategy(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,

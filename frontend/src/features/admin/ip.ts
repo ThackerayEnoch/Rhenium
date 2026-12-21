@@ -1,14 +1,17 @@
 import { computed, reactive, ref, watch } from 'vue';
 import type { components } from '@/api/generated/schema';
+import { ApiError } from '@/api/errors';
 import {
   getIpStrategy,
   importIpStrategies,
+  listIpStrategies,
   listUsers,
   parseIpImport,
   saveIpStrategy,
   type AdminUser,
   type IpImport,
   type IpStrategyWrite,
+  type IpStrategyQuery,
 } from './api';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 
@@ -22,6 +25,10 @@ export function splitIpEntries(value: string) {
     .filter(Boolean);
 }
 
+export function mergeIpEntries(existing: string[], pending: string): string[] {
+  return [...new Set([...existing, ...splitIpEntries(pending)])];
+}
+
 export function splitAddresses(values: string[], ipv6: boolean) {
   return values.filter((address) => address.includes(':') === ipv6);
 }
@@ -31,15 +38,25 @@ function validId(value: string) {
   return /^\d+$/.test(value.trim()) && Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
-export function useIpStrategy() {
-  const { permits } = useAdminActor();
+export function useIpStrategy(listActive: () => boolean) {
+  const { user, permits } = useAdminActor();
   const searchText = ref('');
   const userId = ref<number>();
   const userChoice = ref<AdminUser | string>();
-  const selected = ref<AdminUser>();
+  const selected = ref<Pick<AdminUser, 'username' | 'nickname'>>();
+  const page = ref(1);
+  const filter = reactive<{ keyword: string; status?: IpStrategyQuery['status'] }>({ keyword: '' });
+  const list = useAdminQuery(() =>
+    listIpStrategies({
+      page: page.value,
+      page_size: 10,
+      keyword: filter.keyword || undefined,
+      status: filter.status,
+    }),
+  );
   const userSearch = useAdminQuery(() => listUsers(1, 15, searchText.value.trim()));
   const strategy = useAdminQuery(() => {
-    if (!userId.value) return Promise.resolve(undefined);
+    if (!listActive() || !userId.value) return Promise.resolve(undefined);
     return getIpStrategy(userId.value);
   });
   const action = useAdminAction();
@@ -62,14 +79,45 @@ export function useIpStrategy() {
   const neverExpire = ref(true);
   const expire = ref<Date | null>(null);
   const editing = ref(false);
-  const confirmingToggle = ref(false);
+  const pendingAction = ref<'toggle' | 'reset'>();
   const validation = ref('');
+  const feedback = ref('');
+  let requestGeneration = 0;
+  watch(
+    [user, listActive, () => permits('whitelist:manage'), () => permits('user:view:all')],
+    () => {
+      requestGeneration += 1;
+      list.clear();
+      strategy.clear();
+      userSearch.clear();
+      userId.value = undefined;
+      selected.value = undefined;
+      userChoice.value = undefined;
+      editing.value = false;
+      pendingAction.value = undefined;
+      feedback.value = '';
+      if (listActive()) void list.load();
+    },
+    { immediate: true, flush: 'sync' },
+  );
 
-  function openUser(id: number, user?: AdminUser) {
-    if (!permits('whitelist:view') || editing.value || confirmingToggle.value || action.busy.value)
-      return;
+  function filterList(keyword: string, status?: IpStrategyQuery['status']) {
+    filter.keyword = keyword.trim();
+    filter.status = status;
+    page.value = 1;
+    if (listActive()) void list.load();
+  }
+
+  function goToPage(next: number) {
+    page.value = next;
+    if (listActive()) void list.load();
+  }
+
+  function openUser(id: number, identity?: Pick<AdminUser, 'username' | 'nickname'>) {
+    if (!listActive() || editing.value || pendingAction.value || action.busy.value) return;
     userId.value = id;
-    selected.value = user;
+    selected.value = identity;
+    feedback.value = '';
     strategy.clear();
     void strategy.load();
   }
@@ -77,7 +125,7 @@ export function useIpStrategy() {
   function queryByInput() {
     validation.value = '';
     const id = validId(searchText.value);
-    if (typeof userChoice.value === 'object') {
+    if (userChoice.value && typeof userChoice.value === 'object') {
       openUser(userChoice.value.id, userChoice.value);
     } else if (id) {
       openUser(id);
@@ -88,11 +136,12 @@ export function useIpStrategy() {
 
   function searchUsers(value: string) {
     searchText.value = value;
-    if (permits('user:view:all')) void userSearch.load();
+    if (listActive() && permits('user:view:all')) void userSearch.load();
   }
 
   function edit() {
     if (
+      !listActive() ||
       !permits('whitelist:manage') ||
       !userId.value ||
       strategy.loading.value ||
@@ -100,6 +149,7 @@ export function useIpStrategy() {
     )
       return;
     const data = strategy.data.value;
+    if (!data) return;
     form.ipv4Mode = data?.ipv4_mode ?? 'ALLOW_ALL';
     form.ipv6Mode = data?.ipv6_mode ?? 'ALLOW_ALL';
     form.ipScope = data?.ip_scope ?? 'ALL';
@@ -115,11 +165,36 @@ export function useIpStrategy() {
 
   async function write(body: IpStrategyWrite) {
     const id = userId.value;
-    if (!id || !permits('whitelist:manage')) return;
-    if (await action.run(() => saveIpStrategy(id, body))) {
+    const current = strategy.data.value;
+    if (!id || !current || !listActive() || !permits('whitelist:manage') || action.busy.value)
+      return;
+    const generation = requestGeneration;
+    const condition = current.updated_at
+      ? { expected_updated_at: current.updated_at }
+      : { create_only: true };
+    let refresh = false;
+    feedback.value = '';
+    const applied = await action.run(async () => {
+      try {
+        await saveIpStrategy(id, { ...body, ...condition });
+        refresh = true;
+      } catch (error) {
+        if (generation !== requestGeneration) return;
+        if (error instanceof ApiError && error.code === 'IP_STRATEGY_VERSION_CONFLICT') {
+          feedback.value = 'IP 策略已变更，已请求刷新；请查看当前规则后重新确认。';
+        } else if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) {
+          feedback.value = '提交结果未知，已请求刷新；请核对当前规则后重新确认。';
+        } else {
+          throw error;
+        }
+        refresh = true;
+      }
+    });
+    if (applied && refresh && generation === requestGeneration && listActive()) {
       editing.value = false;
-      confirmingToggle.value = false;
-      void strategy.load();
+      pendingAction.value = undefined;
+      strategy.clear();
+      await Promise.all([strategy.load(), list.load()]);
     }
   }
 
@@ -139,17 +214,18 @@ export function useIpStrategy() {
     });
   }
 
-  async function toggle() {
+  async function confirmAction() {
     const data = strategy.data.value;
-    if (!data) return;
+    if (!data?.updated_at || !pendingAction.value) return;
+    const reset = pendingAction.value === 'reset';
     const { ipv4_mode, ipv6_mode, ip_scope, is_enabled, remark, expire_at, whitelist } = data;
     await write({
-      ipv4_mode,
-      ipv6_mode,
-      ip_scope,
-      is_enabled: !is_enabled,
+      ipv4_mode: reset ? 'ALLOW_ALL' : ipv4_mode,
+      ipv6_mode: reset ? 'ALLOW_ALL' : ipv6_mode,
+      ip_scope: reset ? 'ALL' : ip_scope,
+      is_enabled: reset ? false : !is_enabled,
       remark,
-      expire_at,
+      expire_at: reset ? null : expire_at,
       whitelist,
     });
   }
@@ -167,14 +243,19 @@ export function useIpStrategy() {
     neverExpire,
     expire,
     editing,
-    confirmingToggle,
+    pendingAction,
+    feedback,
+    list,
+    page,
+    filterList,
+    goToPage,
     validation,
     openUser,
     queryByInput,
     searchUsers,
     edit,
     save,
-    toggle,
+    confirmAction,
   };
 }
 

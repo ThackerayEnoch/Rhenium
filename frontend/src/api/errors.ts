@@ -11,6 +11,8 @@ export class ApiError extends Error {
 }
 
 function messageFor(status: number, code: string) {
+  if (code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE')
+    return '固定初始密码模式不可用，请选择其他方式。';
   if (status === 401 || code === 'AUTH_UNAUTHORIZED' || code === 'AUTH_TOKEN_EXPIRED')
     return '请重新登录';
   if (status === 403 || code === 'PERM_FORBIDDEN') return '没有权限执行此操作';

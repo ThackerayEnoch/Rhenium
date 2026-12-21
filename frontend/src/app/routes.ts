@@ -41,8 +41,14 @@ export function createAppRouter(
   });
 
   const router = createRouter({ history, routes });
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
     await auth.initialize();
+    if (auth.state.status === 'first-password') {
+      if (to.name === 'ChangePassword') return true;
+      if (from.name === 'ChangePassword') return false;
+      const redirect = to.meta.guestOnly ? safeReturnPath(to.query.redirect) : to.fullPath;
+      return { name: 'ChangePassword', query: redirect ? { redirect } : undefined };
+    }
     if (auth.state.status === 'authenticated' && to.meta.guestOnly) {
       return safeReturnPath(to.query.redirect) ?? '/';
     }

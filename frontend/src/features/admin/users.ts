@@ -29,7 +29,24 @@ export function useAdminUsers() {
   const roles = useAdminQuery(listRoles);
   const { busy, error, run } = useAdminAction();
 
-  watch([keyword, page], query.load, { immediate: true });
+  const actorId = computed(() => user.value?.id);
+  const canView = computed(() => permits('user:view:all'));
+  watch(
+    [actorId, canView],
+    () => {
+      query.clear();
+      roles.clear();
+      close();
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    [keyword, page, actorId, canView],
+    () => {
+      if (canView.value) void query.load();
+    },
+    { immediate: true },
+  );
   const displayedUsers = computed(() => query.data.value?.items ?? []);
   const total = computed(() => query.data.value?.total ?? 0);
   const assigning = computed(() => permits('role:assign') && canOpenAdminPage(user.value, 'Roles'));
@@ -65,6 +82,7 @@ export function useAdminUsers() {
   }
 
   function search() {
+    if (!canView.value) return;
     const next = content.value.trim();
     if (page.value === 1 && keyword.value === next) void query.load();
     page.value = 1;
@@ -147,6 +165,7 @@ export function useAdminUsers() {
     query,
     search,
     permits,
+    canView,
     canUpdate,
     canAssign,
     selectedUser,

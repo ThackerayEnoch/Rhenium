@@ -297,3 +297,41 @@ mod tests {
         assert!(!strategy.restricts_missing_ip(now));
     }
 }
+/// One PostgreSQL statement provides both the strategy and its members.
+#[derive(sqlx::FromRow)]
+pub(crate) struct StrategySnapshot {
+    ipv4_mode: String,
+    ipv6_mode: String,
+    ip_scope: String,
+    is_enabled: bool,
+    expire_at: Option<UtcDateTime>,
+    pub(crate) remark: Option<String>,
+    pub(crate) updated_at: Option<UtcDateTime>,
+    pub(crate) whitelist: Vec<String>,
+}
+
+impl StrategySnapshot {
+    pub(crate) fn policy(&self) -> AppResult<UserIpStrategyRecord> {
+        Ok(UserIpStrategyRecord {
+            ipv4_mode: IpMode::from_db_str(&self.ipv4_mode)?,
+            ipv6_mode: IpMode::from_db_str(&self.ipv6_mode)?,
+            ip_scope: IpScope::from_db_str(&self.ip_scope)?,
+            is_enabled: self.is_enabled,
+            expire_at: self.expire_at,
+        })
+    }
+}
+
+pub(crate) async fn load_strategy_snapshot(
+    db: impl sqlx::PgExecutor<'_>,
+    user_id: rhenium_core::UserId,
+) -> AppResult<Option<StrategySnapshot>> {
+    sqlx::query_as(
+        "SELECT COALESCE(s.ipv4_mode, 'ALLOW_ALL') AS ipv4_mode,
+                COALESCE(s.ipv6_mode, 'ALLOW_ALL') AS ipv6_mode, COALESCE(s.ip_scope, 'ALL') AS ip_scope,
+                COALESCE(s.is_enabled, FALSE) AS is_enabled, s.expire_at, s.remark, s.updated_at,
+                ARRAY(SELECT w.ip_cidr::text FROM user_ip_whitelist w
+                      WHERE w.user_id = s.user_id ORDER BY w.id) AS whitelist
+         FROM user_account u LEFT JOIN user_ip_strategy s ON s.user_id = u.id WHERE u.id = $1",
+    ).bind(user_id).fetch_optional(db).await.map_err(AppError::internal)
+}

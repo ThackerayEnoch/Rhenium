@@ -5,7 +5,21 @@ import { ApiError } from '@/api/errors';
 export type CurrentUser = components['schemas']['CurrentUserDto'];
 export type LoginUser = components['schemas']['LoginUserDto'];
 export type AuthUser = CurrentUser | LoginUser;
-export type AuthStatus = 'unknown' | 'loading' | 'anonymous' | 'authenticated' | 'error';
+export type AuthStatus =
+  | 'unknown'
+  | 'loading'
+  | 'anonymous'
+  | 'authenticated'
+  | 'first-password'
+  | 'error';
+
+function requiresFirstPassword(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 403 &&
+    error.code === 'AUTH_FIRST_PASSWORD_REQUIRED'
+  );
+}
 
 export interface AuthApi {
   getCurrentUser: () => Promise<CurrentUser>;
@@ -35,7 +49,12 @@ export function createAuthSession(api: AuthApi) {
   let initialization: Promise<void> | undefined;
 
   async function initialize(force = false): Promise<void> {
-    if (state.status === 'authenticated' || state.status === 'anonymous') return;
+    if (
+      state.status === 'authenticated' ||
+      state.status === 'anonymous' ||
+      state.status === 'first-password'
+    )
+      return;
     if (initialization && !force) return initialization;
 
     const version = ++requestVersion;
@@ -50,7 +69,9 @@ export function createAuthSession(api: AuthApi) {
       } catch (error) {
         if (requestVersion !== version) return;
         state.user = null;
-        if (error instanceof ApiError && error.status === 401) {
+        if (requiresFirstPassword(error)) {
+          state.status = 'first-password';
+        } else if (error instanceof ApiError && error.status === 401) {
           state.status = 'anonymous';
           state.error = null;
         } else {
@@ -74,14 +95,22 @@ export function createAuthSession(api: AuthApi) {
     try {
       const summary = await api.login(input);
       if (requestVersion !== version) return;
+      if (summary.first_password_required) {
+        state.user = null;
+        state.status = 'first-password';
+        return;
+      }
       state.user = summary;
       state.status = 'authenticated';
       // Hydrate the full current-user record, but retain the valid login summary if this read fails.
       try {
         const current = await api.getCurrentUser();
         if (requestVersion === version) state.user = current;
-      } catch {
-        // The login endpoint already confirmed authentication; the shell can retry session refresh.
+      } catch (error) {
+        if (requestVersion === version && requiresFirstPassword(error)) {
+          state.user = null;
+          state.status = 'first-password';
+        }
       }
     } catch (error) {
       if (requestVersion === version) {
@@ -129,10 +158,15 @@ export function createAuthSession(api: AuthApi) {
   async function firstPassword(
     input: components['schemas']['FirstPasswordRequest'],
   ): Promise<void> {
-    if (state.status !== 'authenticated' || !state.user) throw new Error('Authentication required');
+    const restricted = state.status === 'first-password';
+    if (!restricted && (state.status !== 'authenticated' || !state.user)) {
+      throw new Error('Authentication required');
+    }
     const version = requestVersion;
     await api.firstPassword(input);
-    if (requestVersion === version && state.user) state.user.password_initialized = true;
+    if (requestVersion !== version) return;
+    if (restricted) invalidateSession();
+    else if (state.user) state.user.password_initialized = true;
   }
 
   async function changePassword(

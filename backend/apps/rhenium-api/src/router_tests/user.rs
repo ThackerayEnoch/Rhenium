@@ -247,6 +247,7 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
         ("DELETE", "/api/admin/online-users/bad"),
         ("GET", "/api/admin/login-logs?size=bad"),
         ("GET", "/api/admin/login-logs/stats"),
+        ("GET", "/api/admin/ip-strategies?page=bad"),
         ("GET", "/api/admin/users/bad/ip-strategy"),
         ("PUT", "/api/admin/users/bad/ip-strategy"),
         ("POST", "/api/admin/ip-strategies/import/parse"),
@@ -313,11 +314,16 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
             StatusCode::BAD_REQUEST,
         ),
         ("POST", "/api/admin/uploads/site", StatusCode::BAD_REQUEST),
+        (
+            "GET",
+            "/api/admin/ip-strategies?unknown=1",
+            StatusCode::BAD_REQUEST,
+        ),
     ] {
         let response = response_for(&app, method, uri, Some(&sysadmin.token), None).await;
         assert_eq!(response.status(), expected_status, "{uri}");
     }
-    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 4);
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 5);
     drop(app);
     drop(logger);
     worker.shutdown(Duration::from_secs(1)).await;

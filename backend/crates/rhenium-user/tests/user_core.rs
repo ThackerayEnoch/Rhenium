@@ -341,8 +341,10 @@ fn public_dtos_and_login_dto_serialize_without_private_fields_or_tokens() {
         roles: vec![],
         perms: vec![],
         password_initialized: true,
+        first_password_required: None,
     };
     let value = serde_json::to_value(login).unwrap();
     assert!(value.get("token").is_none());
     assert!(value.get("password_hash").is_none());
+    assert!(value.get("first_password_required").is_none());
 }

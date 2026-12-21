@@ -1,13 +1,15 @@
-use crate::shared::gated_permission;
+use crate::shared::{gated_permission, EmptyResponse};
+mod batch;
 pub mod dto;
 pub mod import;
 mod service;
 
 use self::dto::AdminUserListQuery;
 use axum::extract::{FromRef, Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{header::CACHE_CONTROL, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use rhenium_auth::{perm, CurrentUser, PasswordPolicyConfig, PolicyGuard, SessionStore};
 use rhenium_core::{ApiResponse, AppResult, PageData, RequestContext, UserId};
 use rhenium_infra::cache::CacheClient;
@@ -66,21 +68,39 @@ pub async fn create_user(
     ))
 }
 
-#[utoipa::path(post, path = "/api/admin/users/import", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::BatchImportUsersRequest, responses((status = 201, body = ApiResponse<dto::BatchImportUsersResponse>)))]
+#[utoipa::path(post, path = "/api/admin/users/import", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::BatchImportUsersRequest,
+    responses(
+        (status = 201, body = ApiResponse<dto::BatchImportUsersResponse>, headers(("Cache-Control" = String, description = "no-store"))),
+        (status = 400, body = EmptyResponse, description = "Invalid batch or INITIAL_PASSWORD_MODE_UNAVAILABLE"),
+        (status = 401, body = EmptyResponse, description = "Authentication required"),
+        (status = 403, body = EmptyResponse, description = "Requires user:create and unrestricted session"),
+        (status = 409, body = EmptyResponse, description = "Duplicate account identifiers")
+    ))]
 pub async fn import_users(
     State(pool): State<PgPool>,
     State(policy): State<PasswordPolicyConfig>,
     CurrentUser(actor): CurrentUser,
     context: RequestContext,
+    fixed: Option<Extension<import::FixedInitialPassword>>,
     Json(request): Json<dto::BatchImportUsersRequest>,
-) -> AppResult<(StatusCode, Json<ApiResponse<dto::BatchImportUsersResponse>>)> {
+) -> AppResult<Response> {
     PolicyGuard::require_permission(&actor, perm::USER_CREATE)?;
     Ok((
         StatusCode::CREATED,
+        [(CACHE_CONTROL, "no-store")],
         Json(ApiResponse::ok(
-            service::import_users(pool, policy, actor, context, request).await?,
+            batch::import_users(
+                pool,
+                policy,
+                actor,
+                context,
+                request,
+                fixed.map(|Extension(value)| value).unwrap_or_default(),
+            )
+            .await?,
         )),
-    ))
+    )
+        .into_response())
 }
 
 #[utoipa::path(put, path = "/api/admin/users/{id}", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)), request_body = dto::AdminUpdateUserRequest, responses((status = 200, body = ApiResponse<dto::AdminUserDto>)))]

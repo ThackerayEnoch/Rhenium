@@ -35,6 +35,7 @@ pub enum ErrorCode {
     AuthAccountLocked,
     AuthTokenExpired,
     AuthIpBlocked,
+    AuthFirstPasswordRequired,
 
     PermForbidden,
     PermResourceOwnershipRequired,
@@ -43,6 +44,8 @@ pub enum ErrorCode {
     RoleNotFound,
     UserAlreadyExists,
     UserPasswordMismatch,
+    InitialPasswordModeUnavailable,
+    IpStrategyVersionConflict,
 
     ProblemNotFound,
     ProblemAlreadyExists,
@@ -85,6 +88,7 @@ impl ErrorCode {
             Self::BadRequest
             | Self::ValidationFailed
             | Self::UserPasswordMismatch
+            | Self::InitialPasswordModeUnavailable
             | Self::ProblemTestcaseInvalid
             | Self::SubmissionLanguageUnsupported
             | Self::SubmissionCodeTooLong
@@ -97,6 +101,7 @@ impl ErrorCode {
 
             Self::AuthAccountLocked
             | Self::AuthIpBlocked
+            | Self::AuthFirstPasswordRequired
             | Self::PermForbidden
             | Self::PermResourceOwnershipRequired
             | Self::ProblemHidden
@@ -123,6 +128,7 @@ impl ErrorCode {
             | Self::ConfigNotFound => StatusCode::NOT_FOUND,
 
             Self::UserAlreadyExists
+            | Self::IpStrategyVersionConflict
             | Self::ProblemAlreadyExists
             | Self::TagAlreadyExists
             | Self::ContestAlreadyRegistered

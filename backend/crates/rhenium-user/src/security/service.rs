@@ -1,6 +1,8 @@
 use super::dto;
 use crate::audit::{record_operation_log, OperationLog};
-use crate::ip_policy::{parse_whitelist, IpMode, IpScope};
+use crate::ip_policy::{load_strategy_snapshot, parse_whitelist};
+#[cfg(test)]
+use crate::ip_policy::{IpMode, IpScope};
 use crate::shared::{escape_like_pattern, validation_error};
 use rhenium_auth::authz::tx_check;
 use rhenium_auth::{AuthSession, SessionStore};
@@ -10,29 +12,6 @@ use rhenium_core::{
 use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
 use std::collections::HashMap;
 
-#[derive(sqlx::FromRow)]
-struct StrategyRow {
-    ipv4_mode: String,
-    ipv6_mode: String,
-    ip_scope: String,
-    is_enabled: bool,
-    remark: Option<String>,
-    expire_at: Option<UtcDateTime>,
-    updated_at: UtcDateTime,
-}
-
-async fn ensure_user(pool: &PgPool, id: UserId) -> AppResult<()> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_account WHERE id=$1)")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .map_err(AppError::internal)?;
-    if exists {
-        Ok(())
-    } else {
-        Err(AppError::biz(ErrorCode::UserNotFound, "用户不存在"))
-    }
-}
 fn validate_remark(value: Option<&str>) -> AppResult<()> {
     if value.is_some_and(|v| v.chars().count() > 255 || v.chars().any(char::is_control)) {
         Err(validation_error("备注长度或格式无效"))
@@ -154,36 +133,10 @@ pub(super) async fn login_log_stats(pool: PgPool) -> AppResult<dto::LoginLogStat
 }
 
 pub(super) async fn get_ip_strategy(pool: PgPool, id: UserId) -> AppResult<dto::IpStrategyDto> {
-    ensure_user(&pool, id).await?;
-    let row:Option<StrategyRow>=sqlx::query_as("SELECT ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,expire_at,updated_at FROM user_ip_strategy WHERE user_id=$1").bind(id).fetch_optional(&pool).await.map_err(AppError::internal)?;
-    let Some(row) = row else {
-        return Ok(dto::IpStrategyDto {
-            ipv4_mode: IpMode::AllowAll,
-            ipv6_mode: IpMode::AllowAll,
-            ip_scope: IpScope::All,
-            is_enabled: false,
-            remark: None,
-            expire_at: None,
-            whitelist: Vec::new(),
-            updated_at: None,
-        });
-    };
-    let whitelist: Vec<String> =
-        sqlx::query_scalar("SELECT ip_cidr FROM user_ip_whitelist WHERE user_id=$1 ORDER BY id")
-            .bind(id)
-            .fetch_all(&pool)
-            .await
-            .map_err(AppError::internal)?;
-    Ok(dto::IpStrategyDto {
-        ipv4_mode: IpMode::from_db_str(&row.ipv4_mode)?,
-        ipv6_mode: IpMode::from_db_str(&row.ipv6_mode)?,
-        ip_scope: IpScope::from_db_str(&row.ip_scope)?,
-        is_enabled: row.is_enabled,
-        remark: row.remark,
-        expire_at: row.expire_at,
-        whitelist,
-        updated_at: Some(row.updated_at),
-    })
+    match load_strategy_snapshot(&pool, id).await? {
+        Some(snapshot) => snapshot.into_dto(),
+        None => Err(AppError::biz(ErrorCode::UserNotFound, "用户不存在")),
+    }
 }
 
 pub(super) async fn update_ip_strategy(
@@ -193,37 +146,60 @@ pub(super) async fn update_ip_strategy(
     id: UserId,
     request: dto::UpsertUserIpStrategyRequest,
 ) -> AppResult<dto::IpStrategyDto> {
-    let client_ip = context.client_ip;
+    let create_only = request.create_only.unwrap_or(false);
+    if create_only && request.expected_updated_at.is_some() {
+        return Err(validation_error("仅新建条件不能与版本条件同时使用"));
+    }
     let parsed = parse_whitelist(&request.whitelist)?;
     let whitelist: Vec<String> = parsed.iter().map(ToString::to_string).collect();
     let ip_types: Vec<&str> = parsed.iter().map(|cidr| cidr.ip_type()).collect();
-    let response_whitelist = whitelist.clone();
     validate_remark(request.remark.as_deref())?;
-    let ip = client_ip.map(|value| value.to_string());
+    let ip = context.client_ip.map(|value| value.to_string());
     let actor_id = actor.user_id;
-    in_transaction(&pool,move|tx|Box::pin(async move{
-        let user: Option<UserId> = sqlx::query_scalar("SELECT id FROM user_account WHERE id=$1 ORDER BY id FOR UPDATE").bind(id).fetch_optional(&mut **tx).await.map_err(AppError::internal)?;
-        if user.is_none(){return Err(AppError::biz(ErrorCode::UserNotFound,"用户不存在"));}
+    in_transaction(&pool, move |tx| Box::pin(async move {
+        let user: Option<UserId> = sqlx::query_scalar("SELECT id FROM user_account WHERE id=$1 FOR UPDATE")
+            .bind(id).fetch_optional(&mut **tx).await.map_err(AppError::internal)?;
+        if user.is_none() { return Err(AppError::biz(ErrorCode::UserNotFound, "用户不存在")); }
         tx_check::require(tx, &actor, rhenium_auth::perm::WHITELIST_MANAGE).await?;
+        let before = load_strategy_snapshot(&mut **tx, id).await?
+            .ok_or_else(|| AppError::internal("Locked user disappeared"))?;
+        let version = before.updated_at;
+        if (create_only && version.is_some())
+            || request.expected_updated_at.is_some_and(|expected| Some(expected) != version)
+        {
+            return Err(AppError::biz(ErrorCode::IpStrategyVersionConflict, "IP 策略已变更，请刷新后重新确认"));
+        }
         sqlx::query("INSERT INTO user_ip_strategy(user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,created_by,expire_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(user_id) DO UPDATE SET ipv4_mode=EXCLUDED.ipv4_mode,ipv6_mode=EXCLUDED.ipv6_mode,ip_scope=EXCLUDED.ip_scope,is_enabled=EXCLUDED.is_enabled,remark=EXCLUDED.remark,created_by=EXCLUDED.created_by,expire_at=EXCLUDED.expire_at")
             .bind(id).bind(request.ipv4_mode.as_db_str()).bind(request.ipv6_mode.as_db_str()).bind(request.ip_scope.as_db_str()).bind(request.is_enabled).bind(&request.remark).bind(actor_id).bind(request.expire_at).execute(&mut **tx).await.map_err(AppError::internal)?;
-        sqlx::query("DELETE FROM user_ip_whitelist WHERE user_id=$1").bind(id).execute(&mut **tx).await.map_err(AppError::internal)?;
-        sqlx::query("INSERT INTO user_ip_whitelist(user_id,ip_cidr,ip_type) SELECT $1,unnest($2::text[]),unnest($3::text[])")
-            .bind(id).bind(&whitelist).bind(&ip_types).execute(&mut **tx).await.map_err(AppError::internal)?;
+        if before.whitelist != whitelist {
+            sqlx::query("DELETE FROM user_ip_whitelist WHERE user_id=$1").bind(id).execute(&mut **tx).await.map_err(AppError::internal)?;
+            sqlx::query("INSERT INTO user_ip_whitelist(user_id,ip_cidr,ip_type) SELECT $1,unnest($2::text[]),unnest($3::text[])")
+                .bind(id).bind(&whitelist).bind(&ip_types).execute(&mut **tx).await.map_err(AppError::internal)?;
+        }
+        let after = load_strategy_snapshot(&mut **tx, id).await?
+            .ok_or_else(|| AppError::internal("Updated strategy disappeared"))?;
+        if after.updated_at == version {
+            return Err(AppError::biz(ErrorCode::IpStrategyVersionConflict, "IP 策略版本冲突，请刷新后重新确认"));
+        }
         record_operation_log(tx,OperationLog{user_id:actor_id,op_type:"UPDATE",target_type:Some("user_ip_strategy"),target_id:Some(id.get()),summary:Some("更新用户 IP 策略"),detail:None,ip_address:ip.as_deref(),is_success:true}).await?;
-        Ok(())
-    })).await?;
-    let row:StrategyRow=sqlx::query_as("SELECT ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,expire_at,updated_at FROM user_ip_strategy WHERE user_id=$1").bind(id).fetch_one(&pool).await.map_err(AppError::internal)?;
-    Ok(dto::IpStrategyDto {
-        ipv4_mode: IpMode::from_db_str(&row.ipv4_mode)?,
-        ipv6_mode: IpMode::from_db_str(&row.ipv6_mode)?,
-        ip_scope: IpScope::from_db_str(&row.ip_scope)?,
-        is_enabled: row.is_enabled,
-        remark: row.remark,
-        expire_at: row.expire_at,
-        whitelist: response_whitelist,
-        updated_at: Some(row.updated_at),
-    })
+        after.into_dto()
+    })).await
+}
+
+impl crate::ip_policy::StrategySnapshot {
+    fn into_dto(self) -> AppResult<dto::IpStrategyDto> {
+        let policy = self.policy()?;
+        Ok(dto::IpStrategyDto {
+            ipv4_mode: policy.ipv4_mode,
+            ipv6_mode: policy.ipv6_mode,
+            ip_scope: policy.ip_scope,
+            is_enabled: policy.is_enabled,
+            expire_at: policy.expire_at,
+            remark: self.remark,
+            whitelist: self.whitelist,
+            updated_at: self.updated_at,
+        })
+    }
 }
 
 pub(super) async fn parse_ip_strategy_import(
@@ -371,17 +347,28 @@ pub(super) async fn import_ip_strategies(
         tx_check::require(tx, &actor, rhenium_auth::perm::WHITELIST_MANAGE).await?;
         sqlx::query("INSERT INTO user_ip_strategy(user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,created_by,expire_at) SELECT user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,$7,expire_at FROM UNNEST($1::bigint[],$2::text[],$3::text[],$4::text[],$5::boolean[],$6::text[],$8::timestamptz[]) AS input(user_id,ipv4_mode,ipv6_mode,ip_scope,is_enabled,remark,expire_at) ON CONFLICT(user_id) DO UPDATE SET ipv4_mode=EXCLUDED.ipv4_mode,ipv6_mode=EXCLUDED.ipv6_mode,ip_scope=EXCLUDED.ip_scope,is_enabled=EXCLUDED.is_enabled,remark=EXCLUDED.remark,created_by=EXCLUDED.created_by,expire_at=EXCLUDED.expire_at")
             .bind(&target_ids).bind(&ipv4_modes).bind(&ipv6_modes).bind(&ip_scopes).bind(&enabled).bind(&remarks).bind(actor_id).bind(&expiries).execute(&mut **tx).await.map_err(AppError::internal)?;
-        sqlx::query("DELETE FROM user_ip_whitelist WHERE user_id=ANY($1)").bind(&target_ids).execute(&mut **tx).await.map_err(AppError::internal)?;
+        let current: Vec<(UserId, Vec<String>)> = sqlx::query_as(
+            "SELECT user_id, array_agg(ip_cidr::text ORDER BY id)
+             FROM user_ip_whitelist WHERE user_id=ANY($1) GROUP BY user_id",
+        ).bind(&target_ids).fetch_all(&mut **tx).await.map_err(AppError::internal)?;
+        let mut current: HashMap<_, _> = current.into_iter().collect();
+        let mut changed_users = Vec::new();
         let mut whitelist_user_ids = Vec::new();
         let mut whitelist_cidrs = Vec::new();
         let mut whitelist_types = Vec::new();
         for (user_id, (cidrs, types)) in target_ids.iter().zip(parsed_whitelists) {
+            if current.remove(user_id).unwrap_or_default() == cidrs {
+                continue;
+            }
+            changed_users.push(*user_id);
             for (cidr, ip_type) in cidrs.into_iter().zip(types) {
                 whitelist_user_ids.push(*user_id);
                 whitelist_cidrs.push(cidr);
                 whitelist_types.push(ip_type);
             }
         }
+        sqlx::query("DELETE FROM user_ip_whitelist WHERE user_id=ANY($1)")
+            .bind(&changed_users).execute(&mut **tx).await.map_err(AppError::internal)?;
         sqlx::query("INSERT INTO user_ip_whitelist(user_id,ip_cidr,ip_type) SELECT * FROM UNNEST($1::bigint[],$2::text[],$3::text[])")
             .bind(&whitelist_user_ids).bind(&whitelist_cidrs).bind(&whitelist_types).execute(&mut **tx).await.map_err(AppError::internal)?;
         record_operation_log(tx,OperationLog{user_id:actor_id,op_type:"IMPORT",target_type:Some("user_ip_strategy"),target_id:None,summary:Some("批量导入用户 IP 策略"),detail:None,ip_address:ip.as_deref(),is_success:true}).await

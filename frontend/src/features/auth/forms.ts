@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { ApiError } from '@/api/errors';
 import { useAuthSession } from './injection';
 import { authErrorMessage } from './messages';
 import { safeReturnPath } from './session';
@@ -90,6 +91,7 @@ export function useRegisterForm() {
 
 export function usePasswordForm() {
   const auth = useAuthSession();
+  const route = useRoute();
   const router = useRouter();
   const currentPassword = ref('');
   const newPassword = ref('');
@@ -97,7 +99,29 @@ export function usePasswordForm() {
   const submitting = ref(false);
   const errorMessage = ref('');
   const successMessage = ref('');
-  const firstChange = computed(() => auth.state.user?.password_initialized === false);
+  const restricted = computed(() => auth.state.status === 'first-password');
+  const firstChange = computed(
+    () => restricted.value || auth.state.user?.password_initialized === false,
+  );
+
+  function loginAfterChange(changed: boolean) {
+    const redirect = safeReturnPath(route.query.redirect);
+    return router.replace({
+      name: 'Login',
+      query: {
+        ...(changed ? { passwordChanged: '1' } : {}),
+        ...(redirect && router.resolve(redirect).name !== 'ChangePassword' ? { redirect } : {}),
+      },
+    });
+  }
+
+  async function cancelFirstChange() {
+    if (submitting.value) return;
+    newPassword.value = '';
+    confirmPassword.value = '';
+    await auth.logout();
+    await loginAfterChange(false);
+  }
 
   async function retrySession() {
     await auth.initialize(true);
@@ -115,10 +139,12 @@ export function usePasswordForm() {
     submitting.value = true;
     try {
       if (firstChange.value) {
+        const wasRestricted = restricted.value;
         await auth.firstPassword({ new_password: newPassword.value });
-        successMessage.value = '密码已设置。当前登录状态保持有效。';
         newPassword.value = '';
         confirmPassword.value = '';
+        if (wasRestricted) await loginAfterChange(true);
+        else successMessage.value = '密码已设置。当前登录状态保持有效。';
       } else {
         await auth.changePassword({
           old_password: currentPassword.value,
@@ -130,6 +156,11 @@ export function usePasswordForm() {
         await router.replace({ path: '/login', query: { passwordChanged: '1' } });
       }
     } catch (error) {
+      if (restricted.value && error instanceof ApiError && error.status === 401) {
+        auth.invalidateSession();
+        await loginAfterChange(false);
+        return;
+      }
       errorMessage.value = authErrorMessage(error, 'password');
     } finally {
       submitting.value = false;
@@ -145,6 +176,8 @@ export function usePasswordForm() {
     errorMessage,
     successMessage,
     firstChange,
+    restricted,
+    cancelFirstChange,
     retrySession,
     submit,
   };

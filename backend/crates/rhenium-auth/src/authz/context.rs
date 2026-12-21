@@ -66,6 +66,11 @@ impl AuthzContext {
         REQUEST_AUTHZ.try_with(Clone::clone).ok()
     }
 
+    pub(crate) fn first_password_required(&self) -> bool {
+        matches!(&self.backend, AuthzBackend::Authoritative(authority)
+            if authority.state.must_change_initial_password)
+    }
+
     pub(super) fn session_epoch(&self) -> Option<i64> {
         match &self.backend {
             AuthzBackend::Authoritative(authority) => Some(authority.state.session_epoch),
@@ -118,8 +123,13 @@ impl AuthzContext {
             return Ok(Err(epochs[0]));
         }
         let facts = decision.into_result()?;
-        actor.roles = facts.roles;
-        actor.perms = facts.perms;
+        if entry_state.must_change_initial_password {
+            actor.roles.clear();
+            actor.perms.clear();
+        } else {
+            actor.roles = facts.roles;
+            actor.perms = facts.perms;
+        }
         Ok(Ok(Self {
             actor: Arc::new(actor),
             backend: AuthzBackend::Authoritative(Arc::new(Authority {
@@ -130,6 +140,7 @@ impl AuthzContext {
                     user_authz_epoch: epochs[1],
                     rbac_epoch: epochs[2],
                     expire_at: facts.expire_at,
+                    must_change_initial_password: entry_state.must_change_initial_password,
                 },
             })),
         }))

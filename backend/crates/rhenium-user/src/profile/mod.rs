@@ -1,32 +1,26 @@
 pub mod dto;
+mod password;
+#[doc(hidden)]
+pub use password::{__path_change_password, __path_first_password};
+pub use password::{change_password, first_password};
 
-use crate::auth::{
-    build_clear_session_cookie, load_permissions, load_role_badges, map_user_write_error,
-};
+use crate::auth::{load_permissions, load_role_badges, map_user_write_error};
 use crate::profile::dto::{
-    ChangePasswordRequest, CurrentUserDto, FirstPasswordRequest, PublicUserProfileDto,
-    UpdateMyProfileRequest, UserRankItemDto,
+    CurrentUserDto, PublicUserProfileDto, UpdateMyProfileRequest, UserRankItemDto,
 };
 use crate::shared::{
     normalize_email, validate_nickname, EmptyResponse, RoleBadgeDto, UserProfileFields,
     UserStatsDto,
 };
 use axum::extract::{Path, Query, State};
-use axum::http::header::SET_COOKIE;
-use axum::response::{IntoResponse, Response};
 use axum::Json;
-use rhenium_auth::{
-    hash_password, perm, validate_strong_password_with_policy, verify_password, AuthSession,
-    CurrentUser, PasswordPolicyConfig, PolicyGuard, SessionConfig, SessionStore, VerifyOutcome,
-};
+use rhenium_auth::{perm, AuthSession, CurrentUser, PolicyGuard};
 use rhenium_core::{
     ApiResponse, AppError, AppResult, ContestId, ErrorCode, NormalizedPage, PageData, PageQuery,
     UserId, UtcDateTime,
 };
 use rhenium_infra::cache::{Block1CacheFamily, CacheClient, CacheLoadSpec, RedisKey};
-use rhenium_infra::db::{
-    bump_cache_epoch, bump_cache_epochs_batch, enqueue_session_revocations, in_transaction, PgPool,
-};
+use rhenium_infra::db::{bump_cache_epoch, bump_cache_epochs_batch, in_transaction, PgPool};
 use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
@@ -91,7 +85,9 @@ fn user_not_found() -> AppError {
     AppError::biz(ErrorCode::UserNotFound, "用户不存在")
 }
 
-#[utoipa::path(get, path = "/api/users/me", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), responses((status = 200, body = ApiResponse<CurrentUserDto>)))]
+#[utoipa::path(get, path = "/api/users/me", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])),
+    responses((status = 200, body = ApiResponse<CurrentUserDto>),
+        (status = 403, body = EmptyResponse, description = "AUTH_FIRST_PASSWORD_REQUIRED for a restricted session")))]
 pub async fn get_me(
     State(pool): State<PgPool>,
     CurrentUser(session): CurrentUser,
@@ -224,118 +220,6 @@ pub(crate) async fn invalidate_profile_and_contests(
     let mut keys = vec![RedisKey::UserProfile(id)];
     keys.extend(contests.into_iter().map(RedisKey::ContestInfo));
     cache.invalidate_many(&keys).await;
-}
-
-#[utoipa::path(put, path = "/api/users/me/password", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = ChangePasswordRequest,
-    responses((status = 200, body = EmptyResponse), (status = 400, description = "Password mismatch or invalid new password")))]
-pub async fn change_password(
-    State(pool): State<PgPool>,
-    State(store): State<SessionStore>,
-    State(policy): State<PasswordPolicyConfig>,
-    State(config): State<SessionConfig>,
-    CurrentUser(session): CurrentUser,
-    Json(request): Json<ChangePasswordRequest>,
-) -> AppResult<Response> {
-    let epoch = replace_password(
-        &pool,
-        &session,
-        Some(request.old_password),
-        request.new_password,
-        policy,
-    )
-    .await?;
-    if let Some(epoch) = epoch {
-        store
-            .try_complete_session_revocation(session.user_id, epoch)
-            .await;
-    }
-    Ok((
-        [(SET_COOKIE, build_clear_session_cookie(config))],
-        ApiResponse::empty(),
-    )
-        .into_response())
-}
-
-#[utoipa::path(put, path = "/api/users/me/password/first", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = FirstPasswordRequest,
-    responses((status = 200, body = EmptyResponse), (status = 400, description = "Password already initialized or invalid new password")))]
-pub async fn first_password(
-    State(pool): State<PgPool>,
-    State(policy): State<PasswordPolicyConfig>,
-    CurrentUser(session): CurrentUser,
-    Json(request): Json<FirstPasswordRequest>,
-) -> AppResult<ApiResponse<()>> {
-    replace_password(&pool, &session, None, request.new_password, policy).await?;
-    Ok(ApiResponse::empty())
-}
-
-async fn replace_password(
-    pool: &PgPool,
-    session: &AuthSession,
-    old_password: Option<String>,
-    new_password: String,
-    policy: PasswordPolicyConfig,
-) -> AppResult<Option<i64>> {
-    let id = session.user_id;
-    validate_strong_password_with_policy(&new_password, policy)?;
-    let (stored, initialized): (String, bool) = sqlx::query_as(
-        "SELECT password_hash, password_initialized FROM user_account WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-    .map_err(AppError::internal)?
-    .ok_or_else(user_not_found)?;
-    let revoke = old_password.is_some();
-    if let Some(password) = old_password {
-        if matches!(
-            verify_password(password, stored.clone()).await?,
-            VerifyOutcome::Invalid
-        ) {
-            return Err(password_mismatch());
-        }
-    } else if initialized {
-        return Err(password_already_initialized());
-    }
-    let hash = hash_password(new_password).await?;
-    let session = session.clone();
-    in_transaction(pool, move |tx| Box::pin(async move {
-        let (current, initialized): (String, bool) =
-            sqlx::query_as("SELECT password_hash, password_initialized FROM user_account WHERE id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(AppError::internal)?
-                .ok_or_else(user_not_found)?;
-        rhenium_auth::authz::tx_check::actor(tx, &session).await?;
-        if !revoke && initialized {
-            return Err(password_already_initialized());
-        }
-        if current != stored {
-            return Err(password_mismatch());
-        }
-        sqlx::query("UPDATE user_account SET password_hash = $1, password_initialized = TRUE WHERE id = $2")
-            .bind(hash)
-            .bind(id)
-            .execute(&mut **tx)
-            .await
-            .map_err(AppError::internal)?;
-        bump_cache_epoch(tx, "user_profile", id.get()).await?;
-        if revoke {
-            let epoch = bump_cache_epoch(tx, "user_session", id.get()).await?;
-            enqueue_session_revocations(tx, &[(id.get(), epoch)]).await?;
-            Ok(Some(epoch))
-        } else {
-            Ok(None)
-        }
-    })).await
-}
-
-fn password_mismatch() -> AppError {
-    AppError::biz(ErrorCode::UserPasswordMismatch, "原密码错误")
-}
-
-fn password_already_initialized() -> AppError {
-    AppError::biz(ErrorCode::BadRequest, "密码已完成初始化")
 }
 
 async fn load_public_profile(

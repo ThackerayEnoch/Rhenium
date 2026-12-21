@@ -5,14 +5,17 @@ import Badge from 'primevue/badge';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
-import DatePicker from 'primevue/datepicker';
 import Dialog from 'primevue/dialog';
 import FileUpload from 'primevue/fileupload';
 import InputText from 'primevue/inputtext';
 import Message from 'primevue/message';
 import vTooltip from 'primevue/tooltip';
 import type { UserImport } from '@/features/admin/api';
+import { bulkModeLabels, expiryLabel, type BulkMode } from '@/features/admin/bulkUserSettings';
 import { spreadsheetLimit, useUserImport } from '@/features/admin/userImport';
+import { useAdminActor } from '@/features/admin/requests';
+import BulkUserSettings from './BulkUserSettings.vue';
+import BulkUserResult from './BulkUserResult.vue';
 import UserGenerate from './UserGenerate.vue';
 
 const {
@@ -22,8 +25,10 @@ const {
   parsing: isUploading,
   validation,
   visible: displayDialog,
-  expireTime,
-  generated,
+  result,
+  preview,
+  unavailable,
+  unknownOutcome,
   busy: isloading,
   error,
   batchError,
@@ -31,16 +36,63 @@ const {
   parseFiles,
   save,
   closePreview,
+  clear,
 } = useUserImport();
 const route = useRoute();
 const generating = computed(() => route.query.mode === 'generate');
+const entry = computed(() => (generating.value ? 'generate' : 'import'));
+const mode = ref<BulkMode>('RANDOM_ALPHANUMERIC_10');
+const custom = ref('');
+const firstChange = ref(true);
+const expiry = ref<Date | null>(null);
+const expiryInvalid = ref(false);
+const { user, permits } = useAdminActor();
+const blocked = computed(
+  () =>
+    expiryInvalid.value ||
+    isloading.value ||
+    (mode.value === 'OWNER_DEFAULT' && unavailable.value) ||
+    (mode.value === 'CUSTOM_UNIFORM' && !custom.value),
+);
+watch(entry, () => {
+  clear();
+  custom.value = '';
+  firstChange.value = true;
+});
+watch(
+  [() => user.value?.id, () => permits('user:create')],
+  () => {
+    custom.value = '';
+  },
+  { flush: 'sync' },
+);
 const fileUploadKey = ref(0);
 watch(uploadedFiles, (files) => {
   if (files.length) fileUploadKey.value += 1;
 });
 
-function previewGenerated({ items, ...options }: UserImport) {
-  startPreview(items, options);
+function options() {
+  return {
+    mode: mode.value,
+    expiry: expiry.value,
+    expiryText: expiryLabel(expiry.value, Intl.DateTimeFormat().resolvedOptions().timeZone),
+    firstChange: mode.value === 'OWNER_DEFAULT' || !generating.value || firstChange.value,
+  };
+}
+function previewGenerated(items: UserImport['items']) {
+  if (!blocked.value) startPreview(items, options());
+}
+function previewFiles() {
+  if (!blocked.value) void parseFiles(options());
+}
+function cancelPreview() {
+  closePreview();
+  custom.value = '';
+}
+async function confirmPreview() {
+  const value = custom.value;
+  custom.value = '';
+  await save(value);
 }
 function handleFileSelect(event: { files: File | File[] }) {
   const files = Array.isArray(event.files) ? event.files : [event.files];
@@ -73,7 +125,20 @@ function onCellEditComplete(event: {
 </script>
 
 <template>
-  <UserGenerate v-if="generating" @preview="previewGenerated" />
+  <div class="bg-white px-4 pt-4">
+    <BulkUserSettings
+      :key="entry"
+      :entry="entry"
+      :unavailable="unavailable"
+      :busy="isloading || isUploading || displayDialog"
+      v-model:mode="mode"
+      v-model:custom="custom"
+      v-model:first-change="firstChange"
+      v-model:expiry="expiry"
+      v-model:expiry-invalid="expiryInvalid"
+    />
+  </div>
+  <UserGenerate v-if="generating" :blocked="blocked" @preview="previewGenerated" />
   <div v-else class="p-4 bg-white">
     <label class="block font-bold text-xl mb-2">导入用户</label>
     <FileUpload
@@ -81,12 +146,12 @@ function onCellEditComplete(event: {
       name="inFile"
       :customUpload="true"
       @select="handleFileSelect"
-      @uploader="parseFiles"
+      @uploader="previewFiles"
       :multiple="true"
       :maxFileSize="spreadsheetLimit"
       accept=".xls,.xlsx"
     >
-      <template #header="{ chooseCallback, uploadCallback }">
+      <template #header="{ chooseCallback }">
         <div class="flex flex-wrap justify-between items-center flex-1 gap-4">
           <div class="flex gap-2">
             <Button
@@ -98,12 +163,12 @@ function onCellEditComplete(event: {
               severity="secondary"
             ></Button>
             <Button
-              @click="parseFiles"
+              @click="previewFiles"
               label="解析文件"
               rounded
               outlined
               severity="success"
-              :disabled="!selectedFiles || selectedFiles.length === 0 || isUploading"
+              :disabled="!selectedFiles.length || isUploading || blocked"
             ></Button>
             <Button
               @click="clearAllFiles"
@@ -118,11 +183,6 @@ function onCellEditComplete(event: {
                 isUploading
               "
             ></Button>
-            <div class="flex items-center gap-2">
-              <span class="text-gray-700">过期时间</span>
-              <DatePicker v-model="expireTime" dateFormat="yy/mm/dd" />
-            </div>
-            <small>由服务端生成密码</small>
           </div>
         </div>
       </template>
@@ -206,7 +266,7 @@ function onCellEditComplete(event: {
     :modal="true"
     :closable="!isloading"
     :closeOnEscape="!isloading"
-    @update:visible="!$event && closePreview()"
+    @update:visible="!$event && cancelPreview()"
   >
     <template #header>
       <div class="flex justify-between items-center w-full">
@@ -215,6 +275,14 @@ function onCellEditComplete(event: {
       </div>
     </template>
     <div class="p-4">
+      <dl v-if="preview" class="mb-3">
+        <dt>初始化方式</dt>
+        <dd>{{ bulkModeLabels[preview.mode] }}</dd>
+        <dt>过期时间</dt>
+        <dd>{{ preview.expiryText }}</dd>
+        <dt>首次改密</dt>
+        <dd>{{ preview.firstChange ? '需要' : '无需' }}</dd>
+      </dl>
       <DataTable
         :value="users"
         editMode="cell"
@@ -240,9 +308,6 @@ function onCellEditComplete(event: {
             <InputText v-model="data[field]" class="w-full" />
           </template>
         </Column>
-        <Column field="password" header="密码">
-          <template #body="{ data }">{{ data.password ? '••••••' : '提交后生成' }}</template>
-        </Column>
         <Column id="操作" header="操作">
           <template #body="{ data }">
             <button
@@ -258,19 +323,31 @@ function onCellEditComplete(event: {
         </Column>
       </DataTable>
     </div>
-    <p v-if="error || batchError" role="alert">{{ error || batchError }}</p>
+    <p v-if="unknownOutcome" role="alert">
+      未能确认创建结果。请核对账号是否已创建，再开始新的导入。
+    </p>
+    <p v-else-if="preview?.mode === 'OWNER_DEFAULT' && unavailable" role="alert">
+      固定初始密码模式不可用。请关闭预览后选择其他方式。
+    </p>
+    <p v-else-if="error || batchError" role="alert">{{ error || batchError }}</p>
     <template #footer>
       <div class="flex justify-end items-center gap-4 pt-4 border-t border-gray-100">
         <Button
-          @click="closePreview"
+          @click="cancelPreview"
           :disabled="isloading"
           label="取消"
           severity="secondary"
           class="px-6 py-3 text-gray-600 hover:bg-gray-50 rounded-xl transition-all duration-200 font-semibold text-base border border-gray-200 hover:border-gray-300 w-32 justify-center"
         />
         <Button
-          @click="save"
-          :disabled="!!batchError || isloading"
+          @click="confirmPreview"
+          :disabled="
+            !!batchError ||
+            isloading ||
+            unknownOutcome ||
+            (preview?.mode === 'OWNER_DEFAULT' && unavailable) ||
+            (preview?.mode === 'CUSTOM_UNIFORM' && !custom)
+          "
           :loading="isloading"
           label="确认导入"
           severity="primary"
@@ -280,21 +357,5 @@ function onCellEditComplete(event: {
       </div>
     </template>
   </Dialog>
-  <Dialog
-    :visible="!!generated"
-    @update:visible="!$event && (generated = undefined)"
-    modal
-    header="导入结果"
-    :style="{ width: '60vw' }"
-  >
-    <p>已创建 {{ generated?.created_count }} 名用户。生成密码仅在本次结果显示。</p>
-    <DataTable :value="generated?.items ?? []" paginator :rows="10" stripedRows>
-      <Column field="user.username" header="用户名" />
-      <Column field="user.nickname" header="昵称" />
-      <Column field="generated_password" header="生成密码" />
-    </DataTable>
-    <template #footer>
-      <Button label="关闭" severity="secondary" @click="generated = undefined" />
-    </template>
-  </Dialog>
+  <BulkUserResult :result="result" />
 </template>
