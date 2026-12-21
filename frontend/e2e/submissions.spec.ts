@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { mockOpenFeaturePolicy } from './fixtures/open-policy';
 
 const language = { id: 1, name: 'C++ 17', is_spj: true, sort_order: 1 };
 const user = {
@@ -103,6 +104,7 @@ test('guest login opens the old editor and draft undo survives navigation', asyn
 });
 
 test('submit failures retain code and a progress retry sends no extra POST', async ({ page }) => {
+  await mockOpenFeaturePolicy(page);
   await mockSite(page, true);
   let posts = 0;
   let statusReads = 0;

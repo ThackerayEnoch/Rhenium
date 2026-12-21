@@ -1,5 +1,5 @@
 use rhenium_core::{UserId, UtcDateTime};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
@@ -12,6 +12,22 @@ pub struct SystemConfigDto {
     pub is_public: bool,
     pub updated_by: Option<UserId>,
     pub updated_at: UtcDateTime,
+    /// Canonical positive decimal revision issued for this configuration key.
+    #[schema(example = "1", pattern = "^[1-9][0-9]{0,18}$")]
+    pub revision: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigWriteReceipt {
+    pub key: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum ConfigUpdateResult {
+    Readable(SystemConfigDto),
+    WriteOnly(ConfigWriteReceipt),
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -21,6 +37,17 @@ pub struct UpdateSystemConfigRequest {
     pub value: Value,
     pub description: Option<String>,
     pub is_public: Option<bool>,
+    /// Required for the four managed keys. Use the exact revision returned by an authorized read.
+    /// A supplied revision is a positive decimal string within the signed 64-bit range.
+    #[serde(default, deserialize_with = "revision_if_present")]
+    #[schema(value_type = String, required = false, example = "1", pattern = "^[1-9][0-9]{0,18}$")]
+    pub expected_revision: Option<Value>,
+}
+
+fn revision_if_present<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 #[derive(ToSchema)]
@@ -32,32 +59,39 @@ pub struct PublicSystemConfigResponse {
     pub trace_id: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct SiteBasic {
+pub struct SiteBasic {
     pub site_name: String,
     pub subtitle: Option<String>,
     pub footer: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct AuthPolicy {
-    #[serde(rename = "allow_register")]
-    _allow_register: bool,
-    #[serde(rename = "require_student_no")]
-    _require_student_no: bool,
+pub struct RegistrationPolicy {
+    pub allow_register: bool,
+    pub require_student_no: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct HomeBanners {
+pub struct FeaturePolicy {
+    pub allow_avatar_upload: bool,
+    pub allow_profile_update: bool,
+    pub allow_submission: bool,
+    pub allow_issue_feedback: bool,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeBanners {
     pub items: Vec<Banner>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Banner {
+pub struct Banner {
     pub image_url: String,
     pub link_url: Option<String>,
     #[serde(rename = "title")]

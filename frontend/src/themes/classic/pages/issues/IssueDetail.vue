@@ -39,6 +39,7 @@ const {
   closed,
   canEdit,
   canComment,
+  feedbackStatus,
   ownsOpenIssue,
   update,
   remove,
@@ -208,7 +209,7 @@ async function confirmDelete() {
               icon="pi pi-lock"
               outlined
               severity="secondary"
-              :disabled="busy"
+              :disabled="busy || feedbackStatus !== 'open'"
               @click="changeStatus(4)"
             />
             <Button
@@ -226,6 +227,17 @@ async function confirmDelete() {
 
       <template #content>
         <p v-if="error" role="alert">{{ error }}</p>
+        <p
+          v-if="!manage && feedbackStatus !== 'open'"
+          role="alert"
+          class="p-3 rounded bg-yellow-50 text-yellow-800"
+        >
+          {{
+            feedbackStatus === 'failed'
+              ? '暂时无法读取反馈设置，请重试。'
+              : '当前暂不允许提交或修改问题反馈。'
+          }}
+        </p>
         <div class="grid md:grid-cols-12 gap-6">
           <!-- 主内容 -->
           <div class="md:col-span-8 space-y-6">
@@ -296,10 +308,16 @@ async function confirmDelete() {
                 >
                 <p v-if="images.error.value" role="alert">{{ images.error.value }}</p>
                 <div
-                  v-if="closed && !canComment"
+                  v-if="!canComment && (closed || feedbackStatus !== 'open')"
                   class="mt-2 p-4 bg-gray-100 text-gray-500 rounded"
                 >
-                  该问题已关闭，无法添加评论。
+                  {{
+                    closed
+                      ? '该问题已关闭，无法添加评论。'
+                      : feedbackStatus === 'failed'
+                        ? '暂时无法读取反馈设置，请重试。'
+                        : '当前暂不允许提交评论。'
+                  }}
                 </div>
                 <div class="mt-4 flex justify-end">
                   <Button

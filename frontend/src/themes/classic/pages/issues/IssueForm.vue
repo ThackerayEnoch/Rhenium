@@ -28,9 +28,11 @@ const {
   submitting: isSubmitting,
   error,
   images,
+  policyStatus,
+  retryPolicy,
   validateField,
   submit,
-} = useIssueForm(initial, save);
+} = useIssueForm(initial, save, manage);
 const formId = initial ? 'issue-edit' : 'issue-create';
 const editorId = `${formId}-editor`;
 const previewId = `${formId}-preview`;
@@ -151,6 +153,13 @@ async function submitForm() {
       <slot name="priority" :model="formData" :form-id="formId" :busy="isSubmitting" />
     </template>
     <p v-if="error || images.error.value" role="alert">{{ error || images.error.value }}</p>
+    <Button
+      v-if="policyStatus !== 'open'"
+      label="重新读取设置"
+      text
+      size="small"
+      @click="retryPolicy"
+    />
 
     <!-- 提交按钮 -->
     <div class="flex justify-end gap-2">

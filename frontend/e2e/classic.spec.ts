@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Router } from 'vue-router';
+import { mockOpenFeaturePolicy, mockRegistrationPolicy } from './fixtures/open-policy';
 
 const unauthorized = { code: 'AUTH_UNAUTHORIZED', message: 'Unauthorized', trace_id: 'e2e' };
 const loginSummary = {
@@ -313,6 +314,7 @@ test('public profile renders only the public view fields', async ({ page }) => {
 test('profile edits send only changed public profile fields and upload a valid avatar', async ({
   page,
 }) => {
+  await mockOpenFeaturePolicy(page);
   let currentUser = {
     id: 7,
     username: 'alice',
@@ -413,6 +415,7 @@ test('profile edits send only changed public profile fields and upload a valid a
 });
 
 test('nickname editing is permission-gated and surfaces a server rejection', async ({ page }) => {
+  await mockOpenFeaturePolicy(page);
   await page.route('**/api/users/me', (route) => {
     if (route.request().method() === 'PUT')
       return route.fulfill({
@@ -551,6 +554,17 @@ test('guest route is redirected and external return targets are rejected', async
 });
 
 test('invalid login and closed registration show safe messages', async ({ page }) => {
+  let registrationOpen = true;
+  page.on('response', (response) => {
+    if (
+      response.status() === 403 &&
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/auth/register'
+    ) {
+      registrationOpen = false;
+    }
+  });
+  await mockRegistrationPolicy(page, () => registrationOpen);
   await mockAnonymousSession(page);
   await page.goto('/login');
   await page.route('**/api/auth/login', (route) =>
@@ -584,6 +598,7 @@ test('invalid login and closed registration show safe messages', async ({ page }
 test('registration success does not create a session and duplicate values are reported safely', async ({
   page,
 }) => {
+  await mockRegistrationPolicy(page);
   await mockAnonymousSession(page);
   await page.route('**/api/auth/register', (route) =>
     route.fulfill({

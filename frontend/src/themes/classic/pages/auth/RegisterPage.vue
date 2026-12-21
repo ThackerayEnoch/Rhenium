@@ -19,6 +19,11 @@ const {
   submitting,
   errorMessage,
   success,
+  registrationClosed,
+  studentNoRequired,
+  policyFailed,
+  policyPending,
+  retryPolicy,
   submit,
 } = useRegisterForm();
 </script>
@@ -41,6 +46,30 @@ const {
       </Message>
       <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
         {{ errorMessage }}
+      </Message>
+      <div aria-live="polite">
+        <div v-if="!success && policyFailed" class="mb-3 flex flex-wrap items-center gap-2">
+          <p id="registration-policy-error" class="text-sm text-muted-color">
+            暂时无法读取注册设置。
+          </p>
+          <Button
+            type="button"
+            label="重试读取设置"
+            aria-describedby="registration-policy-error"
+            text
+            size="small"
+            :disabled="policyPending"
+            @click="retryPolicy"
+          />
+        </div>
+      </div>
+      <Message
+        v-if="!success && registrationClosed && !errorMessage"
+        severity="warn"
+        :closable="false"
+        role="status"
+      >
+        当前暂不开放注册。
       </Message>
       <form v-if="!success" class="block" @submit.prevent="submit">
         <div class="mb-4">
@@ -122,18 +151,23 @@ const {
             <InputText
               id="register-student-no"
               v-model="studentNo"
-              placeholder="学号（如需）"
+              :placeholder="studentNoRequired ? '学号（必填）' : '学号（选填）'"
               aria-label="学号"
+              :required="studentNoRequired"
+              :aria-describedby="studentNoRequired ? 'register-student-required' : undefined"
               :disabled="submitting"
             />
           </InputGroup>
+          <p v-if="studentNoRequired" id="register-student-required" class="mt-1 text-sm">
+            学号为必填项。
+          </p>
         </div>
         <Button
           type="submit"
           label="注册"
           class="w-full"
           :loading="submitting"
-          :disabled="submitting"
+          :disabled="submitting || registrationClosed"
         />
       </form>
       <Button v-else label="前往登录" class="w-full" @click="router.push('/login')" />

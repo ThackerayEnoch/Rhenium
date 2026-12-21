@@ -12,6 +12,7 @@ import Dropdown from 'primevue/dropdown';
 import ProgressSpinner from 'primevue/progressspinner';
 import { useToast } from 'primevue/usetoast';
 import type { Language } from '@/features/submissions/api';
+import { useFeaturePolicy } from '@/features/policy/queries';
 import { isJudging, useSubmissionPolling } from '@/features/submissions/progress';
 import { useSubmissionWorkspace } from '@/features/submissions/workspace';
 import { formatMemory, statusClassMap, statusMap } from '../submissions/presentation';
@@ -30,6 +31,11 @@ const router = useRouter();
 const route = useRoute();
 const toast = useToast();
 const workspace = useSubmissionWorkspace();
+const policy = useFeaturePolicy();
+const submissionPolicyState = policy.state('allow_submission');
+const submissionBlocked = computed(() => submissionPolicyState.value === 'closed');
+const policyFailed = computed(() => submissionPolicyState.value === 'failed');
+const policyPending = computed(() => submissionPolicyState.value === 'pending');
 
 const visible = ref(false);
 const submitTrigger = ref<InstanceType<typeof Button>>();
@@ -70,7 +76,8 @@ const { error: pollingError, retry } = useSubmissionPolling(pendingIds, (status)
 });
 
 function openEditor() {
-  if (!submitAllowed) return;
+  if (!submitAllowed || submissionBlocked.value || policyPending.value || policyFailed.value)
+    return;
   const current = workspace.open(problem.id, contestId);
   if (!current) {
     const redirect = router.resolve({ path: route.path, query: { ...route.query, submit: '1' } });
@@ -86,14 +93,18 @@ function openEditor() {
 }
 
 watch(
-  [() => route.query.submit, workspace.activeUser],
-  ([intent, userId]) => {
+  [() => route.query.submit, workspace.activeUser, submissionPolicyState],
+  ([intent, userId, policyState]) => {
     if (userId === undefined) visible.value = false;
     if (intent !== '1' || userId === undefined) return;
+    if (policyState === 'pending') return;
     void nextTick(() => {
       if (!submitTrigger.value || route.query.submit !== '1') return;
-      submitTrigger.value.$el.focus();
-      openEditor();
+      if (policyState === 'open') {
+        submitTrigger.value.$el.focus();
+        openEditor();
+      }
+      if (policyState === 'closed' || policyState === 'failed') return;
       const { submit: _intent, ...query } = route.query;
       void router.replace({ query, hash: route.hash });
     });
@@ -143,10 +154,18 @@ function rememberEditor(state: EditorState) {
 <template>
   <div class="mt-4 space-y-2">
     <!-- 主要操作按钮 -->
+    <p v-if="submissionBlocked" class="text-sm text-orange-600 dark:text-orange-300" role="status">
+      当前暂不允许提交评测。
+    </p>
+    <p v-else-if="policyFailed" class="text-sm text-muted-color" role="status">
+      暂时无法读取提交设置，请重试。
+      <Button text size="small" label="重试读取设置" @click="policy.retry" />
+    </p>
     <Button
       v-if="submitAllowed"
       ref="submitTrigger"
       class="w-full bg-blue-500 hover:bg-blue-600 text-white font-medium"
+      :disabled="submissionBlocked || policyPending || policyFailed"
       @click="openEditor"
     >
       提交解答
@@ -192,6 +211,13 @@ function rememberEditor(state: EditorState) {
       @submit.prevent="workspace.submit(problem.id, problem.languages, contestId)"
       class="flex flex-col space-y-4"
     >
+      <p v-if="submissionBlocked" class="text-sm text-orange-600" role="status">
+        当前暂不允许提交评测，代码草稿已保留。
+      </p>
+      <p v-else-if="policyFailed" class="text-sm text-muted-color" role="status">
+        暂时无法读取提交设置，代码草稿已保留。
+        <Button text size="small" label="重试读取设置" @click="policy.retry" />
+      </p>
       <!-- 语言选择 -->
       <div class="flex justify-between items-center">
         <label for="submission-language" class="text-gray-600 font-medium">编程语言</label>
@@ -236,7 +262,7 @@ function rememberEditor(state: EditorState) {
           type="submit"
           label="提交代码"
           :loading="draft.submitting"
-          :disabled="!draft.language"
+          :disabled="!draft.language || submissionBlocked || policyPending || policyFailed"
           class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white transition-colors"
         />
       </div>

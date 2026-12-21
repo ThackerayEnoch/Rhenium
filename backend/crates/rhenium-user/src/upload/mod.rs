@@ -1,5 +1,6 @@
 pub mod dto;
 mod service;
+use crate::config::{require_feature, Feature};
 use axum::body::Body;
 use axum::extract::{Extension, FromRef, Path, Request, State};
 use axum::http::{header, HeaderValue};
@@ -69,14 +70,21 @@ pub async fn serve(
     );
     Ok(response)
 }
-#[utoipa::path(post,path="/api/uploads/issue",tag="media_uploads",request_body(content=dto::ImageUploadForm,content_type="multipart/form-data"),security(("bearer_auth"=[]),("cookie_auth"=[])),responses((status=201,body=ApiResponse<dto::UploadMediaDto>)))]
+#[utoipa::path(post,path="/api/uploads/issue",tag="media_uploads",request_body(content=dto::ImageUploadForm,content_type="multipart/form-data"),security(("bearer_auth"=[]),("cookie_auth"=[])),responses(
+    (status=201,body=ApiResponse<dto::UploadMediaDto>),
+    (status=401,body=crate::shared::EmptyResponse,description="Authentication required"),
+    (status=403,body=ApiResponse<crate::config::FeatureDisabledDetails>,description="Normal session required, or FEATURE_DISABLED with feature=issue_feedback"),
+    (status=503,body=crate::shared::EmptyResponse,description="SERVICE_UNAVAILABLE: issue feedback policy unreadable")
+))]
 pub async fn issue_upload(
+    State(pool): State<PgPool>,
     _actor: CurrentUser,
     upload: ImageUpload,
 ) -> AppResult<(
     axum::http::StatusCode,
     Json<ApiResponse<dto::UploadMediaDto>>,
 )> {
+    require_feature(&pool, Feature::IssueFeedback).await?;
     let result = upload.store(UploadCategory::Issue).await?;
     Ok((
         axum::http::StatusCode::CREATED,
@@ -100,7 +108,11 @@ pub async fn site_upload(
         Json(ApiResponse::ok(result)),
     ))
 }
-#[utoipa::path(post,path="/api/users/me/avatar",tag="media_uploads",request_body(content=dto::ImageUploadForm,content_type="multipart/form-data"),security(("bearer_auth"=[]),("cookie_auth"=[])),responses((status=200,body=ApiResponse<dto::UploadMediaDto>)))]
+#[utoipa::path(post,path="/api/users/me/avatar",tag="media_uploads",request_body(content=dto::ImageUploadForm,content_type="multipart/form-data"),security(("bearer_auth"=[]),("cookie_auth"=[])),responses(
+    (status=200,body=ApiResponse<dto::UploadMediaDto>),
+    (status=403,body=ApiResponse<crate::config::FeatureDisabledDetails>,description="Normal session required, or avatar upload disabled (FEATURE_DISABLED with feature=avatar_upload)"),
+    (status=503,body=crate::shared::EmptyResponse,description="Self-service policy unavailable")
+))]
 pub async fn avatar(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,

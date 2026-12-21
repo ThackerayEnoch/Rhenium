@@ -10,9 +10,11 @@ import Tag from 'primevue/tag';
 import ToggleButton from 'primevue/togglebutton';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { useIssueCatalog } from '@/features/issues/catalog';
+import { useFeaturePolicy } from '@/features/policy/queries';
 import { authorName, formatDate, priorityOptions, statusOptions } from './presentation';
 
 const router = useRouter();
+const feedbackStatus = useFeaturePolicy().state('allow_issue_feedback');
 const {
   status,
   showClosed,
@@ -53,12 +55,18 @@ function onPageChange(event: { page: number; rows: number }) {
       <template #title>
         <div class="flex justify-between items-center">
           <span class="text-2xl font-bold">问题反馈</span>
-          <Button
-            label="新建反馈"
-            @click="router.push({ name: 'NewIssue' })"
-            icon="pi pi-plus"
-            class="p-button-sm"
-          />
+          <div class="flex flex-col items-end gap-1">
+            <Button
+              label="新建反馈"
+              @click="router.push({ name: 'NewIssue' })"
+              icon="pi pi-plus"
+              class="p-button-sm"
+              :disabled="feedbackStatus !== 'open'"
+            />
+            <small v-if="feedbackStatus !== 'open'" role="alert" class="text-yellow-700">
+              {{ feedbackStatus === 'failed' ? '反馈设置暂不可用' : '当前暂不允许新建反馈' }}
+            </small>
+          </div>
         </div>
       </template>
 

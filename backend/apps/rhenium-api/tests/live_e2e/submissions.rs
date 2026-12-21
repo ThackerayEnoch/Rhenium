@@ -178,7 +178,7 @@ pub(super) async fn run(
     Ok(())
 }
 
-async fn submit(
+pub(super) async fn submit(
     f: &Fixture,
     student: &Client,
     problem_id: i64,
@@ -203,7 +203,7 @@ async fn submit(
         .ok_or_else(|| "submission omitted integer data.submit_id".into())
 }
 
-async fn next_task(consumer: &mut MqConsumer) -> TestResult<(InternalJudgeTask, u64)> {
+pub(super) async fn next_task(consumer: &mut MqConsumer) -> TestResult<(InternalJudgeTask, u64)> {
     let delivery = tokio::time::timeout(Duration::from_secs(10), consumer.next_delivery())
         .await?
         .ok_or("judge task consumer ended before delivering a task")??;
@@ -211,7 +211,7 @@ async fn next_task(consumer: &mut MqConsumer) -> TestResult<(InternalJudgeTask, 
     Ok((task, delivery.delivery_tag))
 }
 
-fn finished_result(
+pub(super) fn finished_result(
     task: &InternalJudgeTask,
     status: JudgeStatus,
 ) -> TestResult<InternalJudgeResult> {
@@ -250,7 +250,7 @@ fn finished_result(
     })
 }
 
-async fn wait_for_accepted(f: &Fixture, student: &Client, submit_id: i64) -> TestResult {
+pub(super) async fn wait_for_accepted(f: &Fixture, student: &Client, submit_id: i64) -> TestResult {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let status = get(student, f, &format!("/api/submissions/{submit_id}/status")).await?;

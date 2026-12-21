@@ -11,6 +11,7 @@ export interface ClassicPageDefinition {
 }
 
 const contestShell = () => import('./pages/contests/homeworkDetail.vue');
+const systemSettings = () => import('./pages/admin/settings/SystemSettingsView.vue');
 
 export const classicPages = {
   Home: {
@@ -196,6 +197,26 @@ export const classicPages = {
   AdminNotices: {
     path: '/admin/notices',
     component: () => import('./pages/admin/notice/NoticeList.vue'),
+    requiresAuth: true,
+  },
+  AdminSiteBasics: {
+    path: '/admin/system-settings/site',
+    component: systemSettings,
+    requiresAuth: true,
+  },
+  AdminHomeBanners: {
+    path: '/admin/system-settings/banners',
+    component: systemSettings,
+    requiresAuth: true,
+  },
+  AdminRegistrationPolicy: {
+    path: '/admin/system-settings/registration',
+    component: systemSettings,
+    requiresAuth: true,
+  },
+  AdminFeaturePolicy: {
+    path: '/admin/system-settings/features',
+    component: systemSettings,
     requiresAuth: true,
   },
   Users: {

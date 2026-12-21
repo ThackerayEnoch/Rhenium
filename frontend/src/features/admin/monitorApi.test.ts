@@ -4,6 +4,7 @@ import {
   getMonitorOverview,
   listMonitorErrors,
   listOperationLogs,
+  listStuckSubmissions,
 } from './monitorApi';
 
 const mockApi = vi.hoisted(() => ({
@@ -46,6 +47,15 @@ describe('monitor API operations', () => {
     );
     expect(mockApi.GET).toHaveBeenCalledWith('/api/admin/monitor/errors', {
       params: { query: { cursor: 81, size: 50, level: 'ERROR' } },
+    });
+  });
+
+  it('loads only the default read-only stuck submission sample', async () => {
+    mockApi.GET.mockResolvedValue(result([{ id: 42, status: 7, stuck_secs: 540 }]));
+
+    await expect(listStuckSubmissions()).resolves.toEqual([{ id: 42, status: 7, stuck_secs: 540 }]);
+    expect(mockApi.GET).toHaveBeenCalledWith('/api/admin/monitor/stuck-submissions', {
+      params: { query: { threshold_secs: 300, limit: 50 } },
     });
   });
 

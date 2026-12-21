@@ -179,25 +179,16 @@ test('monitor dashboard uses real overview, health, error details, and audit dat
   await page.goto('/admin/dashboard');
 
   await expect(page.getByRole('banner').getByText('仪表盘', { exact: true })).toBeVisible();
-  await expect(page.getByText('滞留提交')).toBeVisible();
-  await expect(page.getByText('4', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: '卡住提交 4 份' })).toBeVisible();
   await expect(page.getByText('Redis', { exact: true })).toBeVisible();
   await expect(page.getByText('判题服务暂不可用')).toBeVisible();
   await expect(page.getByText('创建公告：维护公告')).toBeVisible();
-  await page.screenshot({ path: 'docs/screenshots/v08d/dashboard-1440.png', fullPage: true });
   await page.getByRole('button', { name: '查看错误 55' }).first().click();
   const detail = page.getByRole('dialog');
   await expect(detail).toContainText('上游判题节点没有响应。');
   await expect(detail).toContainText('req-55');
   await detail.getByRole('button', { name: '关闭' }).click();
   await expect(detail).toBeHidden();
-  for (const width of [1024, 1023, 768, 767, 390]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await page.screenshot({
-      path: `docs/screenshots/v08d/dashboard-${width}.png`,
-      fullPage: true,
-    });
-  }
 });
 
 test('dashboard keeps healthy panels available when an overview request fails', async ({

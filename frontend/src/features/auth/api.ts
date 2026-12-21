@@ -28,3 +28,11 @@ export const authApi: AuthApi = {
     unwrap(await apiClient.PUT('/api/users/me/password', { body: input }));
   },
 };
+
+export async function getRegistrationPolicy() {
+  return requireData(
+    unwrap<components['schemas']['RegistrationPolicy']>(
+      await apiClient.GET('/api/auth/registration-policy', { cache: 'no-store' }),
+    ),
+  );
+}

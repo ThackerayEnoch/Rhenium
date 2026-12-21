@@ -1,4 +1,5 @@
 use super::dto::UploadMediaDto;
+use crate::config::{require_feature, Feature};
 use crate::shared::{validation_error, AdminOperationContext};
 use axum::extract::{FromRef, FromRequest, Multipart, Request};
 use axum::http::StatusCode;
@@ -247,6 +248,7 @@ pub(super) async fn upload_avatar(
     actor: AuthSession,
     upload: ImageUpload,
 ) -> AppResult<UploadMediaDto> {
+    require_feature(&pool, Feature::AvatarUpload).await?;
     let storage = upload.storage.clone();
     let result = upload.store(UploadCategory::Avatar).await?;
     let url = result.url.clone();

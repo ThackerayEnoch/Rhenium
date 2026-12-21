@@ -53,3 +53,15 @@ export async function listOperationLogs(query: OperationLogQuery) {
     unwrap(await apiClient.GET('/api/admin/monitor/operation-logs', { params: { query } })),
   );
 }
+
+export type StuckSubmission = Schemas['StuckSubmissionDto'];
+
+export async function listStuckSubmissions() {
+  return required(
+    unwrap(
+      await apiClient.GET('/api/admin/monitor/stuck-submissions', {
+        params: { query: { threshold_secs: 300, limit: 50 } },
+      }),
+    ),
+  );
+}

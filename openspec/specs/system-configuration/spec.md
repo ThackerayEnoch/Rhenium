@@ -14,12 +14,65 @@ Define public site-configuration delivery and strictly validated administrative 
 - **THEN** only rows where `is_public = TRUE` are included, private configuration entries are omitted, and the shared payload is loaded under the distributed lock for the current `config_public` epoch
 
 ### Requirement: Administrative system configuration updates require permission, validate known schemas, audit, and invalidate cache
-`GET /api/admin/system-configs` MUST require `system_config:view` and return all rows. `PUT /api/admin/system-configs/{key}` MUST require `system_config:update`, update only pre-existing keys (`404 ConfigNotFound`), enforce strict schema validation for `site.basic`, `auth.policy`, and `home.banners` (`400 ValidationFailed`), record `operation_log` and bump `cache_epoch(config_public)` in the same transaction, and invalidate `RedisKey::SystemConfigPublic` post-commit.
+
+`GET /api/admin/system-configs` MUST require `system_config:view` and return all rows with revisions. `PUT /api/admin/system-configs/{key}` MUST require `system_config:update`, update only existing keys, and strictly validate schemas for `site.basic`, `home.banners`, `auth.policy` and `site.features`. A successful update MUST increment its revision and atomically record `operation_log` and bump the `config_public` epoch, then invalidate `RedisKey::SystemConfigPublic` after commit.
 
 #### Scenario: Updating auth.policy with malformed JSON schema is rejected
-- **WHEN** an administrator with `system_config:update` sends `{"allow_register": "yes"}` to `PUT /api/admin/system-configs/auth.policy`
+- **WHEN** an administrator with `system_config:update` and the current revision sends a configuration value of `{"allow_register": "yes"}` to `PUT /api/admin/system-configs/auth.policy`
 - **THEN** the API rejects the update with HTTP 400 (`ErrorCode::ValidationFailed`) and leaves `system_config` and `cache_epoch` unchanged
+- **AND** the same validation status and error code apply to invalid schemas for other registered keys
 
 #### Scenario: Updating an unknown configuration key is rejected with 404
 - **WHEN** an administrator sends an update to `PUT /api/admin/system-configs/unknown.key`
 - **THEN** the API responds with HTTP 404 (`ErrorCode::ConfigNotFound`)
+
+### Requirement: Managed configuration saves detect stale revisions
+
+Every write to `site.basic`, `home.banners`, `auth.policy` or `site.features` MUST supply the current revision for that key as `expected_revision` in the PUT JSON body. Revisions are server-issued canonical positive decimal strings within signed 64-bit range. Saving a key MUST preserve other rows and omitted metadata. Other pre-existing keys continue to accept requests without a revision.
+
+#### Scenario: Two editors save with the same revision
+- **WHEN** two authorized requests for one key use the same revision
+- **THEN** at most one commits and the stale request returns 409 `ConfigRevisionConflict` without changing the configuration, revision, cache epoch or cache entries, or recording a configuration update audit
+
+#### Scenario: A request omits the revision or sends an invalid one
+- **WHEN** an authorized request for an existing managed key omits `expected_revision` or supplies a malformed value
+- **THEN** it returns 400 `ValidationFailed` without changing the configuration, revision, cache epoch or cache entries, or recording a configuration update audit
+
+### Requirement: Configuration revision access follows independent read and write permissions
+
+The management GET MUST provide the revision with each row only to callers with `system_config:view`. PUT MUST require `system_config:update` and the applicable version precondition. For managed keys, a write-only caller MUST receive only a success receipt containing the key. A failed revision check MUST NOT expose current configuration data, metadata or revisions.
+
+#### Scenario: Read-only caller can read revisions but cannot write
+- **WHEN** a caller holding only `system_config:view` lists configurations and then sends a valid PUT
+- **THEN** the GET returns the values and revisions and the PUT returns 403 without saving
+
+#### Scenario: Write-only caller uses a version received for the authorized write
+- **WHEN** a caller holding only `system_config:update` attempts the management GET and then submits a PUT for a managed key with its current revision supplied by an authorized reader
+- **THEN** the GET returns 403 and the PUT succeeds with a receipt containing only the key
+- **AND** missing or stale versions do not grant the caller access to the current version or configuration data
+
+#### Scenario: A caller with both permissions saves a revision obtained by key
+- **WHEN** a caller with both permissions reads a managed row and submits that row's revision as `expected_revision` in its PUT
+- **THEN** the valid write succeeds only if the revision is still current
+- **AND** a subsequent authorized GET shows the committed value and incremented revision
+
+### Requirement: Authenticated clients can read effective self-service controls
+
+`GET /api/system/feature-policy` MUST require a normal authenticated session and return only the four effective booleans, with `Cache-Control: no-store`. The private `site.features` row MUST be omitted from the existing public configuration response and administrative updates MUST reject attempts to publish it.
+
+#### Scenario: An old installation lacks a newly introduced control
+- **WHEN** the policy row or an individual flag is missing
+- **THEN** that flag is enabled by default and any other configured flags keep their explicit values
+
+#### Scenario: A required flag is invalid or unreadable
+- **WHEN** a required policy cannot be read or contains a malformed value
+- **THEN** the affected operation returns sanitized 503 `ServiceUnavailable` before its first business write
+
+### Requirement: A policy change applies to subsequent admissions across instances
+
+Enabled or disabled policy MUST be enforced from committed state at admission on every serving instance. A closed function MUST reject an otherwise authorized new request with 403 `FeatureDisabled` and the feature identifier before business side effects. Already admitted requests and existing work remain eligible to finish.
+
+#### Scenario: A different API instance receives requests after close and reopen
+- **WHEN** one instance closes a feature successfully and an otherwise authorized request is then admitted at another instance
+- **THEN** the second instance rejects the request without any action side effects
+- **AND** a later request admitted after reopening is governed by the previously applicable permission and validation rules

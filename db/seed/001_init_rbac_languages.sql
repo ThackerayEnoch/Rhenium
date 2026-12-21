@@ -36,6 +36,12 @@ VALUES
         '{"items": []}'::jsonb,
         '首页展示图列表（存图片 URL 与跳转链接，图片文件位于 /upload/site/）',
         TRUE
+    ),
+    (
+        'site.features',
+        '{"allow_avatar_upload": true, "allow_profile_update": true, "allow_submission": true, "allow_issue_feedback": true}'::jsonb,
+        '个人账号、提交及反馈的全局功能开关',
+        FALSE
     )
 ON CONFLICT (key) DO NOTHING;
 

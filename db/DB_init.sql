@@ -1,16 +1,21 @@
+-- Generated PostgreSQL initialization bundle for fresh Rhenium databases.
+-- Regenerate from the repository root:
+--   bash scripts/tests/system-config-migration.sh --emit-init > db/DB_init.sql
+BEGIN;
+
+CREATE TABLE public.schema_migrations (
+    version BIGINT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 0001_init.sql
 -- ============================================================================
--- Rhenium PostgreSQL 16+ Consolidated Database Initialization Script (DB_init)
---
--- Consolidated from:
---   - db/migrations/0001_init.sql
---   - db/migrations/0002_submission_judge_version.sql
---   - db/migrations/0003_submission_intermediate_idx.sql
---   - db/migrations/0004_problem_judge_case_mode.sql
---   - db/seed/001_init_rbac_languages.sql
+-- Rhenium PostgreSQL 16+ Final Minimal & Extensible Core Schema (ACM Focus)
 --
 -- Architecture & Design Rules:
 --   1. NO FOREIGN KEYS: Referential integrity is maintained in application logic.
---   2. Minimal ACM Core (34 tables):
+--   2. Minimal ACM Core (OI removed cleanly; extensible via future 0002 migration):
 --        * Removed: `group`, `mail`, Remote Judge, seal-rank, OI scoring columns,
 --          `problem.difficulty`, `contest_problem.display_label`, `submission.share`,
 --          `contest_record`, `contest_solved_problem`, `log_db_metrics`, `judge_server`, `user_record`.
@@ -19,13 +24,8 @@
 --          `system_config` (hot-toggle settings & site metadata JSONB; images stored on disk).
 --        * `contest_problem` supports per-contest overrides for `time_limit_ms`,
 --          `memory_limit_mb`, and `stack_limit_mb`.
---        * `problem.judge_case_mode` supports `fail_fast` / `all_cases`.
---        * `submission.judge_version` guards CAS write-back against stale judge results,
---          and `idx_submission_intermediate_updated` indexes pending/compiling/judging rows.
 --   3. Full Metadata Documentation:
 --        * Every table and every column includes `COMMENT ON` metadata for DBeaver.
---   4. Baseline Idempotent Seed Data:
---        * 6 roles, 3 system_config keys, 7 languages, 38 permissions, and role_permission bindings.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -308,8 +308,6 @@ CREATE TABLE problem (
     visibility       SMALLINT     NOT NULL DEFAULT 1,
     judge_mode       VARCHAR(16)  NOT NULL DEFAULT 'default'
                      CHECK (judge_mode IN ('default', 'spj', 'interactive')),
-    judge_case_mode  VARCHAR(16)  NOT NULL DEFAULT 'fail_fast'
-                     CHECK (judge_case_mode IN ('fail_fast', 'all_cases')),
     spj_code         TEXT,
     spj_language     VARCHAR(16),
     time_limit_ms    INTEGER      NOT NULL DEFAULT 1000,
@@ -343,7 +341,6 @@ COMMENT ON COLUMN problem.examples         IS '题面样例 JSON 数组（格式
 COMMENT ON COLUMN problem.hint             IS '题目提示或数据范围补充说明';
 COMMENT ON COLUMN problem.visibility       IS '题目可见性（1=公开题库可见，2=私有隐藏）';
 COMMENT ON COLUMN problem.judge_mode       IS '评测模式（default=标准文本对比，spj=特判，interactive=交互）';
-COMMENT ON COLUMN problem.judge_case_mode  IS '测试点执行模式（fail_fast=遇非 AC 立即中止，all_cases=跑完全部测试点）';
 COMMENT ON COLUMN problem.spj_code         IS '特判程序或交互器源码（仅 spj/interactive 模式使用）';
 COMMENT ON COLUMN problem.spj_language     IS '特判或交互程序所用编程语言（如 C++）';
 COMMENT ON COLUMN problem.time_limit_ms    IS '默认运行时间限制（毫秒，比赛可单独覆盖）';
@@ -694,7 +691,6 @@ CREATE TABLE submission (
     contest_id    BIGINT,
     language_id   BIGINT      NOT NULL,
     status        SMALLINT    NOT NULL DEFAULT 5,
-    judge_version BIGINT      NOT NULL DEFAULT 1,
     code          TEXT        NOT NULL,
     code_bytes    INTEGER     NOT NULL DEFAULT 0,
     time_ms       INTEGER     NOT NULL DEFAULT 0,
@@ -706,13 +702,11 @@ CREATE TABLE submission (
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_submission_user_created         ON submission (user_id, created_at DESC);
-CREATE INDEX idx_submission_problem_status       ON submission (problem_id, status);
-CREATE INDEX idx_submission_contest_rank         ON submission (contest_id, user_id, problem_id, created_at)
+CREATE INDEX idx_submission_user_created   ON submission (user_id, created_at DESC);
+CREATE INDEX idx_submission_problem_status ON submission (problem_id, status);
+CREATE INDEX idx_submission_contest_rank   ON submission (contest_id, user_id, problem_id, created_at)
     WHERE contest_id IS NOT NULL;
-CREATE INDEX idx_submission_created_at           ON submission (created_at DESC);
-CREATE INDEX idx_submission_intermediate_updated ON submission (updated_at ASC)
-    WHERE status IN (5, 6, 7);
+CREATE INDEX idx_submission_created_at     ON submission (created_at DESC);
 
 CREATE TRIGGER trg_submission_updated_at
     BEFORE UPDATE ON submission
@@ -725,7 +719,6 @@ COMMENT ON COLUMN submission.user_id       IS '提交用户 ID（逻辑关联 us
 COMMENT ON COLUMN submission.contest_id    IS '所属竞赛 ID（NULL 表示普通题库练习提交，非空表示竞赛提交）';
 COMMENT ON COLUMN submission.language_id   IS '使用编程语言 ID（逻辑关联 language.id）';
 COMMENT ON COLUMN submission.status        IS '判题状态码（5=Pending, 6=Compiling, 7=Judging, 0=AC, -1=WA 等）';
-COMMENT ON COLUMN submission.judge_version IS '判题尝试版本，用于拒绝过期判题结果';
 COMMENT ON COLUMN submission.code          IS '用户提交源代码文本';
 COMMENT ON COLUMN submission.code_bytes    IS '源代码 UTF-8 字节长度';
 COMMENT ON COLUMN submission.time_ms       IS '所有测试点最大运行耗时（毫秒）';
@@ -939,9 +932,142 @@ COMMENT ON COLUMN system_error_log.context     IS '结构化上下文 JSONB（AP
 COMMENT ON COLUMN system_error_log.is_resolved IS '后台排查状态标记（false=未处理，true=已确认处理）';
 COMMENT ON COLUMN system_error_log.created_at  IS '异常发生时间';
 
--- ============================================================================
--- 6. Idempotent Baseline Seed Data (RBAC, System Config & Languages)
--- ============================================================================
+INSERT INTO public.schema_migrations (version, filename) VALUES (1, '0001_init.sql');
+
+-- 0002_submission_judge_version.sql
+ALTER TABLE submission
+    ADD COLUMN judge_version BIGINT NOT NULL DEFAULT 1;
+
+COMMENT ON COLUMN submission.judge_version IS '判题尝试版本，用于拒绝过期判题结果';
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (2, '0002_submission_judge_version.sql');
+
+-- 0003_submission_intermediate_idx.sql
+CREATE INDEX idx_submission_intermediate_updated
+    ON submission (updated_at ASC)
+    WHERE status IN (5, 6, 7);
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (3, '0003_submission_intermediate_idx.sql');
+
+-- 0004_problem_judge_case_mode.sql
+ALTER TABLE problem
+    ADD COLUMN judge_case_mode VARCHAR(16) NOT NULL DEFAULT 'fail_fast'
+    CHECK (judge_case_mode IN ('fail_fast', 'all_cases'));
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (4, '0004_problem_judge_case_mode.sql');
+
+-- 0005_problem_id_start_1000.sql
+SELECT setval(
+    pg_get_serial_sequence('problem', 'id'),
+    GREATEST(1000, COALESCE((SELECT MAX(id) + 1 FROM problem), 1000)),
+    false
+);
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (5, '0005_problem_id_start_1000.sql');
+
+-- 0006_cache_version_epochs.sql
+CREATE TABLE IF NOT EXISTS cache_epoch (
+    scope TEXT NOT NULL,
+    entity_id BIGINT NOT NULL DEFAULT 0,
+    version BIGINT NOT NULL DEFAULT 1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (scope, entity_id)
+);
+
+INSERT INTO cache_epoch (scope, entity_id, version)
+VALUES
+    ('rbac_global', 0, 1),
+    ('sysadmin_members', 0, 1),
+    ('config_public', 0, 1),
+    ('notices_global', 0, 1),
+    ('tags_global', 0, 1),
+    ('languages_global', 0, 1),
+    ('problem_create', 0, 1),
+    ('contest_create', 0, 1),
+    ('user_create', 0, 1),
+    ('issue_create', 0, 1)
+ON CONFLICT (scope, entity_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS session_revocation_outbox (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    min_session_epoch BIGINT NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    next_retry_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_revocation_outbox_due
+    ON session_revocation_outbox (next_retry_at ASC, id ASC);
+
+CREATE INDEX IF NOT EXISTS idx_session_revocation_outbox_user_epoch
+    ON session_revocation_outbox (user_id, min_session_epoch);
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (6, '0006_cache_version_epochs.sql');
+
+-- 0007_submission_user_problem_idx.sql
+CREATE INDEX IF NOT EXISTS idx_submission_user_problem_id
+    ON submission (user_id, problem_id, id DESC);
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (7, '0007_submission_user_problem_idx.sql');
+
+-- 0008_user_fixed_initial_password.sql
+ALTER TABLE user_account
+    ADD COLUMN must_change_initial_password BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD CONSTRAINT user_account_initial_password_state
+        CHECK (NOT must_change_initial_password OR NOT password_initialized);
+
+COMMENT ON COLUMN user_account.must_change_initial_password IS
+    '固定初始凭据待更换时，将会话限制为首次改密与退出';
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (8, '0008_user_fixed_initial_password.sql');
+
+-- 0009_system_config_revisions.sql
+ALTER TABLE system_config
+    ADD COLUMN revision BIGINT NOT NULL DEFAULT 1,
+    ADD CONSTRAINT system_config_positive_revision CHECK (revision > 0);
+
+-- Before this migration no writer owned the reserved key. Require an operator
+-- to preserve or relocate any colliding row before treating it as policy.
+DO $migration$
+BEGIN
+    IF EXISTS (SELECT 1 FROM system_config WHERE key = 'site.features') THEN
+        RAISE EXCEPTION 'site.features already exists; review and move the legacy row to an unreserved key before retrying';
+    END IF;
+END;
+$migration$;
+
+ALTER TABLE system_config
+    ADD CONSTRAINT system_config_features_private CHECK (key <> 'site.features' OR NOT is_public);
+
+COMMENT ON COLUMN system_config.revision IS 'Per-key positive revision for conditional administrative writes';
+
+WITH inserted AS (
+INSERT INTO system_config (key, value, description, is_public)
+VALUES
+    ('site.basic',
+     '{"site_name": "Rhenium OJ", "subtitle": "Online Judge", "footer": "Powered by Rhenium"}',
+     '站点导航栏标题、副标题与页脚基础配置', TRUE),
+    ('auth.policy', '{"allow_register": true, "require_student_no": false}',
+     '开放注册与学号填写策略开关', TRUE),
+    ('home.banners', '{"items": []}',
+     '首页展示图列表（存图片 URL 与跳转链接，图片文件位于 /upload/site/）', TRUE),
+    ('site.features',
+     '{"allow_avatar_upload": true, "allow_profile_update": true, "allow_submission": true, "allow_issue_feedback": true}',
+     '个人账号、提交及反馈的全局功能开关', FALSE)
+ON CONFLICT (key) DO NOTHING
+RETURNING is_public
+)
+UPDATE cache_epoch
+SET version = version + 1, updated_at = NOW()
+WHERE scope = 'config_public' AND entity_id = 0
+    AND EXISTS (SELECT 1 FROM inserted WHERE is_public);
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (9, '0009_system_config_revisions.sql');
+
+-- 001_init_rbac_languages.sql
+-- Rhenium Idempotent Seed Script (PostgreSQL 16+)
+-- Safe to re-run repeatedly via `ON CONFLICT DO NOTHING`.
 
 INSERT INTO role (id, name, code, description, is_enabled)
 VALUES
@@ -978,6 +1104,12 @@ VALUES
         '{"items": []}'::jsonb,
         '首页展示图列表（存图片 URL 与跳转链接，图片文件位于 /upload/site/）',
         TRUE
+    ),
+    (
+        'site.features',
+        '{"allow_avatar_upload": true, "allow_profile_update": true, "allow_submission": true, "allow_issue_feedback": true}'::jsonb,
+        '个人账号、提交及反馈的全局功能开关',
+        FALSE
     )
 ON CONFLICT (key) DO NOTHING;
 
@@ -1136,3 +1268,5 @@ JOIN permission AS p ON
         'user:update:nickname', 'problem:view', 'contest:view', 'notice:view'
     ))
 ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+COMMIT;

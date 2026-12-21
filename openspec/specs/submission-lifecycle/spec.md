@@ -63,3 +63,14 @@ Classic submission list and detail views MUST format relative ages using Chinese
 - **WHEN** `formatTimeAgo` formats a submission timestamp 5 hours before the current time
 - **THEN** it returns `"5小时前"` instead of `"5h前"`
 - **AND** timestamps 5 minutes ago and 2 days ago return `"5分钟前"` and `"2天前"` respectively
+
+### Requirement: The submission policy gates new practice and contest submissions
+
+`POST /api/submissions` MUST enforce the global submission policy before consuming a rate-limit allowance, storing submissions, updating progress or pending indexes, or publishing judge tasks. Existing reads, queue processing and authorized administrative rejudge continue under existing rules.
+
+The existing rate-limit and submission creation requirements apply after admission.
+
+#### Scenario: A submission is rejected during closure while an admitted task completes
+- **WHEN** an otherwise entitled user sends a valid practice or contest submission while new submissions are closed and another accepted task is in flight
+- **THEN** the new request returns 403 `FeatureDisabled` without business side effects
+- **AND** the earlier submission can advance to a terminal result and be read according to existing access rules

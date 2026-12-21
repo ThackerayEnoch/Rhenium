@@ -26,6 +26,11 @@ const {
   draft,
   hasNicknamePermission,
   displayedAvatar,
+  profileBlocked,
+  avatarBlocked,
+  policyFailed,
+  policyPending,
+  retryPolicy,
   beginEdit,
   cancelEdit,
   saveProfile,
@@ -71,6 +76,22 @@ function onFileSelected(event: Event) {
       <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
         {{ errorMessage }}
       </Message>
+      <div aria-live="polite">
+        <div v-if="policyFailed" class="mb-3 flex flex-wrap items-center gap-2">
+          <p id="profile-policy-error" class="text-sm text-muted-color">
+            暂时无法读取个人操作设置。
+          </p>
+          <Button
+            type="button"
+            label="重试读取设置"
+            aria-describedby="profile-policy-error"
+            text
+            size="small"
+            :disabled="policyPending"
+            @click="retryPolicy"
+          />
+        </div>
+      </div>
 
       <form @submit.prevent="saveProfile">
         <section class="space-y-6 px-6" aria-label="基本信息">
@@ -149,6 +170,7 @@ function onFileSelected(event: Event) {
             type="file"
             accept="image/jpeg,image/png,image/gif,image/webp"
             class="sr-only"
+            :disabled="avatarBlocked || uploading"
             @change="onFileSelected"
           />
           <div class="flex flex-wrap items-center gap-3">
@@ -156,7 +178,7 @@ function onFileSelected(event: Event) {
               type="button"
               label="更改头像"
               icon="pi pi-camera"
-              :disabled="uploading"
+              :disabled="uploading || avatarBlocked"
               @click="chooseAvatar"
             />
             <Button
@@ -165,7 +187,7 @@ function onFileSelected(event: Event) {
               label="上传头像"
               icon="pi pi-upload"
               :loading="uploading"
-              :disabled="uploading"
+              :disabled="uploading || avatarBlocked"
               @click="saveAvatar"
             />
             <Button
@@ -179,12 +201,19 @@ function onFileSelected(event: Event) {
             />
             <small v-if="selectedFile">{{ selectedFile.name }}</small>
           </div>
+          <p
+            v-if="avatarBlocked && errorMessage !== '当前暂不允许上传头像。'"
+            class="text-sm text-muted-color"
+          >
+            当前暂不允许上传头像。
+          </p>
           <div class="flex gap-4 justify-end">
             <Button
               v-if="!editMode"
               type="button"
               label="编辑资料"
               icon="pi pi-pencil"
+              :disabled="profileBlocked"
               @click="beginEdit"
             />
             <Button
@@ -202,9 +231,15 @@ function onFileSelected(event: Event) {
               severity="success"
               icon="pi pi-check"
               :loading="saving"
-              :disabled="saving"
+              :disabled="saving || profileBlocked"
             />
           </div>
+          <p
+            v-if="profileBlocked && errorMessage !== '当前暂不允许修改个人资料。'"
+            class="text-sm text-muted-color"
+          >
+            当前暂不允许修改个人资料。
+          </p>
           <small v-if="editMode && !hasNicknamePermission" class="text-sm text-surface-500">
             当前账号没有修改昵称的权限；其他可编辑资料仍可保存。
           </small>

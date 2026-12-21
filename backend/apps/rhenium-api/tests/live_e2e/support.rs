@@ -18,16 +18,26 @@ pub(super) async fn health_and_openapi(
         .await?
         .json()
         .await?;
-    let operations = openapi["paths"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .flat_map(|(_, item)| item.as_object().into_iter().flatten())
-        .filter(|(method, _)| {
-            matches!(method.as_str(), "get" | "post" | "put" | "patch" | "delete")
-        })
-        .count();
-    assert_eq!(operations, 112);
+    let expected: Value = serde_json::from_str(
+        &tokio::fs::read_to_string(repo_path("contracts/openapi.json")).await?,
+    )?;
+    assert_eq!(
+        openapi["paths"]
+            .as_object()
+            .ok_or("live paths missing")?
+            .len(),
+        93
+    );
+    let operations = signature(&openapi);
+    assert_eq!(operations.len(), 114);
+    assert_eq!(
+        operations
+            .iter()
+            .filter(|(path, _, _)| path.starts_with("/api/admin/monitor/"))
+            .count(),
+        8
+    );
+    assert_eq!(operations, signature(&expected));
     Ok(())
 }
 
@@ -280,4 +290,21 @@ pub(super) async fn envelope(
 }
 pub(super) async fn get(client: &Client, f: &Fixture, path: &str) -> TestResult<Value> {
     envelope(client.get(format!("{}{path}", f.base_url)), StatusCode::OK).await
+}
+
+fn signature(document: &Value) -> std::collections::BTreeSet<(&str, &str, &str)> {
+    document["paths"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(move |(method, operation)| {
+                    let id = operation["operationId"].as_str()?;
+                    Some((path.as_str(), method.as_str(), id))
+                })
+        })
+        .collect()
 }

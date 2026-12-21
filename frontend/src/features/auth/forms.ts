@@ -1,6 +1,7 @@
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError } from '@/api/errors';
+import { useRegistrationPolicy } from '@/features/policy/queries';
 import { useAuthSession } from './injection';
 import { authErrorMessage } from './messages';
 import { safeReturnPath } from './session';
@@ -39,6 +40,9 @@ export function useLoginForm() {
 
 export function useRegisterForm() {
   const auth = useAuthSession();
+  const policy = useRegistrationPolicy();
+  const registrationClosed = computed(() => policy.blocked('allow_register'));
+  const studentNoRequired = computed(() => policy.value.value?.require_student_no === true);
   const username = ref('');
   const nickname = ref('');
   const email = ref('');
@@ -48,10 +52,17 @@ export function useRegisterForm() {
   const submitting = ref(false);
   const errorMessage = ref('');
   const success = ref(false);
+  watch(registrationClosed, (closed) => {
+    if (!closed && errorMessage.value === '当前暂不开放注册。') errorMessage.value = '';
+  });
 
   async function submit() {
-    if (submitting.value || success.value) return;
+    if (submitting.value || success.value || registrationClosed.value) return;
     errorMessage.value = '';
+    if (studentNoRequired.value && !studentNo.value.trim()) {
+      errorMessage.value = '请输入学号。';
+      return;
+    }
     if (password.value !== confirmPassword.value) {
       errorMessage.value = '两次输入的密码不一致。';
       return;
@@ -70,6 +81,13 @@ export function useRegisterForm() {
       success.value = true;
     } catch (error) {
       errorMessage.value = authErrorMessage(error, 'register');
+      if (error instanceof ApiError && error.status === 403 && error.code === 'PERM_FORBIDDEN') {
+        password.value = '';
+        confirmPassword.value = '';
+        void policy.reject('allow_register');
+      } else if (error instanceof ApiError && (error.status === 400 || error.status === 503)) {
+        policy.retry();
+      }
     } finally {
       submitting.value = false;
     }
@@ -85,6 +103,11 @@ export function useRegisterForm() {
     submitting,
     errorMessage,
     success,
+    registrationClosed,
+    studentNoRequired,
+    policyFailed: policy.failed,
+    policyPending: policy.pending,
+    retryPolicy: policy.retry,
     submit,
   };
 }

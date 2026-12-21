@@ -39,6 +39,7 @@ pub enum ErrorCode {
 
     PermForbidden,
     PermResourceOwnershipRequired,
+    FeatureDisabled,
 
     UserNotFound,
     RoleNotFound,
@@ -77,6 +78,7 @@ pub enum ErrorCode {
     NoticeNotFound,
     NoticeAlreadyExists,
     ConfigNotFound,
+    ConfigRevisionConflict,
     IssueNotFound,
     ErrorLogNotFound,
 }
@@ -103,6 +105,7 @@ impl ErrorCode {
             | Self::AuthIpBlocked
             | Self::AuthFirstPasswordRequired
             | Self::PermForbidden
+            | Self::FeatureDisabled
             | Self::PermResourceOwnershipRequired
             | Self::ProblemHidden
             | Self::ProblemLockedByActiveContest
@@ -129,6 +132,7 @@ impl ErrorCode {
 
             Self::UserAlreadyExists
             | Self::IpStrategyVersionConflict
+            | Self::ConfigRevisionConflict
             | Self::ProblemAlreadyExists
             | Self::TagAlreadyExists
             | Self::ContestAlreadyRegistered

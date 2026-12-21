@@ -2,6 +2,7 @@ pub mod dto;
 
 use crate::audit::{record_login_log, LoginLog};
 use crate::auth::dto::{LoginRequest, LoginUserDto, RegisterRequest, RegisteredUserDto};
+use crate::config::read_registration_policy;
 use crate::ip_policy::{
     evaluate_ip_login_policy, ip_blocked, load_strategy_snapshot, IpCidr, UserIpStrategyRecord,
 };
@@ -329,7 +330,11 @@ pub(crate) async fn load_permissions(pool: &PgPool, id: UserId) -> AppResult<Vec
 }
 
 #[utoipa::path(post, path = "/api/auth/register", tag = "auth", request_body = RegisterRequest,
-    responses((status = 201, body = ApiResponse<RegisteredUserDto>), (status = 403, description = "Registration disabled"), (status = 409, description = "User already exists")))]
+    responses((status = 201, body = ApiResponse<RegisteredUserDto>),
+        (status = 400, body = EmptyResponse, description = "Invalid registration fields or required student number missing"),
+        (status = 403, body = EmptyResponse, description = "Registration disabled"),
+        (status = 409, description = "User already exists"),
+        (status = 503, body = EmptyResponse, description = "Registration policy unavailable")))]
 pub async fn register(
     State(pool): State<PgPool>,
     State(policy): State<PasswordPolicyConfig>,
@@ -344,16 +349,7 @@ async fn register_user(
     password_policy: PasswordPolicyConfig,
     request: RegisterRequest,
 ) -> AppResult<RegisteredUserDto> {
-    let value: Option<serde_json::Value> =
-        sqlx::query_scalar("SELECT value FROM system_config WHERE key = 'auth.policy'")
-            .fetch_optional(pool)
-            .await
-            .map_err(AppError::internal)?;
-    let policy: AuthPolicy = value
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(AppError::internal)?
-        .unwrap_or_default();
+    let policy = read_registration_policy(pool).await?;
     if !policy.allow_register {
         return Err(AppError::biz(ErrorCode::PermForbidden, "当前未开放注册"));
     }

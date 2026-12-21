@@ -3,6 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ApiError } from '@/api/errors';
 import { authErrorMessage } from '@/features/auth/messages';
 import { useAuthSession } from '@/features/auth/injection';
+import { useFeaturePolicy } from '@/features/policy/queries';
 import {
   getCurrentProfile,
   getPublicProfile,
@@ -65,6 +66,9 @@ export function usePublicProfile() {
 
 export function useProfileSettings() {
   const auth = useAuthSession();
+  const policy = useFeaturePolicy();
+  const profileBlocked = computed(() => policy.blocked('allow_profile_update'));
+  const avatarBlocked = computed(() => policy.blocked('allow_avatar_upload'));
   const router = useRouter();
   const current = ref<CurrentUser | null>(null);
   const loading = ref(true);
@@ -74,6 +78,12 @@ export function useProfileSettings() {
   const uploading = ref(false);
   const errorMessage = ref('');
   const successMessage = ref('');
+  watch(profileBlocked, (closed) => {
+    if (!closed && errorMessage.value === '当前暂不允许修改个人资料。') errorMessage.value = '';
+  });
+  watch(avatarBlocked, (closed) => {
+    if (!closed && errorMessage.value === '当前暂不允许上传头像。') errorMessage.value = '';
+  });
   const selectedFile = ref<File | null>(null);
   const previewUrl = ref<string | null>(null);
   const draft = reactive({
@@ -114,14 +124,14 @@ export function useProfileSettings() {
     void router.replace({ path: '/login', query: { redirect: '/settings/profile' } });
   }
 
-  async function loadProfile() {
+  async function loadProfile(preserveDraft = false) {
     loading.value = true;
     loadFailed.value = false;
     try {
       const user = await getCurrentProfile();
       current.value = user;
       auth.state.user = user;
-      fillDraft(user);
+      if (!preserveDraft) fillDraft(user);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) failExpiredSession();
       else loadFailed.value = true;
@@ -131,7 +141,7 @@ export function useProfileSettings() {
   }
 
   function beginEdit() {
-    if (!current.value) return;
+    if (!current.value || profileBlocked.value) return;
     fillDraft(current.value);
     errorMessage.value = '';
     successMessage.value = '';
@@ -145,7 +155,7 @@ export function useProfileSettings() {
   }
 
   async function saveProfile() {
-    if (!current.value || saving.value) return;
+    if (!current.value || saving.value || profileBlocked.value) return;
     errorMessage.value = '';
     successMessage.value = '';
     const nickname = draft.nickname.trim();
@@ -185,13 +195,24 @@ export function useProfileSettings() {
       successMessage.value = '资料已保存。';
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) failExpiredSession();
-      else errorMessage.value = authErrorMessage(error, 'profile');
+      else if (
+        error instanceof ApiError &&
+        error.status === 403 &&
+        error.code === 'FEATURE_DISABLED'
+      ) {
+        errorMessage.value = '当前暂不允许修改个人资料。';
+        void policy.reject('allow_profile_update');
+      } else {
+        errorMessage.value = authErrorMessage(error, 'profile');
+        if (error instanceof ApiError && error.status === 503) policy.retry();
+      }
     } finally {
       saving.value = false;
     }
   }
 
   function selectAvatar(file: File) {
+    if (avatarBlocked.value) return;
     if (!acceptedAvatarTypes.has(file.type)) {
       errorMessage.value = '头像仅支持 JPEG、PNG、GIF 或 WebP 图片。';
       return;
@@ -208,7 +229,7 @@ export function useProfileSettings() {
   }
 
   async function saveAvatar() {
-    if (!selectedFile.value || uploading.value) return;
+    if (!selectedFile.value || uploading.value || avatarBlocked.value) return;
     uploading.value = true;
     errorMessage.value = '';
     successMessage.value = '';
@@ -216,11 +237,21 @@ export function useProfileSettings() {
       await uploadAvatar(selectedFile.value);
       releasePreview();
       selectedFile.value = null;
-      await loadProfile();
+      await loadProfile(editMode.value);
       successMessage.value = '头像已更新。';
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) failExpiredSession();
-      else errorMessage.value = '头像上传失败，请确认图片有效后重试。';
+      else if (
+        error instanceof ApiError &&
+        error.status === 403 &&
+        error.code === 'FEATURE_DISABLED'
+      ) {
+        errorMessage.value = '当前暂不允许上传头像。';
+        void policy.reject('allow_avatar_upload');
+      } else if (error instanceof ApiError && error.status === 503) {
+        errorMessage.value = '暂时无法确认头像上传设置，请稍后重试。';
+        policy.retry();
+      } else errorMessage.value = '头像上传失败，请确认图片有效后重试。';
     } finally {
       uploading.value = false;
     }
@@ -247,6 +278,11 @@ export function useProfileSettings() {
     draft,
     hasNicknamePermission,
     displayedAvatar,
+    profileBlocked,
+    avatarBlocked,
+    policyFailed: policy.failed,
+    policyPending: policy.pending,
+    retryPolicy: policy.retry,
     beginEdit,
     cancelEdit,
     saveProfile,

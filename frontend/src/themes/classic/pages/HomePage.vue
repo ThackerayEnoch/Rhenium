@@ -5,7 +5,11 @@ import EmptyState from '@/shared/EmptyState.vue';
 import ErrorState from '@/shared/ErrorState.vue';
 import LoadingState from '@/shared/LoadingState.vue';
 import { formatNoticeDate, useHomeNotices } from '@/features/portal/notices';
+import { useSitePresentation } from '@/features/site/sitePresentation';
+import SiteHomeBanner from './SiteHomeBanner.vue';
 
+const { presentation, presentationFailed, presentationPending, retryPresentation } =
+  useSitePresentation();
 const { notices, loading, failed, loadNotices } = useHomeNotices();
 </script>
 
@@ -13,13 +17,30 @@ const { notices, loading, failed, loadNotices } = useHomeNotices();
   <div class="w-full flex flex-col space-y-8 pt-8 pb-4" aria-label="首页">
     <!-- 欢迎图独立容器 -->
     <div class="max-w-7xl w-full mx-auto px-4">
-      <div class="bg-white border rounded-lg shadow-sm">
+      <div class="bg-white border rounded-lg shadow-sm dark:bg-gray-900 dark:border-gray-700">
         <div class="p-4">
-          <img
-            src="../assets/logo.png"
-            alt="济南大学在线测评系统"
-            class="w-full h-64 object-cover rounded-lg bg-gray-100"
-          />
+          <p
+            v-if="presentation.subtitle"
+            class="mb-3 break-words text-sm font-medium text-muted-color"
+          >
+            {{ presentation.subtitle }}
+          </p>
+          <SiteHomeBanner :banners="presentation.banners" />
+          <div v-if="presentationFailed" class="mt-2 flex flex-wrap items-center gap-x-2">
+            <p role="status" class="text-sm text-muted-color">
+              {{ presentationPending ? '正在重试读取站点展示设置…' : '暂时无法读取站点展示设置。' }}
+            </p>
+            <Button
+              type="button"
+              text
+              severity="secondary"
+              size="small"
+              label="重试"
+              aria-label="重试读取站点展示设置"
+              :disabled="presentationPending"
+              @click="retryPresentation"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -61,9 +82,12 @@ const { notices, loading, failed, loadNotices } = useHomeNotices();
 
     <!-- 页脚独立容器 -->
     <div class="max-w-7xl w-full mx-auto px-4 mt-auto">
-      <footer class="pt-6 border-t border-gray-200 text-center text-sm text-gray-600">
+      <footer
+        class="pt-6 border-t border-gray-200 text-center text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300"
+      >
         <p class="mt-2">推荐浏览器：Chrome Edge Firefox</p>
-        <p>
+        <p v-if="presentation.footer" class="break-words">{{ presentation.footer }}</p>
+        <p v-else>
           {{ new Date().getFullYear() }} Rhenium | 部分功能基于
           <a href="https://github.com/criyle/go-judge" class="text-blue-600 hover:underline mx-1">
             go-judge

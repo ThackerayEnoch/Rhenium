@@ -2,16 +2,20 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { MdPreview } from 'md-editor-v3';
+import Button from 'primevue/button';
 import Card from 'primevue/card';
 import Select from 'primevue/select';
 import { useToast } from 'primevue/usetoast';
 import { createIssue, type CreateIssue } from '@/features/issues/api';
+import { useFeaturePolicy } from '@/features/policy/queries';
 import IssueForm from './IssueForm.vue';
 import { priorityOptions } from './presentation';
 
 const router = useRouter();
 const toast = useToast();
 const form = ref<InstanceType<typeof IssueForm>>();
+const featurePolicy = useFeaturePolicy();
+const feedbackStatus = featurePolicy.state('allow_issue_feedback');
 
 function returnToList() {
   void router.push({ name: 'Issues' });
@@ -65,6 +69,19 @@ const guidanceContent = `
         <Card>
           <template #title>新建问题反馈</template>
           <template #content>
+            <div
+              v-if="feedbackStatus !== 'open'"
+              class="mb-4 p-3 rounded bg-yellow-50 text-yellow-800"
+            >
+              <p role="alert">
+                {{
+                  feedbackStatus === 'failed'
+                    ? '暂时无法读取反馈设置，请重试。'
+                    : '当前暂不允许提交问题反馈。草稿会保留，重新开启后可手动重试。'
+                }}
+              </p>
+              <Button label="重新读取设置" text size="small" @click="featurePolicy.retry" />
+            </div>
             <IssueForm ref="form" :save="save" @cancel="returnToList" @saved="returnToList" />
           </template>
         </Card>

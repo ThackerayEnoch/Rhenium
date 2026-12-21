@@ -965,6 +965,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/registration-policy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['auth_registration_policy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/contests': {
     parameters: {
       query?: never;
@@ -1309,6 +1325,22 @@ export interface paths {
       cookie?: never;
     };
     get: operations['config_list_public'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/system/feature-policy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['config_feature_policy'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1717,6 +1749,12 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_ConfigUpdateResult: {
+      code: components['schemas']['ErrorCode'];
+      data?: components['schemas']['SystemConfigDto'] | components['schemas']['ConfigWriteReceipt'];
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_ContestAnnouncementDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -1925,6 +1963,25 @@ export interface components {
         next_cursor?: number | null;
         /** Format: int64 */
         unresolved_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_FeatureDisabledDetails: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        feature: components['schemas']['Feature'];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_FeaturePolicy: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        allow_avatar_upload: boolean;
+        allow_issue_feedback: boolean;
+        allow_profile_update: boolean;
+        allow_submission: boolean;
       };
       message: string;
       trace_id: string;
@@ -2407,6 +2464,15 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_RegistrationPolicy: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        allow_register: boolean;
+        require_student_no: boolean;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_RejudgeResponse: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -2475,19 +2541,6 @@ export interface components {
       data?: {
         status: components['schemas']['JudgeStatus'];
         submit_id: components['schemas']['SubmissionId'];
-      };
-      message: string;
-      trace_id: string;
-    };
-    ApiResponse_SystemConfigDto: {
-      code: components['schemas']['ErrorCode'];
-      data?: {
-        description?: string | null;
-        is_public: boolean;
-        key: string;
-        updated_at: components['schemas']['UtcDateTime'];
-        updated_by?: null | components['schemas']['UserId'];
-        value: Record<string, never>;
       };
       message: string;
       trace_id: string;
@@ -2756,6 +2809,11 @@ export interface components {
         description?: string | null;
         is_public: boolean;
         key: string;
+        /**
+         * @description Canonical positive decimal revision issued for this configuration key.
+         * @example 1
+         */
+        revision: string;
         updated_at: components['schemas']['UtcDateTime'];
         updated_by?: null | components['schemas']['UserId'];
         value: Record<string, never>;
@@ -2810,6 +2868,11 @@ export interface components {
       id: components['schemas']['UserId'];
       nickname?: string | null;
       username?: string | null;
+    };
+    Banner: {
+      image_url: string;
+      link_url?: string | null;
+      title?: string | null;
     };
     BatchImportUserItem: {
       email?: string | null;
@@ -2912,6 +2975,12 @@ export interface components {
     CompileCheckerResponse: {
       compile_output?: string | null;
       ok: boolean;
+    };
+    ConfigUpdateResult:
+      | components['schemas']['SystemConfigDto']
+      | components['schemas']['ConfigWriteReceipt'];
+    ConfigWriteReceipt: {
+      key: string;
     };
     /** @enum {string} */
     ContestAccessMode: 'public' | 'protected' | 'private';
@@ -3207,6 +3276,7 @@ export interface components {
       | 'AUTH_FIRST_PASSWORD_REQUIRED'
       | 'PERM_FORBIDDEN'
       | 'PERM_RESOURCE_OWNERSHIP_REQUIRED'
+      | 'FEATURE_DISABLED'
       | 'USER_NOT_FOUND'
       | 'ROLE_NOT_FOUND'
       | 'USER_ALREADY_EXISTS'
@@ -3240,6 +3310,7 @@ export interface components {
       | 'NOTICE_NOT_FOUND'
       | 'NOTICE_ALREADY_EXISTS'
       | 'CONFIG_NOT_FOUND'
+      | 'CONFIG_REVISION_CONFLICT'
       | 'ISSUE_NOT_FOUND'
       | 'ERROR_LOG_NOT_FOUND';
     ErrorLogListDto: {
@@ -3250,8 +3321,22 @@ export interface components {
       /** Format: int64 */
       unresolved_count: number;
     };
+    /** @enum {string} */
+    Feature: 'avatar_upload' | 'profile_update' | 'submission' | 'issue_feedback';
+    FeatureDisabledDetails: {
+      feature: components['schemas']['Feature'];
+    };
+    FeaturePolicy: {
+      allow_avatar_upload: boolean;
+      allow_issue_feedback: boolean;
+      allow_profile_update: boolean;
+      allow_submission: boolean;
+    };
     FirstPasswordRequest: {
       new_password: string;
+    };
+    HomeBanners: {
+      items: components['schemas']['Banner'][];
     };
     HourlySubmissionTrendDto: {
       /** Format: int64 */
@@ -3803,6 +3888,10 @@ export interface components {
       nickname: string;
       username: string;
     };
+    RegistrationPolicy: {
+      allow_register: boolean;
+      require_student_no: boolean;
+    };
     RejudgeResponse: {
       failed_count: number;
       total_count: number;
@@ -3899,6 +3988,11 @@ export interface components {
     SetClarificationStatusRequest: {
       /** Format: int32 */
       status: number;
+    };
+    SiteBasic: {
+      footer?: string | null;
+      site_name: string;
+      subtitle?: string | null;
     };
     StorageHealthDto: {
       healthy: boolean;
@@ -4009,6 +4103,11 @@ export interface components {
       description?: string | null;
       is_public: boolean;
       key: string;
+      /**
+       * @description Canonical positive decimal revision issued for this configuration key.
+       * @example 1
+       */
+      revision: string;
       updated_at: components['schemas']['UtcDateTime'];
       updated_by?: null | components['schemas']['UserId'];
       value: Record<string, never>;
@@ -4143,6 +4242,12 @@ export interface components {
     };
     UpdateSystemConfigRequest: {
       description?: string | null;
+      /**
+       * @description Required for the four managed keys. Use the exact revision returned by an authorized read.
+       *     A supplied revision is a positive decimal string within the signed 64-bit range.
+       * @example 1
+       */
+      expected_revision?: string;
       is_public?: boolean | null;
       value: Record<string, never>;
     };
@@ -5677,12 +5782,31 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description Configuration values and revisions for callers with system_config:view */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           'application/json': components['schemas']['ApiResponse_Vec_SystemConfigDto'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description system_config:view required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
@@ -5702,12 +5826,58 @@ export interface operations {
       };
     };
     responses: {
+      /** @description Updated configuration row, or for a managed key and a caller with system_config:update but without system_config:view, a receipt containing only key */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_SystemConfigDto'];
+          'application/json': components['schemas']['ApiResponse_ConfigUpdateResult'];
+        };
+      };
+      /** @description VALIDATION_FAILED: invalid value or missing/invalid revision */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description system_config:update required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description CONFIG_NOT_FOUND: unknown configuration key */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description CONFIG_REVISION_CONFLICT: supplied revision is stale */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
@@ -6192,12 +6362,23 @@ export interface operations {
           'application/json': components['schemas']['ApiResponse_RegisteredUserDto'];
         };
       };
+      /** @description Invalid registration fields or required student number missing */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
       /** @description Registration disabled */
       403: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
       };
       /** @description User already exists */
       409: {
@@ -6205,6 +6386,48 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Registration policy unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  auth_registration_policy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective public registration flags */
+      200: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_RegistrationPolicy'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE: registration policy unreadable */
+      503: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
       };
     };
   };
@@ -6511,6 +6734,33 @@ export interface operations {
           'application/json': components['schemas']['ApiResponse_IssueDto'];
         };
       };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Normal session required, or FEATURE_DISABLED with feature=issue_feedback */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_FeatureDisabledDetails'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE: issue feedback policy unreadable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
     };
   };
   detail: {
@@ -6557,6 +6807,42 @@ export interface operations {
           'application/json': components['schemas']['ApiResponse_IssueDto'];
         };
       };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Normal session or edit permission required, or FEATURE_DISABLED for owner edits with feature=issue_feedback */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_FeatureDisabledDetails'];
+        };
+      };
+      /** @description ISSUE_NOT_FOUND under existing resource access rules */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE: issue feedback policy unreadable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
     };
   };
   comment: {
@@ -6580,6 +6866,42 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_IssueCommentDto'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Normal session required, or FEATURE_DISABLED for ordinary replies with feature=issue_feedback */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_FeatureDisabledDetails'];
+        };
+      };
+      /** @description ISSUE_NOT_FOUND under existing resource access rules */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE: issue feedback policy unreadable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
@@ -6792,7 +7114,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Problem or contest submission forbidden */
+      /** @description Problem or contest submission forbidden, or submissions disabled (FEATURE_DISABLED with feature=submission) */
       403: {
         headers: {
           [name: string]: unknown;
@@ -6820,7 +7142,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Judge task dispatch failed */
+      /** @description Submission policy unavailable or judge task dispatch failed */
       503: {
         headers: {
           [name: string]: unknown;
@@ -6962,6 +7284,57 @@ export interface operations {
       };
     };
   };
+  config_feature_policy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective self-service feature flags */
+      200: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_FeaturePolicy'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Normal authenticated session required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE: feature policy unreadable */
+      503: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
   tag_list_public: {
     parameters: {
       query?: {
@@ -7002,6 +7375,33 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_UploadMediaDto'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Normal session required, or FEATURE_DISABLED with feature=issue_feedback */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_FeatureDisabledDetails'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE: issue feedback policy unreadable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
@@ -7077,12 +7477,14 @@ export interface operations {
           'application/json': components['schemas']['EmptyResponse'];
         };
       };
-      /** @description Nickname permission required */
+      /** @description Nickname permission or normal session required, or profile updates disabled (FEATURE_DISABLED with feature=profile_update) */
       403: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['ApiResponse_FeatureDisabledDetails'];
+        };
       };
       /** @description Email already exists */
       409: {
@@ -7090,6 +7492,15 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Self-service policy unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
       };
     };
   };
@@ -7112,6 +7523,24 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_UploadMediaDto'];
+        };
+      };
+      /** @description Normal session required, or avatar upload disabled (FEATURE_DISABLED with feature=avatar_upload) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_FeatureDisabledDetails'];
+        };
+      };
+      /** @description Self-service policy unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };

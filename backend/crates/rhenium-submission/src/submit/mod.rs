@@ -24,11 +24,11 @@ pub(crate) use task::{load_cases, TaskMetadata};
         (status = 200, description = "Submission queued", body = ApiResponse<SubmitResponse>),
         (status = 400, description = "Invalid code or unsupported language"),
         (status = 401, description = "Authentication required"),
-        (status = 403, description = "Problem or contest submission forbidden"),
+        (status = 403, description = "Problem or contest submission forbidden, or submissions disabled (FEATURE_DISABLED with feature=submission)"),
         (status = 404, description = "Problem, contest or enabled testcase missing"),
         (status = 429, description = "Submission rate limit exceeded"),
         (status = 500, description = "Internal error"),
-        (status = 503, description = "Judge task dispatch failed")
+        (status = 503, description = "Submission policy unavailable or judge task dispatch failed")
     )
 )]
 pub async fn create_submission(

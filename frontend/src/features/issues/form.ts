@@ -1,4 +1,6 @@
 import { reactive, ref, toRef } from 'vue';
+import { ApiError } from '@/api/errors';
+import { useFeaturePolicy } from '@/features/policy/queries';
 import type { CreateIssue, Issue } from './api';
 import { issueError } from './api';
 import { useIssueImages } from './images';
@@ -6,6 +8,7 @@ import { useIssueImages } from './images';
 export function useIssueForm(
   initial: Issue | undefined,
   save: (value: CreateIssue) => Promise<boolean>,
+  manage = false,
 ) {
   const formData = reactive({
     title: initial?.title ?? '',
@@ -17,6 +20,7 @@ export function useIssueForm(
   const submitting = ref(false);
   const error = ref('');
   const images = useIssueImages();
+  const policy = useFeaturePolicy();
 
   function validateField(field: keyof typeof errors) {
     const text = formData[field];
@@ -44,6 +48,16 @@ export function useIssueForm(
       error.value = '最多选择 10 个标签。';
       return false;
     }
+    const policyStatus = policy.state('allow_issue_feedback').value;
+    const managerEdit = Boolean(initial && manage);
+    if (
+      (!managerEdit && policyStatus !== 'open') ||
+      (images.hasPending(formData.description) && policyStatus !== 'open')
+    ) {
+      error.value =
+        policyStatus === 'failed' ? '暂时无法读取反馈设置，请重试。' : '当前暂不允许提交问题反馈。';
+      return false;
+    }
     submitting.value = true;
     try {
       if (!(await images.upload(toRef(formData, 'description')))) return false;
@@ -56,6 +70,13 @@ export function useIssueForm(
         priority: formData.priority,
       });
     } catch (reason) {
+      if (
+        reason instanceof ApiError &&
+        reason.status === 403 &&
+        reason.code === 'FEATURE_DISABLED'
+      ) {
+        void policy.reject('allow_issue_feedback');
+      }
       error.value = issueError(reason, '无法保存反馈，请检查输入并重试。');
       return false;
     } finally {
@@ -63,5 +84,15 @@ export function useIssueForm(
     }
   }
 
-  return { formData, errors, error, submitting, images, validateField, submit };
+  return {
+    formData,
+    errors,
+    error,
+    submitting,
+    images,
+    policyStatus: policy.state('allow_issue_feedback'),
+    retryPolicy: policy.retry,
+    validateField,
+    submit,
+  };
 }

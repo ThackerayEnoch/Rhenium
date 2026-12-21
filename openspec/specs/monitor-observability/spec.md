@@ -22,16 +22,24 @@ Define Rhenium's administrative infrastructure health probing, unified dashboard
 - **THEN** it uses a dedicated temporary AMQP channel per queue rather than the shared publish channel so a missing queue error cannot disrupt task publication
 
 ### Requirement: Monitor overview endpoint aggregates timezone-aware dashboard metrics, verdicts, trends, and active contests
-`GET /api/admin/monitor/overview` MUST require `monitor:view`, validate `tz_offset_mins` (`-720..=840`, default `0`), bound combined age `<= 5s` (`<= 2s` local over `<= 3s` locked `(tz,day)` cache, both midnight-clamped; probes local), returning `summary` (users, online sessions, problems, contests, today/total submissions, `stuck_count`, judger/queue counts, unresolved errors), `today_verdicts` (all 13 `JudgeStatus`), `today_languages`, 24 zero-filled `hourly_trend`, and `active_contests`.
+
+`GET /api/admin/monitor/overview` MUST require `monitor:view`, validate `tz_offset_mins` (`-720..=840`, default `0`), and bound shared and local overview cache age to 5 seconds (at most 3 and 2 seconds respectively, both clamped to midnight). It MUST return summary counts, all 13 local-day verdicts, local-day languages, 24 rolling hourly buckets and active contests. Judger probes run independently of the aggregate cache.
 
 #### Scenario: Overview respects timezone offset and zero-fills 24 hourly buckets
 - **WHEN** an admin calls `GET /api/admin/monitor/overview?tz_offset_mins=480`
 - **THEN** today's submission, accepted, verdict, and language totals align to UTC+8 midnight via the shared locked aggregate without crossing midnight into stale previous-day data
-- **AND** `hourly_trend` returns exactly 24 ordered hourly buckets with zero counts for hours without submissions
+- **AND** `hourly_trend` returns the current hour and previous 23 hours as ordered timestamped buckets, with zeros for hours without submissions, even when the series crosses local midnight
+- **AND** `summary` includes users, online sessions, problems, contests, today and total submissions, `stuck_count`, Judger and queue counts, and unresolved errors
+- **AND** the response exposes all 13 `JudgeStatus` values as `today_verdicts`, languages as `today_languages`, hourly buckets as `hourly_trend`, and contests as `active_contests`
+- **AND** the locked shared cache is keyed by timezone offset and day
 
 #### Scenario: Out-of-range timezone offset is rejected
 - **WHEN** an admin calls `GET /api/admin/monitor/overview?tz_offset_mins=900`
 - **THEN** the endpoint returns HTTP 400 with `ErrorCode::ValidationFailed`
+
+#### Scenario: Queue sampling is unavailable
+- **WHEN** other overview sources succeed and task-queue sampling fails
+- **THEN** the response reports a null pending queue length and preserves the other available values
 
 ### Requirement: Stuck-submission watchdog detects stale intermediate submissions using updated_at and Redis progress cross-checking
 `GET /api/admin/monitor/stuck-submissions` MUST require `monitor:view`, validate `threshold_secs` (`30..=86400`, default `300`) and `limit` (`1..=200`, default `50`), and query intermediate submissions (`status IN (5, 6, 7)`) whose `updated_at` exceeds `threshold_secs` oldest-first. It MUST NOT use `created_at`, and MUST cross-check candidates via one Redis `MGET` against `JudgeStatusCache`, excluding entries whose matching `submission_judge_version` refreshed within `threshold_secs`.

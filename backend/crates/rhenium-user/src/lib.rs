@@ -81,6 +81,7 @@ where
     Router::new()
         .route("/login", axum::routing::post(auth::login))
         .route("/register", axum::routing::post(auth::register))
+        .route("/registration-policy", get(config::registration_policy))
         .route("/logout", axum::routing::post(auth::logout))
 }
 

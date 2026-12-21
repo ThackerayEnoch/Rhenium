@@ -111,7 +111,12 @@ pub async fn detail(
 ) -> AppResult<ApiResponse<dto::IssueDetailDto>> {
     Ok(ApiResponse::ok(service::detail(pool, actor, id).await?))
 }
-#[utoipa::path(post,operation_id = "issue_create", path="/api/issues",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),request_body=dto::CreateIssueRequest,responses((status=201,body=ApiResponse<dto::IssueDto>)))]
+#[utoipa::path(post,operation_id = "issue_create", path="/api/issues",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),request_body=dto::CreateIssueRequest,responses(
+    (status=201,body=ApiResponse<dto::IssueDto>),
+    (status=401,body=crate::shared::EmptyResponse,description="Authentication required"),
+    (status=403,body=ApiResponse<crate::config::FeatureDisabledDetails>,description="Normal session required, or FEATURE_DISABLED with feature=issue_feedback"),
+    (status=503,body=crate::shared::EmptyResponse,description="SERVICE_UNAVAILABLE: issue feedback policy unreadable")
+))]
 pub async fn create(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,
@@ -124,7 +129,13 @@ pub async fn create(
         )),
     ))
 }
-#[utoipa::path(put,operation_id = "issue_update", path="/api/issues/{id}",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path)),request_body=dto::UpdateIssueRequest,responses((status=200,body=ApiResponse<dto::IssueDto>)))]
+#[utoipa::path(put,operation_id = "issue_update", path="/api/issues/{id}",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path)),request_body=dto::UpdateIssueRequest,responses(
+    (status=200,body=ApiResponse<dto::IssueDto>),
+    (status=401,body=crate::shared::EmptyResponse,description="Authentication required"),
+    (status=403,body=ApiResponse<crate::config::FeatureDisabledDetails>,description="Normal session or edit permission required, or FEATURE_DISABLED for owner edits with feature=issue_feedback"),
+    (status=404,body=crate::shared::EmptyResponse,description="ISSUE_NOT_FOUND under existing resource access rules"),
+    (status=503,body=crate::shared::EmptyResponse,description="SERVICE_UNAVAILABLE: issue feedback policy unreadable")
+))]
 pub async fn update(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,
@@ -148,7 +159,13 @@ pub async fn remove(
     service::remove(pool, actor, id, ip_address).await?;
     Ok(ApiResponse::empty())
 }
-#[utoipa::path(post,path="/api/issues/{id}/comments",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path)),request_body=dto::CreateCommentRequest,responses((status=201,body=ApiResponse<dto::IssueCommentDto>)))]
+#[utoipa::path(post,path="/api/issues/{id}/comments",tag="issue_tracker",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("id"=IssueId,Path)),request_body=dto::CreateCommentRequest,responses(
+    (status=201,body=ApiResponse<dto::IssueCommentDto>),
+    (status=401,body=crate::shared::EmptyResponse,description="Authentication required"),
+    (status=403,body=ApiResponse<crate::config::FeatureDisabledDetails>,description="Normal session required, or FEATURE_DISABLED for ordinary replies with feature=issue_feedback"),
+    (status=404,body=crate::shared::EmptyResponse,description="ISSUE_NOT_FOUND under existing resource access rules"),
+    (status=503,body=crate::shared::EmptyResponse,description="SERVICE_UNAVAILABLE: issue feedback policy unreadable")
+))]
 pub async fn comment(
     State(pool): State<PgPool>,
     CurrentUser(actor): CurrentUser,

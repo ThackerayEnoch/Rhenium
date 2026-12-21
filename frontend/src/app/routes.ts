@@ -40,6 +40,7 @@ export function createAppRouter(
     };
   });
 
+  routes.push({ path: '/admin/system-settings', redirect: { name: 'AdminSiteBasics' } });
   const router = createRouter({ history, routes });
   router.beforeEach(async (to, from) => {
     await auth.initialize();

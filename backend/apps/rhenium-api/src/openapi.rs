@@ -154,6 +154,8 @@ impl Modify for SecurityAddon {
         issue::remove,
         issue::comment,
         issue::remove_comment,
+        config::registration_policy,
+        config::feature_policy,
         config::list_public,
         config::list_admin,
         config::update,
@@ -297,6 +299,13 @@ impl Modify for SecurityAddon {
         issue::dto::IssueCommentDto,
         issue::dto::IssueDetailDto,
         config::dto::SystemConfigDto,
+        config::dto::ConfigWriteReceipt,
+        config::dto::ConfigUpdateResult,
+        config::dto::RegistrationPolicy,
+        config::dto::FeaturePolicy,
+        config::dto::SiteBasic,
+        config::dto::HomeBanners,
+        config::dto::Banner,
         config::dto::UpdateSystemConfigRequest,
         config::dto::PublicSystemConfigResponse,
         upload::dto::UploadMediaDto,
@@ -329,159 +338,5 @@ impl Modify for SecurityAddon {
 pub struct ApiDoc;
 
 #[cfg(test)]
-mod tests {
-    use super::{ApiDoc, SecurityAddon};
-    use serde_json::Value;
-    use utoipa::{Modify, OpenApi};
-
-    #[test]
-    fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
-        let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
-        let mut operation_counts = std::collections::HashMap::<&str, usize>::new();
-        let mut monitor_ids = std::collections::HashSet::new();
-        for (path, item) in document["paths"].as_object().unwrap() {
-            for (method, operation) in item.as_object().unwrap() {
-                if !matches!(
-                    method.as_str(),
-                    "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "trace"
-                ) {
-                    continue;
-                }
-                let id = operation["operationId"].as_str().unwrap();
-                assert!(!id.is_empty(), "empty operationId for {method} {path}");
-                *operation_counts.entry(id).or_default() += 1;
-                assert_eq!(
-                    operation_counts[id], 1,
-                    "duplicate operationId {id} for {method} {path}"
-                );
-                if path.starts_with("/api/admin/monitor/") {
-                    assert!(id.starts_with("monitor_"), "{method} {path}");
-                    assert!(monitor_ids.insert(id), "duplicate monitor operationId {id}");
-                }
-            }
-        }
-        assert_eq!(operation_counts.values().sum::<usize>(), 112);
-        assert_eq!(monitor_ids.len(), 8);
-        for id in monitor_ids {
-            assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
-        }
-        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
-        for (path, id) in [
-            ("/api/admin/problems/compile-spj", "compile_spj"),
-            (
-                "/api/admin/problems/compile-interactive",
-                "compile_interactive",
-            ),
-        ] {
-            let operation = &document["paths"][path]["post"];
-            assert_eq!(operation["operationId"], id, "POST {path}");
-            assert_eq!(operation["security"], protected, "POST {path}");
-            assert_eq!(operation_counts[id], 1, "checker operationId {id} collides");
-        }
-    }
-
-    #[test]
-    fn security_schemes_and_operation_requirements_are_declared() {
-        let document: Value = serde_json::to_value(ApiDoc::openapi()).expect("OpenAPI serializes");
-        assert_eq!(
-            document["components"]["securitySchemes"]["bearer_auth"]["type"],
-            "http"
-        );
-        assert_eq!(
-            document["components"]["securitySchemes"]["bearer_auth"]["scheme"],
-            "bearer"
-        );
-        assert_eq!(
-            document["components"]["securitySchemes"]["cookie_auth"]["type"],
-            "apiKey"
-        );
-        assert_eq!(
-            document["components"]["securitySchemes"]["cookie_auth"]["in"],
-            "cookie"
-        );
-        assert_eq!(
-            document["components"]["securitySchemes"]["cookie_auth"]["name"],
-            "Authorization"
-        );
-        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
-        let public_paths = ["/api/auth/login", "/api/auth/register", "/api/auth/logout"];
-        let paths = document["paths"].as_object().unwrap();
-        for path in public_paths {
-            assert!(paths[path]["post"].is_object(), "POST {path}");
-        }
-        for (path, methods) in paths {
-            for (method, operation) in methods.as_object().unwrap() {
-                if method == "post" && public_paths.contains(&path.as_str()) {
-                    assert!(operation.get("security").is_none(), "{method} {path}");
-                } else {
-                    assert_eq!(operation["security"], protected, "{method} {path}");
-                }
-            }
-        }
-        assert!(document["paths"].get("/api/user/ping").is_none());
-        assert!(document["paths"].get("/api/contest/ping").is_none());
-        assert!(document["components"]["schemas"]
-            .get("ContestSummaryDto")
-            .is_none());
-        assert!(document["components"]["schemas"]
-            .get("UserProfileDto")
-            .is_none());
-        let operation_count: usize = document["paths"]
-            .as_object()
-            .unwrap()
-            .values()
-            .map(|path| path.as_object().unwrap().len())
-            .sum();
-        assert_eq!(document["paths"].as_object().unwrap().len(), 91);
-        assert_eq!(operation_count, 112);
-        let list = &paths["/api/admin/ip-strategies"]["get"];
-        assert_eq!(list["security"], protected);
-        assert_eq!(list["operationId"], "list_ip_strategies");
-        let put = &paths["/api/admin/users/{id}/ip-strategy"]["put"];
-        assert_eq!(put["security"], protected);
-        assert!(put["responses"]["409"].is_object());
-        let batch = &paths["/api/admin/users/import"]["post"]["responses"];
-        assert!(batch["201"]["headers"]["Cache-Control"].is_object());
-        assert!(batch["400"].is_object() && batch["403"].is_object() && batch["409"].is_object());
-        let first_change = &paths["/api/users/me/password/first"]["put"]["responses"];
-        assert!(first_change["200"]["headers"]["Set-Cookie"].is_object());
-        assert!(paths["/api/users/me"]["get"]["responses"]["403"].is_object());
-        let schemas = &document["components"]["schemas"];
-        assert_eq!(
-            schemas["BatchImportUsersRequest"]["properties"]["initial_password"]["writeOnly"],
-            true
-        );
-        assert!(schemas["LoginUserDto"]["properties"]["first_password_required"].is_object());
-        assert!(document["paths"].get("/api/admin/monitor/ping").is_none());
-    }
-
-    #[test]
-    fn submission_operations_declare_exact_security_alternatives() {
-        let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
-        let paths = &document["paths"];
-        let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
-        for path in [
-            "/api/submissions",
-            "/api/submissions/{id}",
-            "/api/submissions/{id}/status",
-        ] {
-            assert_eq!(paths[path]["get"]["security"], protected, "GET {path}");
-        }
-        for path in ["/api/submissions", "/api/admin/rejudge"] {
-            assert_eq!(paths[path]["post"]["security"], protected, "POST {path}");
-        }
-        assert!(paths.get("/api/submission/ping").is_none());
-        let schemas = document["components"]["schemas"].as_object().unwrap();
-        assert!(!schemas.contains_key("JudgeTaskMessage"));
-        assert!(!schemas.contains_key("Value"));
-    }
-
-    #[test]
-    fn security_addon_creates_components_when_document_has_none() {
-        let mut document = utoipa::openapi::OpenApiBuilder::new().build();
-        SecurityAddon.modify(&mut document);
-        let components = document.components.expect("security components");
-        assert!(components.security_schemes.contains_key("bearer_auth"));
-        assert!(components.security_schemes.contains_key("cookie_auth"));
-    }
-}
+#[path = "openapi/tests.rs"]
+mod tests;

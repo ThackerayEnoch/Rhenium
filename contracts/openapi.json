@@ -2812,11 +2812,31 @@
         "operationId": "config_list_admin",
         "responses": {
           "200": {
-            "description": "",
+            "description": "Configuration values and revisions for callers with system_config:view",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_Vec_SystemConfigDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "system_config:view required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
                 }
               }
             }
@@ -2860,11 +2880,61 @@
         },
         "responses": {
           "200": {
-            "description": "",
+            "description": "Updated configuration row, or for a managed key and a caller with system_config:update but without system_config:view, a receipt containing only key",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_SystemConfigDto"
+                  "$ref": "#/components/schemas/ApiResponse_ConfigUpdateResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: invalid value or missing/invalid revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "system_config:update required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CONFIG_NOT_FOUND: unknown configuration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFIG_REVISION_CONFLICT: supplied revision is stale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
                 }
               }
             }
@@ -3650,11 +3720,84 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid registration fields or required student number missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
           "403": {
-            "description": "Registration disabled"
+            "description": "Registration disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
           },
           "409": {
             "description": "User already exists"
+          },
+          "503": {
+            "description": "Registration policy unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/registration-policy": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_registration_policy",
+        "responses": {
+          "200": {
+            "description": "Effective public registration flags",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RegistrationPolicy"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: registration policy unreadable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -4325,6 +4468,36 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Normal session required, or FEATURE_DISABLED with feature=issue_feedback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeatureDisabledDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: issue feedback policy unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4409,6 +4582,46 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Normal session or edit permission required, or FEATURE_DISABLED for owner edits with feature=issue_feedback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeatureDisabledDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ISSUE_NOT_FOUND under existing resource access rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: issue feedback policy unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4454,6 +4667,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_IssueCommentDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Normal session required, or FEATURE_DISABLED for ordinary replies with feature=issue_feedback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeatureDisabledDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ISSUE_NOT_FOUND under existing resource access rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: issue feedback policy unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
                 }
               }
             }
@@ -4846,7 +5099,7 @@
             "description": "Authentication required"
           },
           "403": {
-            "description": "Problem or contest submission forbidden"
+            "description": "Problem or contest submission forbidden, or submissions disabled (FEATURE_DISABLED with feature=submission)"
           },
           "404": {
             "description": "Problem, contest or enabled testcase missing"
@@ -4858,7 +5111,7 @@
             "description": "Internal error"
           },
           "503": {
-            "description": "Judge task dispatch failed"
+            "description": "Submission policy unavailable or judge task dispatch failed"
           }
         },
         "security": [
@@ -5005,6 +5258,80 @@
         ]
       }
     },
+    "/api/system/feature-policy": {
+      "get": {
+        "tags": [
+          "system_configuration"
+        ],
+        "operationId": "config_feature_policy",
+        "responses": {
+          "200": {
+            "description": "Effective self-service feature flags",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeaturePolicy"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Normal authenticated session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: feature policy unreadable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/tags": {
       "get": {
         "tags": [
@@ -5069,6 +5396,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_UploadMediaDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Normal session required, or FEATURE_DISABLED with feature=issue_feedback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeatureDisabledDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: issue feedback policy unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
                 }
               }
             }
@@ -5194,10 +5551,27 @@
             }
           },
           "403": {
-            "description": "Nickname permission required"
+            "description": "Nickname permission or normal session required, or profile updates disabled (FEATURE_DISABLED with feature=profile_update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeatureDisabledDetails"
+                }
+              }
+            }
           },
           "409": {
             "description": "Email already exists"
+          },
+          "503": {
+            "description": "Self-service policy unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5233,6 +5607,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_UploadMediaDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Normal session required, or avatar upload disabled (FEATURE_DISABLED with feature=avatar_upload)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeatureDisabledDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Self-service policy unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
                 }
               }
             }
@@ -6560,6 +6954,35 @@
           }
         }
       },
+      "ApiResponse_ConfigUpdateResult": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SystemConfigDto"
+              },
+              {
+                "$ref": "#/components/schemas/ConfigWriteReceipt"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_ContestAnnouncementDto": {
         "type": "object",
         "required": [
@@ -7428,6 +7851,79 @@
                 "format": "int64"
               }
             }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_FeatureDisabledDetails": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "feature"
+            ],
+            "properties": {
+              "feature": {
+                "$ref": "#/components/schemas/Feature"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_FeaturePolicy": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "allow_avatar_upload",
+              "allow_profile_update",
+              "allow_submission",
+              "allow_issue_feedback"
+            ],
+            "properties": {
+              "allow_avatar_upload": {
+                "type": "boolean"
+              },
+              "allow_issue_feedback": {
+                "type": "boolean"
+              },
+              "allow_profile_update": {
+                "type": "boolean"
+              },
+              "allow_submission": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
           },
           "message": {
             "type": "string"
@@ -9282,6 +9778,41 @@
           }
         }
       },
+      "ApiResponse_RegistrationPolicy": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "allow_register",
+              "require_student_no"
+            ],
+            "properties": {
+              "allow_register": {
+                "type": "boolean"
+              },
+              "require_student_no": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_RejudgeResponse": {
         "type": "object",
         "required": [
@@ -9567,64 +10098,6 @@
               },
               "submit_id": {
                 "$ref": "#/components/schemas/SubmissionId"
-              }
-            }
-          },
-          "message": {
-            "type": "string"
-          },
-          "trace_id": {
-            "type": "string"
-          }
-        }
-      },
-      "ApiResponse_SystemConfigDto": {
-        "type": "object",
-        "required": [
-          "code",
-          "message",
-          "trace_id"
-        ],
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/ErrorCode"
-          },
-          "data": {
-            "type": "object",
-            "required": [
-              "key",
-              "value",
-              "is_public",
-              "updated_at"
-            ],
-            "properties": {
-              "description": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "is_public": {
-                "type": "boolean"
-              },
-              "key": {
-                "type": "string"
-              },
-              "updated_at": {
-                "$ref": "#/components/schemas/UtcDateTime"
-              },
-              "updated_by": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/UserId"
-                  }
-                ]
-              },
-              "value": {
-                "type": "object"
               }
             }
           },
@@ -10657,7 +11130,8 @@
                 "key",
                 "value",
                 "is_public",
-                "updated_at"
+                "updated_at",
+                "revision"
               ],
               "properties": {
                 "description": {
@@ -10671,6 +11145,12 @@
                 },
                 "key": {
                   "type": "string"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "Canonical positive decimal revision issued for this configuration key.",
+                  "example": "1",
+                  "pattern": "^[1-9][0-9]{0,18}$"
                 },
                 "updated_at": {
                   "$ref": "#/components/schemas/UtcDateTime"
@@ -10889,6 +11369,30 @@
             ]
           }
         }
+      },
+      "Banner": {
+        "type": "object",
+        "required": [
+          "image_url"
+        ],
+        "properties": {
+          "image_url": {
+            "type": "string"
+          },
+          "link_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "BatchImportUserItem": {
         "type": "object",
@@ -11375,6 +11879,28 @@
             "type": "boolean"
           }
         }
+      },
+      "ConfigUpdateResult": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SystemConfigDto"
+          },
+          {
+            "$ref": "#/components/schemas/ConfigWriteReceipt"
+          }
+        ]
+      },
+      "ConfigWriteReceipt": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ContestAccessMode": {
         "type": "string",
@@ -12445,6 +12971,7 @@
           "AUTH_FIRST_PASSWORD_REQUIRED",
           "PERM_FORBIDDEN",
           "PERM_RESOURCE_OWNERSHIP_REQUIRED",
+          "FEATURE_DISABLED",
           "USER_NOT_FOUND",
           "ROLE_NOT_FOUND",
           "USER_ALREADY_EXISTS",
@@ -12478,6 +13005,7 @@
           "NOTICE_NOT_FOUND",
           "NOTICE_ALREADY_EXISTS",
           "CONFIG_NOT_FOUND",
+          "CONFIG_REVISION_CONFLICT",
           "ISSUE_NOT_FOUND",
           "ERROR_LOG_NOT_FOUND"
         ]
@@ -12512,6 +13040,50 @@
           }
         }
       },
+      "Feature": {
+        "type": "string",
+        "enum": [
+          "avatar_upload",
+          "profile_update",
+          "submission",
+          "issue_feedback"
+        ]
+      },
+      "FeatureDisabledDetails": {
+        "type": "object",
+        "required": [
+          "feature"
+        ],
+        "properties": {
+          "feature": {
+            "$ref": "#/components/schemas/Feature"
+          }
+        }
+      },
+      "FeaturePolicy": {
+        "type": "object",
+        "required": [
+          "allow_avatar_upload",
+          "allow_profile_update",
+          "allow_submission",
+          "allow_issue_feedback"
+        ],
+        "properties": {
+          "allow_avatar_upload": {
+            "type": "boolean"
+          },
+          "allow_issue_feedback": {
+            "type": "boolean"
+          },
+          "allow_profile_update": {
+            "type": "boolean"
+          },
+          "allow_submission": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "FirstPasswordRequest": {
         "type": "object",
         "required": [
@@ -12520,6 +13092,21 @@
         "properties": {
           "new_password": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "HomeBanners": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Banner"
+            }
           }
         },
         "additionalProperties": false
@@ -14595,6 +15182,22 @@
           }
         }
       },
+      "RegistrationPolicy": {
+        "type": "object",
+        "required": [
+          "allow_register",
+          "require_student_no"
+        ],
+        "properties": {
+          "allow_register": {
+            "type": "boolean"
+          },
+          "require_student_no": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "RejudgeResponse": {
         "type": "object",
         "required": [
@@ -14987,6 +15590,30 @@
             "format": "int32"
           }
         }
+      },
+      "SiteBasic": {
+        "type": "object",
+        "required": [
+          "site_name"
+        ],
+        "properties": {
+          "footer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "StorageHealthDto": {
         "type": "object",
@@ -15381,7 +16008,8 @@
           "key",
           "value",
           "is_public",
-          "updated_at"
+          "updated_at",
+          "revision"
         ],
         "properties": {
           "description": {
@@ -15395,6 +16023,12 @@
           },
           "key": {
             "type": "string"
+          },
+          "revision": {
+            "type": "string",
+            "description": "Canonical positive decimal revision issued for this configuration key.",
+            "example": "1",
+            "pattern": "^[1-9][0-9]{0,18}$"
           },
           "updated_at": {
             "$ref": "#/components/schemas/UtcDateTime"
@@ -15933,6 +16567,12 @@
               "string",
               "null"
             ]
+          },
+          "expected_revision": {
+            "type": "string",
+            "description": "Required for the four managed keys. Use the exact revision returned by an authorized read.\nA supplied revision is a positive decimal string within the signed 64-bit range.",
+            "example": "1",
+            "pattern": "^[1-9][0-9]{0,18}$"
           },
           "is_public": {
             "type": [

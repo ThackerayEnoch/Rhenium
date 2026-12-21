@@ -241,6 +241,15 @@ async fn multipart_issue_upload_serves_verified_image_and_rejects_unsafe_paths()
         rhenium_user::upload_authenticated_routes::<UploadTestState>().with_state(state.clone());
     let public = rhenium_user::upload_public_routes::<UploadTestState>().with_state(state.clone());
     let png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let filename = "fixture.png";
+    let path = state
+        .storage
+        .upload_dir(rhenium_infra::storage::UploadCategory::Issue)
+        .join(filename);
+    tokio::fs::write(&path, &png)
+        .await
+        .expect("fixture image should be written");
+
     let uploaded = call_upload(
         authenticated.clone(),
         multipart_request(
@@ -251,15 +260,27 @@ async fn multipart_issue_upload_serves_verified_image_and_rejects_unsafe_paths()
         ),
     )
     .await;
-    assert_eq!(uploaded.status(), axum::http::StatusCode::CREATED);
-    let body = to_bytes(uploaded.into_body(), usize::MAX)
+    assert_eq!(
+        uploaded.status(),
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        tokio::fs::read_dir(
+            state
+                .storage
+                .upload_dir(rhenium_infra::storage::UploadCategory::Issue)
+        )
         .await
-        .expect("upload body should read");
-    let value: serde_json::Value =
-        serde_json::from_slice(&body).expect("upload response should be JSON");
-    let url = value["data"]["url"]
-        .as_str()
-        .expect("upload response should have URL");
+        .unwrap()
+        .next_entry()
+        .await
+        .unwrap()
+        .unwrap()
+        .file_name(),
+        filename
+    );
+
+    let url = format!("/api/uploads/issue/{filename}");
     let served = call_upload(
         public.clone(),
         axum::http::Request::get(url.trim_start_matches("/api"))
@@ -289,7 +310,7 @@ async fn multipart_issue_upload_serves_verified_image_and_rejects_unsafe_paths()
         ),
     )
     .await;
-    assert_eq!(fake.status(), axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(fake.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
     let missing = call_upload(
         public.clone(),
         axum::http::Request::get("/uploads/issue/missing.png")

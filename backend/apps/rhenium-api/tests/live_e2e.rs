@@ -1,5 +1,7 @@
 //! Ignored black-box HTTP/MQ journeys against an isolated, real API process.
 //! Run only with dedicated E2E infrastructure; the offline gate uses --no-run.
+#[path = "live_e2e/submission_policy_boundaries.rs"]
+mod submission_policy_boundaries;
 use reqwest::{header, Client, StatusCode};
 use rhenium_infra::mq::MqClient;
 use serde_json::{json, Value};
@@ -18,12 +20,18 @@ mod admin_batch;
 mod batch_boundaries;
 #[path = "live_e2e/ip_strategy.rs"]
 mod ip_strategy;
+#[path = "live_e2e/issue_policy.rs"]
+mod issue_policy;
 #[path = "live_e2e/journeys.rs"]
 mod journeys;
+#[path = "live_e2e/run.rs"]
+mod run;
 #[path = "live_e2e/submissions.rs"]
 mod submissions;
 #[path = "live_e2e/support.rs"]
 mod support;
+#[path = "live_e2e/system_config.rs"]
+mod system_config;
 use journeys::*;
 use support::*;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -33,36 +41,6 @@ const ADMIN_USERNAME: &str = "e2e_sysadmin";
 const ADMIN_PASSWORD: &str = "E2e-bootstrap-Password-42!";
 const STUDENT_USERNAME: &str = "e2e_student";
 const STUDENT_PASSWORD: &str = "E2e-student-Password-42!";
-
-#[test]
-#[ignore = "requires live PostgreSQL, Redis, and RabbitMQ"]
-fn live_runtime_user_and_submission_journeys() -> TestResult {
-    // Own the fixture before the first mutation. Both errors and assertion panics
-    // pass through awaited teardown while the runtime is still alive.
-    let runtime = tokio::runtime::Runtime::new()?;
-    let _guard = runtime.enter();
-    let mut fixture = Fixture::new()?;
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(90), fixture.prepare()).await??;
-            fixture.run().await
-        })
-    }));
-    let cleanup = runtime.block_on(fixture.cleanup());
-    runtime.shutdown_timeout(Duration::from_secs(2));
-    match outcome {
-        Ok(result) => {
-            result?;
-            cleanup
-        }
-        Err(panic) => {
-            if let Err(error) = cleanup {
-                eprintln!("isolated fixture cleanup failed: {error}");
-            }
-            std::panic::resume_unwind(panic)
-        }
-    }
-}
 
 struct Fixture {
     admin_db: PgPool,
@@ -99,12 +77,13 @@ impl Fixture {
             .max_connections(2)
             .acquire_timeout(REQUEST_TIMEOUT)
             .connect_lazy(&admin_url)?;
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let bind_addr = listener.local_addr()?;
+        let bind_addr = match env::var("E2E_API_BIND_ADDR") {
+            Ok(value) => value.parse()?,
+            Err(_) => TcpListener::bind("127.0.0.1:0")?.local_addr()?,
+        };
         if bind_addr.port() == 8080 {
             return Err("E2E must not bind port 8080".into());
         }
-        drop(listener);
         let amqp_base = env_or_default(
             "E2E_AMQP_BASE_URL",
             "amqp://rhenium:rhenium_mq_pass@127.0.0.1:5672",
@@ -166,6 +145,12 @@ impl Fixture {
             sqlx::raw_sql(AssertSqlSafe(sql)).execute(&database).await?;
         }
         batch_boundaries::upgrade_from_0007(&database).await?;
+        let settings =
+            tokio::fs::read_to_string(repo_path("db/migrations/0009_system_config_revisions.sql"))
+                .await?;
+        sqlx::raw_sql(AssertSqlSafe(settings))
+            .execute(&database)
+            .await?;
         let seed =
             tokio::fs::read_to_string(repo_path("db/seed/001_init_rbac_languages.sql")).await?;
         sqlx::raw_sql(AssertSqlSafe(seed))
@@ -312,12 +297,15 @@ impl Fixture {
         restart: bool,
         fixed: Option<&str>,
     ) -> TestResult<Child> {
+        Ok(self.api_command(bind_addr, restart, fixed).spawn()?)
+    }
+    fn api_command(&self, bind_addr: SocketAddr, restart: bool, fixed: Option<&str>) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rhenium-api"));
         command.current_dir(&self.data_dir).env_clear();
         if let Some(fixed) = fixed {
             command.env("ADMIN_BATCH_FIXED_INITIAL_PASSWORD", fixed);
         }
-        Ok(command
+        command
             .env("DATABASE_URL", &self.database_url)
             .env("REDIS_URL", &self.redis_url)
             .env("AMQP_URL", &self.rabbit_base_url)
@@ -336,9 +324,17 @@ impl Fixture {
                 },
             )
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?)
+            .stdout(if env::var_os("E2E_API_INHERIT_LOG").is_some() {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            })
+            .stderr(if env::var_os("E2E_API_INHERIT_LOG").is_some() {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            });
+        command
     }
     async fn wait_until_healthy(&self) -> TestResult {
         tokio::time::timeout(STARTUP_TIMEOUT, async {

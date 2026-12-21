@@ -55,6 +55,14 @@ async function setup(
     return reply(route, user);
   });
   await page.route('**/api/tags**', (route) => reply(route, [tag]));
+  await page.route('**/api/system/feature-policy', (route) =>
+    reply(route, {
+      allow_avatar_upload: true,
+      allow_profile_update: true,
+      allow_submission: true,
+      allow_issue_feedback: true,
+    }),
+  );
   await page.route('**/api/users/8', (route) => reply(route, { id: 8, nickname: 'Bob' }));
   await page.route('**/api/issues?**', (route) => {
     const query = new URL(route.request().url()).searchParams;
@@ -172,6 +180,72 @@ test('creation previews staged images, reuses partial upload successes, and retu
   expect(saved).toMatchObject({ title: '新反馈', priority: 0, tag_ids: [] });
   expect(JSON.stringify(saved)).toContain('/api/uploads/issue/first.png');
   expect(JSON.stringify(saved)).not.toContain('blob:');
+});
+
+test('server feature closure keeps issue draft and retries manually after reopening', async ({
+  page,
+}) => {
+  await setup(page);
+  let allowIssueFeedback = true;
+  let uploadCount = 0;
+  let saveCount = 0;
+  await page.unroute('**/api/system/feature-policy');
+  await page.route('**/api/system/feature-policy', (route) =>
+    reply(route, {
+      allow_avatar_upload: true,
+      allow_profile_update: true,
+      allow_submission: true,
+      allow_issue_feedback: allowIssueFeedback,
+    }),
+  );
+  await page.route('**/api/uploads/issue', (route) => {
+    uploadCount += 1;
+    if (!allowIssueFeedback)
+      return reply(route, { feature: 'issue_feedback' }, 403, 'FEATURE_DISABLED');
+    const filename =
+      route
+        .request()
+        .postData()
+        ?.match(/filename="([^"]+)"/)?.[1] ?? 'draft.png';
+    return reply(route, { url: `/api/uploads/issue/${filename}` }, 201);
+  });
+  await page.route('**/api/issues', (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    saveCount += 1;
+    if (!allowIssueFeedback)
+      return reply(route, { feature: 'issue_feedback' }, 403, 'FEATURE_DISABLED');
+    return reply(route, issue, 201);
+  });
+  await page.goto('/issues/new');
+  await page.getByLabel('标题', { exact: true }).fill('动态关闭反馈');
+  const editor = page.locator('#issue-create-editor');
+  await editor.getByRole('textbox').fill('草稿图片：');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9kAAAAASUVORK5CYII=',
+    'base64',
+  );
+  await editor.getByTitle('图片', { exact: true }).hover();
+  const chooser = page.waitForEvent('filechooser');
+  await editor.getByRole('menuitem', { name: '上传图片', exact: true }).click();
+  await (await chooser).setFiles({ name: 'dynamic.png', mimeType: 'image/png', buffer: png });
+  await expect(editor.getByRole('textbox')).toContainText('blob:');
+  allowIssueFeedback = false;
+  await page.getByRole('button', { name: '提交反馈' }).click();
+  await expect(page.locator('#issue-create').getByRole('alert')).toContainText('当前暂不允许');
+  expect(uploadCount).toBe(1);
+  expect(saveCount).toBe(0);
+  await expect(editor.getByRole('textbox')).toContainText('blob:');
+  allowIssueFeedback = true;
+  const retry = page.getByRole('button', { name: '重新读取设置' }).last();
+  await expect(retry).toBeVisible({ timeout: 3000 });
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: '提交反馈' }).click();
+  expect(uploadCount).toBe(2);
+  await page.getByRole('button', { name: '提交反馈' }).click();
+  expect(saveCount).toBeGreaterThanOrEqual(1);
+  await expect(page).toHaveURL('/issues');
 });
 
 test('guest comments return through login and hidden versus missing issues look the same', async ({

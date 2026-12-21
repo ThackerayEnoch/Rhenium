@@ -1,11 +1,32 @@
 use super::{checker_compile, health, http, openapi_json, AppState};
-use axum::{middleware, routing::get, Extension, Router};
+use axum::{
+    extract::{Request, State},
+    middleware,
+    middleware::Next,
+    response::{IntoResponse, Response},
+    routing::get,
+    Extension, Router,
+};
 use rhenium_auth::{
     optional_auth_middleware, perm, require_auth_middleware, require_permission_middleware,
     SessionStore,
 };
 use rhenium_core::AppResult;
-use rhenium_infra::config::HttpConfig;
+use rhenium_infra::{config::HttpConfig, db::PgPool};
+
+async fn submission_feature_gate(
+    State(pool): State<PgPool>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Err(error) =
+        rhenium_user::config::require_feature(&pool, rhenium_user::config::Feature::Submission)
+            .await
+    {
+        return error.into_response();
+    }
+    next.run(request).await
+}
 
 pub(super) fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Router> {
     let governance = http::HttpGovernance::from_config(
@@ -14,6 +35,10 @@ pub(super) fn build_router(app_state: AppState, http_config: &HttpConfig) -> App
         app_state.metrics.clone(),
     )?;
     let sessions = app_state.sessions.clone();
+    let submissions =
+        rhenium_submission::submission_authenticated_routes::<AppState>().route_layer(
+            middleware::from_fn_with_state(app_state.pool.clone(), submission_feature_gate),
+        );
     let tiers = RouteTiers {
         public: Router::new()
             .route("/health", get(health))
@@ -50,10 +75,7 @@ pub(super) fn build_router(app_state: AppState, http_config: &HttpConfig) -> App
             )
             .nest("/api/admin", rhenium_problem::admin_routes::<AppState>())
             .nest("/api/admin", checker_compile::admin_routes::<AppState>())
-            .nest(
-                "/api",
-                rhenium_submission::submission_authenticated_routes::<AppState>(),
-            )
+            .nest("/api", submissions)
             .nest("/api/admin", rhenium_submission::admin_routes::<AppState>())
             .nest(
                 "/api",

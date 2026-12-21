@@ -1,5 +1,7 @@
 import { onScopeDispose, ref } from 'vue';
 import { renderSafeMarkdown } from '@/features/portal/markdown';
+import { ApiError } from '@/api/errors';
+import { useFeaturePolicy } from '@/features/policy/queries';
 import { issueError, uploadIssueImage } from './api';
 
 export function isIssueImage(src: string) {
@@ -13,6 +15,7 @@ export function renderIssueMarkdown(source: string) {
 export function useIssueImages() {
   const files = new Map<string, File>();
   const error = ref('');
+  const policy = useFeaturePolicy();
   let revision = 0;
 
   function stage(filesToStage: File[], callback: (urls: string[]) => void) {
@@ -30,10 +33,14 @@ export function useIssueImages() {
     callback(urls);
   }
 
+  function referencedFiles(content: string) {
+    return [...files].filter(([url]) => content.includes(url));
+  }
+
   async function upload(content: { value: string }) {
     error.value = '';
     const current = revision;
-    for (const [url, file] of files) {
+    for (const [url, file] of referencedFiles(content.value)) {
       if (!content.value.includes(url)) continue;
       try {
         const result = await uploadIssueImage(file);
@@ -43,6 +50,13 @@ export function useIssueImages() {
         URL.revokeObjectURL(url);
         files.delete(url);
       } catch (reason) {
+        if (
+          reason instanceof ApiError &&
+          reason.status === 403 &&
+          reason.code === 'FEATURE_DISABLED'
+        ) {
+          void policy.reject('allow_issue_feedback');
+        }
         if (revision === current) error.value = issueError(reason, '图片上传失败，请重试。');
         return false;
       }
@@ -63,6 +77,7 @@ export function useIssueImages() {
     stage,
     upload,
     clear,
+    hasPending: (content: string) => referencedFiles(content).length > 0,
     error,
     render: (source: string) => renderSafeMarkdown(source, isIssueImage, (url) => files.has(url)),
   };

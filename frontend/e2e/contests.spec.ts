@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { components } from '../src/api/generated/schema';
+import { mockOpenFeaturePolicy } from './fixtures/open-policy';
 
 type Contest = components['schemas']['ContestOverviewDto'];
 const user = {
@@ -238,6 +239,7 @@ test('upcoming contest locks participants and allows authorized staff to preview
 test('sequence zero opens the contest statement and scopes the submit and cursor query', async ({
   page,
 }) => {
+  await mockOpenFeaturePolicy(page);
   await mockContest(page);
   await page.route('**/api/submissions', (route) => {
     expect(route.request().postDataJSON()).toEqual({

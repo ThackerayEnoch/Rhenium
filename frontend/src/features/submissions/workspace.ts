@@ -2,6 +2,7 @@ import { computed, inject, shallowReactive, watch, type InjectionKey } from 'vue
 import type { EditorState } from '@codemirror/state';
 import { ApiError } from '@/api/errors';
 import type { AuthSession } from '@/features/auth/session';
+import { rejectSubmissionPolicy, submissionPolicyStatus } from '@/features/policy/queries';
 import { submitCode, type Language, type SubmissionStatus } from './api';
 
 interface Draft {
@@ -25,6 +26,8 @@ function submissionError(error: unknown) {
       return '该题目不支持此语言。';
     case 'PROBLEM_TESTCASE_MISSING':
       return '该题目暂无可用测试点。';
+    case 'FEATURE_DISABLED':
+      return '当前暂不允许提交评测。';
     default:
       return error.message;
   }
@@ -63,7 +66,12 @@ export function createSubmissionWorkspace(auth: AuthSession) {
   ) {
     const key = draftKey(problemId, contestId);
     const draft = drafts.get(key);
-    if (!draft || activeUser.value === undefined || draft.submitting) return;
+    const policyStatus = submissionPolicyStatus(auth);
+    if (!draft || activeUser.value === undefined || draft.submitting || policyStatus !== 'open') {
+      if (draft && policyStatus === 'closed') draft.error = '当前暂不允许提交评测。';
+      if (draft && policyStatus === 'failed') draft.error = '暂时无法读取提交设置，请重试。';
+      return;
+    }
     const language = languages.find((choice) => choice.id === draft.language);
     if (!language || !draft.code.trim() || draft.code.includes('\0')) {
       draft.error = '请选择语言并输入有效源代码。';
@@ -75,8 +83,6 @@ export function createSubmissionWorkspace(auth: AuthSession) {
     }
     draft.submitting = true;
     draft.error = undefined;
-    draft.result = undefined;
-    draft.resultOpen = false;
     try {
       const { submit_id, status } = await submitCode({
         problem_id: problemId,
@@ -85,10 +91,15 @@ export function createSubmissionWorkspace(auth: AuthSession) {
         code: draft.code,
       });
       if (drafts.get(key) !== draft) return;
+      draft.result = undefined;
+      draft.resultOpen = false;
       draft.result = { submit_id, status };
       draft.resultOpen = true;
     } catch (error) {
       if (drafts.get(key) !== draft) return;
+      if (error instanceof ApiError && error.status === 403 && error.code === 'FEATURE_DISABLED') {
+        void rejectSubmissionPolicy(auth);
+      }
       draft.error = submissionError(error);
     } finally {
       draft.submitting = false;

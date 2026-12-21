@@ -5,6 +5,7 @@ pub use password::{__path_change_password, __path_first_password};
 pub use password::{change_password, first_password};
 
 use crate::auth::{load_permissions, load_role_badges, map_user_write_error};
+use crate::config::{require_feature, Feature, FeatureDisabledDetails};
 use crate::profile::dto::{
     CurrentUserDto, PublicUserProfileDto, UpdateMyProfileRequest, UserRankItemDto,
 };
@@ -125,7 +126,10 @@ async fn load_current_user(pool: &PgPool, id: UserId) -> AppResult<CurrentUserDt
 }
 
 #[utoipa::path(put, path = "/api/users/me", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = UpdateMyProfileRequest,
-    responses((status = 200, body = EmptyResponse), (status = 403, description = "Nickname permission required"), (status = 409, description = "Email already exists")))]
+    responses((status = 200, body = EmptyResponse),
+        (status = 403, body = ApiResponse<FeatureDisabledDetails>, description = "Nickname permission or normal session required, or profile updates disabled (FEATURE_DISABLED with feature=profile_update)"),
+        (status = 409, description = "Email already exists"),
+        (status = 503, body = EmptyResponse, description = "Self-service policy unavailable")))]
 pub async fn update_me(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,
@@ -173,6 +177,7 @@ async fn update_profile(
             if nickname_changed {
                 PolicyGuard::require_permission(&session, perm::USER_UPDATE_NICKNAME)?;
             }
+            require_feature(&mut **transaction, Feature::ProfileUpdate).await?;
             if let Some(patch) = request.profile {
                 patch.merge_into(&mut profile)?;
             }

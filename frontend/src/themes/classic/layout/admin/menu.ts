@@ -1,4 +1,5 @@
 import { computed } from 'vue';
+import { settingsGroups } from '@/features/admin/systemSettings/groups';
 import { useAuthSession } from '@/features/auth/injection';
 import { canOpenAdminPage, hasAdminPermission, type AdminPage } from '@/features/admin/access';
 
@@ -79,6 +80,7 @@ const sections: readonly AdminSection[] = [
     label: '系统设置',
     icon: 'pi pi-cog',
     items: [
+      ...settingsGroups.map(({ title, icon, page }) => ({ label: title, icon, page })),
       { label: '公告管理', icon: 'pi pi-megaphone', page: 'AdminNotices' },
       {
         label: '权限管理',
@@ -141,7 +143,15 @@ export function useAdminMenu() {
 
   const menu = computed(() => visibleItems(sections));
   const firstPage = computed(() => firstLeaf(menu.value));
-  return { menu, firstPage, trail: (page: unknown) => findTrail(menu.value, adminMenuPage(page)) };
+  const settingsLinks = computed(() =>
+    settingsGroups.filter(({ page }) => canOpenAdminPage(auth.state.user, page)),
+  );
+  return {
+    menu,
+    firstPage,
+    settingsLinks,
+    trail: (page: unknown) => findTrail(menu.value, adminMenuPage(page)),
+  };
 }
 
 export type { AdminMenuItem };

@@ -2,6 +2,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
+import { useFeaturePolicy } from '@/features/policy/queries';
 import { getPublicProfile } from '@/features/portal/api';
 import {
   commentOnIssue,
@@ -17,6 +18,7 @@ import { useIssueImages } from './images';
 export function useIssueDetail() {
   const route = useRoute();
   const auth = useAuthSession();
+  const featurePolicy = useFeaturePolicy();
   const user = computed(() => (auth.state.status === 'authenticated' ? auth.state.user : null));
   const id = computed(() => {
     const raw = route.params.issueId;
@@ -45,9 +47,18 @@ export function useIssueDetail() {
   const ownsOpenIssue = computed(() =>
     Boolean(user.value && issue.value && user.value.id === issue.value.user_id && !closed.value),
   );
-  const canEdit = computed(() => Boolean(issue.value && (manage.value || ownsOpenIssue.value)));
+  const feedbackStatus = featurePolicy.state('allow_issue_feedback');
+  const canEdit = computed(() =>
+    Boolean(
+      issue.value && (manage.value || (ownsOpenIssue.value && feedbackStatus.value === 'open')),
+    ),
+  );
   const canComment = computed(() =>
-    Boolean(user.value && issue.value && (!closed.value || manage.value)),
+    Boolean(
+      user.value &&
+      issue.value &&
+      (manage.value || (!closed.value && feedbackStatus.value === 'open')),
+    ),
   );
 
   let scope = 0;
@@ -128,6 +139,13 @@ export function useIssueDetail() {
     try {
       return (await action(issueId, isCurrent)) && isCurrent();
     } catch (reason) {
+      if (
+        reason instanceof ApiError &&
+        reason.status === 403 &&
+        reason.code === 'FEATURE_DISABLED'
+      ) {
+        void featurePolicy.reject('allow_issue_feedback');
+      }
       if (isCurrent()) error.value = issueError(reason, fallback);
       return false;
     } finally {
@@ -136,7 +154,15 @@ export function useIssueDetail() {
   }
 
   function update(body: IssueUpdate) {
-    if (!canEdit.value) return Promise.resolve(false);
+    if (!canEdit.value) {
+      if (!manage.value && feedbackStatus.value !== 'open') {
+        error.value =
+          feedbackStatus.value === 'failed'
+            ? '暂时无法读取反馈设置，请重试。'
+            : '当前暂不允许修改问题反馈。';
+      }
+      return Promise.resolve(false);
+    }
     return run(async (issueId, isCurrent) => {
       const updated = await updateIssue(issueId, body);
       if (isCurrent() && issue.value) issue.value = { ...updated, comments: issue.value.comments };
@@ -165,10 +191,22 @@ export function useIssueDetail() {
   }
 
   function submitComment() {
-    if (!canComment.value || !newComment.value.trim()) return Promise.resolve(false);
+    if (!canComment.value || !newComment.value.trim()) {
+      if (user.value && !manage.value && feedbackStatus.value !== 'open') {
+        error.value =
+          feedbackStatus.value === 'failed'
+            ? '暂时无法读取反馈设置，请重试。'
+            : '当前暂不允许提交问题反馈。';
+      }
+      return Promise.resolve(false);
+    }
     return run(async (issueId, isCurrent) => {
       if ([...newComment.value.trim()].length > 10_000 || newComment.value.includes('\0')) {
         error.value = '评论最多 10,000 个字符，且须符合反馈格式。';
+        return false;
+      }
+      if (images.hasPending(newComment.value) && feedbackStatus.value !== 'open') {
+        error.value = '当前暂不允许上传问题反馈图片。';
         return false;
       }
       if (!(await images.upload(newComment)) || !isCurrent()) return false;
@@ -197,6 +235,7 @@ export function useIssueDetail() {
     closed,
     canEdit,
     canComment,
+    feedbackStatus,
     ownsOpenIssue,
     update,
     remove,

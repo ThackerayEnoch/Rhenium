@@ -86,7 +86,12 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
     .await?;
 
     get(admin, f, "/api/system/config").await?;
-    get(admin, f, "/api/admin/system-configs").await?;
+    let rows = get(admin, f, "/api/admin/system-configs").await?;
+    let revision = rows["data"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["key"] == "site.basic"))
+        .and_then(|row| row["revision"].as_str())
+        .ok_or("site.basic revision missing")?;
     envelope(
         admin
             .put(format!(
@@ -94,6 +99,7 @@ pub(super) async fn admin_and_issues(f: &Fixture, admin: &Client, student: &Clie
                 f.base_url
             ))
             .json(&json!({
+                "expected_revision": revision,
                 "value": {
                     "site_name": "Rhenium E2E",
                     "subtitle": "Online Judge",

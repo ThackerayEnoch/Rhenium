@@ -6,6 +6,7 @@ import type { MegaMenuPassThroughOptions } from 'primevue/megamenu';
 import type { MenuItem } from 'primevue/menuitem';
 import StyleClass from 'primevue/styleclass';
 import { useAuthSession } from '@/features/auth/injection';
+import { useSitePresentation } from '@/features/site/sitePresentation';
 import { useLayout } from './layout';
 import { useAdminMenu } from './admin/menu';
 
@@ -14,6 +15,8 @@ const { toggleDarkMode, isDarkTheme } = useLayout();
 const auth = useAuthSession();
 const router = useRouter();
 const route = useRoute();
+const { presentation } = useSitePresentation();
+const siteName = computed(() => presentation.value.siteName ?? 'Rhenium');
 
 const activeMenu = computed(() => {
   switch (route.meta.pageId) {
@@ -121,9 +124,13 @@ async function logout() {
           class="layout-topbar-logo-container ml-3 relative flex items-center"
           style="width: 13rem"
         >
-          <RouterLink to="/" class="layout-topbar-logo flex items-center" aria-label="Rhenium 首页">
-            <img src="../assets/ujn.svg" alt="Logo" class="w-[21%] h-auto" />
-            <span class="ml-1">Rhenium</span>
+          <RouterLink
+            to="/"
+            class="layout-topbar-logo flex min-w-0 items-center"
+            :aria-label="`${siteName} 首页`"
+          >
+            <img src="../assets/ujn.svg" alt="Logo" class="w-[21%] h-auto shrink-0" />
+            <span class="ml-1 min-w-0 truncate" :title="siteName">{{ siteName }}</span>
             <div
               class="ml-0 h-4 w-[28.6px] text-xs whitespace-nowrap self-end"
               aria-hidden="true"
