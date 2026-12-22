@@ -611,10 +611,10 @@ fn task(mode: &str, case_mode: JudgeCaseMode, count: usize) -> InternalJudgeTask
 }
 
 #[test]
-fn language_limits_and_path_environment_match_all_seven_profiles() {
+fn language_limits_and_path_environment_match_catalog() {
     let config = config(None);
     let languages = LanguagesRegistry::load(&config).unwrap();
-    assert_eq!(languages.all().count(), 7);
+    assert_eq!(languages.all().count(), 12);
     for (name, time, memory) in [
         ("C++ 17", 1000, 256),
         ("C++ 20", 1000, 256),

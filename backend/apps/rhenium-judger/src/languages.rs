@@ -4,8 +4,19 @@ use serde::Deserialize;
 use std::{collections::HashMap, fs, path::Path};
 
 const EMBEDDED_LANGUAGES: &str = include_str!("../../../../config/languages.toml");
-const REQUIRED: [&str; 7] = [
-    "C++ 17", "C++ 20", "C 11", "Python 3", "Java 17", "Rust", "Go",
+const REQUIRED: [&str; 12] = [
+    "C++ 11",
+    "C++ 11 With O2",
+    "C++ 17",
+    "C++ 17 With O2",
+    "C++ 20",
+    "C++ 20 With O2",
+    "C 11",
+    "C 11 With O2",
+    "Python 3",
+    "Java 17",
+    "Rust",
+    "Go",
 ];
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -70,7 +81,7 @@ impl LanguagesRegistry {
         let parsed: LanguageFile = toml::from_str(&source).map_err(AppError::internal)?;
         if parsed.languages.len() != REQUIRED.len() {
             return Err(AppError::internal(
-                "language configuration must define exactly seven supported languages",
+                "language configuration must define exactly twelve supported languages",
             ));
         }
         let languages: HashMap<_, _> = parsed
@@ -82,7 +93,7 @@ impl LanguagesRegistry {
             || REQUIRED.iter().any(|name| !languages.contains_key(*name))
         {
             return Err(AppError::internal(
-                "language configuration must define all seven supported languages",
+                "language configuration must define all twelve supported languages",
             ));
         }
         for language in languages.values() {

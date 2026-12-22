@@ -49,7 +49,14 @@ impl JudgeExecutor {
     ) -> (InternalJudgeResult, bool) {
         let Some(language) = self.languages.get(&task.language_name).cloned() else {
             return (
-                self.finished(&task, node_id, JudgeStatus::SystemError, vec![], None, None),
+                self.finished(
+                    &task,
+                    node_id,
+                    JudgeStatus::SystemError,
+                    vec![],
+                    Some(format!("unsupported language: {}", task.language_name)),
+                    None,
+                ),
                 false,
             );
         };

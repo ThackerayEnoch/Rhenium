@@ -81,20 +81,39 @@ DEFAULT_ROLE_CODE_ALIASES: dict[str, str] = {
     "student": "user",
 }
 
-# Map common legacy language names (lowercased, spaces collapsed) to Rhenium seeded language names.
+# Keep these normalized keys in sync with 0010_expand_language_catalog.sql.
 DEFAULT_LANG_NAME_ALIASES: dict[str, str] = {
-    "c++": "C++ 17",
+    "c++": "C++ 11",
+    "cpp": "C++ 11",
+    "g++": "C++ 11",
+    "c++11": "C++ 11",
+    "c++ 11": "C++ 11",
+    "c++ with o2": "C++ 11 With O2",
+    "c++11 with o2": "C++ 11 With O2",
+    "c++ 11 with o2": "C++ 11 With O2",
+    "c++witho2": "C++ 11 With O2",
+    "c++11witho2": "C++ 11 With O2",
+    "c++14": "C++ 17",
+    "c++ 14": "C++ 17",
     "c++17": "C++ 17",
     "c++ 17": "C++ 17",
-    "g++": "C++ 17",
-    "c++ with o2": "C++ 17",
+    "c++17 with o2": "C++ 17 With O2",
+    "c++ 17 with o2": "C++ 17 With O2",
+    "c++17witho2": "C++ 17 With O2",
     "c++20": "C++ 20",
     "c++ 20": "C++ 20",
+    "c++20 with o2": "C++ 20 With O2",
+    "c++ 20 with o2": "C++ 20 With O2",
+    "c++20witho2": "C++ 20 With O2",
     "c": "C 11",
     "c11": "C 11",
     "c 11": "C 11",
     "gcc": "C 11",
-    "c with o2": "C 11",
+    "c with o2": "C 11 With O2",
+    "c11 with o2": "C 11 With O2",
+    "c 11 with o2": "C 11 With O2",
+    "cwitho2": "C 11 With O2",
+    "c11witho2": "C 11 With O2",
     "python": "Python 3",
     "python3": "Python 3",
     "python 3": "Python 3",
@@ -105,24 +124,9 @@ DEFAULT_LANG_NAME_ALIASES: dict[str, str] = {
     "go": "Go",
     "golang": "Go",
 }
-
-# Map legacy SPJ / interactive language names to Rhenium's `is_spj = true` languages
-# (config/languages.toml currently supports "C++ 17" and "C++ 20").
-DEFAULT_SPJ_LANG_ALIASES: dict[str, str] = {
-    "c++": "C++ 17",
-    "cpp": "C++ 17",
-    "g++": "C++ 17",
-    "c++11": "C++ 17",
-    "c++ 11": "C++ 17",
-    "c++14": "C++ 17",
-    "c++ 14": "C++ 17",
-    "c++17": "C++ 17",
-    "c++ 17": "C++ 17",
-    "c++ with o2": "C++ 17",
-    "c++ 17 with o2": "C++ 17",
-    "c++20": "C++ 20",
-    "c++ 20": "C++ 20",
-    "c++ 20 with o2": "C++ 20",
+CANONICAL_LANGUAGES = frozenset(DEFAULT_LANG_NAME_ALIASES.values())
+DEFAULT_SPJ_LANG_ALIASES = {
+    key: name for key, name in DEFAULT_LANG_NAME_ALIASES.items() if name.startswith("C++ ")
 }
 
 # Tables truncated when --truncate is enabled (preserves role, permission, role_permission,
@@ -173,7 +177,7 @@ CACHE_EPOCH_SINGLETON_SCOPES: tuple[str, ...] = (
     "issue_create",
 )
 
-# Required schema columns introduced across migrations 0001..0009 verified before loading.
+# Required schema columns introduced across migrations 0001..0010 verified before loading.
 REQUIRED_SCHEMA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("user_account", "must_change_initial_password"),
     ("problem", "judge_case_mode"),
@@ -370,7 +374,7 @@ def normalize_lang_key(name: str) -> str:
 
 
 def normalize_spj_language(raw: Any) -> tuple[str | None, bool]:
-    """Normalize legacy problem.spj_language (e.g. 'C++' -> 'C++ 17') for rhenium-judger.
+    """Normalize legacy problem.spj_language (e.g. 'C++' -> 'C++ 11') for rhenium-judger.
     Returns (normalized_value, was_changed).
     """
     cleaned = clean_trimmed(raw)
@@ -433,8 +437,18 @@ def copy_rows(
 # Phase 0: Target Schema Preflight Check
 # ---------------------------------------------------------------------------
 
+def require_canonical_languages(pg: psycopg.Connection) -> dict[str, int]:
+    with pg.cursor() as cur:
+        cur.execute("SELECT name, id FROM language WHERE is_enabled")
+        enabled = dict(cur.fetchall())
+    missing = CANONICAL_LANGUAGES - enabled.keys()
+    if missing:
+        raise RuntimeError("Missing or disabled canonical languages: " + ", ".join(sorted(missing)))
+    return {name: enabled[name] for name in sorted(CANONICAL_LANGUAGES)}
+
+
 def verify_target_schema(pg_dsn: str) -> None:
-    """Verify the target PostgreSQL database matches migrations 0001..0009."""
+    """Verify the target PostgreSQL database matches migrations 0001..0010."""
     with open_pg(pg_dsn) as pg:
         with pg.cursor() as cur:
             cur.execute(
@@ -453,9 +467,9 @@ def verify_target_schema(pg_dsn: str) -> None:
             ]
             if missing:
                 raise RuntimeError(
-                    "Target PostgreSQL schema is missing required columns/tables from migrations 0001..0009: "
+                    "Target PostgreSQL schema is missing required columns/tables from migrations 0001..0010: "
                     + ", ".join(missing)
-                    + ". Initialize with db/DB_init.sql (or apply db/migrations/0001..0009 + db/seed/001_init_rbac_languages.sql) first."
+                    + ". Initialize with db/DB_init.sql (or apply db/migrations/0001..0010 + db/seed/001_init_rbac_languages.sql) first."
                 )
 
             cur.execute(
@@ -471,6 +485,8 @@ def verify_target_schema(pg_dsn: str) -> None:
                     "Target system_config is missing default keys %s (expected from migration 0009).",
                     missing_keys,
                 )
+
+        require_canonical_languages(pg)
 
 
 # ---------------------------------------------------------------------------
@@ -524,6 +540,7 @@ def build_language_mappings(
     and auto-insert any unseen legacy language names so zero submissions or links are lost.
     """
     with open_pg(pg_dsn) as pg:
+        canonical_ids = require_canonical_languages(pg)
         with pg.cursor() as cur:
             cur.execute("SELECT id, name FROM language")
             # canonical lower key -> pg language id
@@ -539,8 +556,8 @@ def build_language_mappings(
         ) -> int:
             key = normalize_lang_key(raw_name)
             canonical = DEFAULT_LANG_NAME_ALIASES.get(key)
-            if canonical and normalize_lang_key(canonical) in pg_by_name:
-                return pg_by_name[normalize_lang_key(canonical)]
+            if canonical is not None:
+                return canonical_ids[canonical]
             if key in pg_by_name:
                 return pg_by_name[key]
 
@@ -609,11 +626,8 @@ def build_language_mappings(
                     if k not in lang_name_to_new:
                         lang_name_to_new[k] = ensure_pg_lang(lang_clean)
 
-    # Pre-populate aliases into lang_name_to_new for fast lookup
     for alias, canonical in DEFAULT_LANG_NAME_ALIASES.items():
-        ck = normalize_lang_key(canonical)
-        if ck in pg_by_name and alias not in lang_name_to_new:
-            lang_name_to_new[alias] = pg_by_name[ck]
+        lang_name_to_new[alias] = canonical_ids[canonical]
 
     log.info(
         "Language mappings ready: %d legacy IDs, %d language names",
@@ -1341,7 +1355,7 @@ def migrate_contest_language(
     def gen() -> Iterable[tuple[Any, ...]]:
         with open_mysql(mysql_cfg, streaming=True) as my:
             with my.cursor() as cur:
-                cur.execute("SELECT contest_id, language_id, create_time FROM `contest_language`")
+                cur.execute("SELECT contest_id, language_id, create_time FROM `contest_language` ORDER BY id")
                 for cid, old_lid, create_t in cur:
                     stats.source_rows += 1
                     new_lid = old_lid_to_new.get(int(old_lid))
@@ -1548,7 +1562,6 @@ def migrate_submission(
     t0 = time.monotonic()
     stats = MigrationStats("submission")
     now = datetime.now(timezone.utc)
-    fallback_lang_id = next(iter(lang_name_to_new.values()))
 
     def gen() -> Iterable[tuple[Any, ...]]:
         with open_mysql(mysql_cfg, streaming=True) as my:
@@ -1571,7 +1584,9 @@ def migrate_submission(
 
                     cid_val = int(cid) if (cid is not None and int(cid) > 0) else None
                     lang_key = normalize_lang_key(clean_trimmed(lang_name) or "Unknown")
-                    lang_id = lang_name_to_new.get(lang_key, fallback_lang_id)
+                    if lang_key not in lang_name_to_new:
+                        raise RuntimeError(f"Submission {sid} has an unmapped language: {lang_name!r}")
+                    lang_id = lang_name_to_new[lang_key]
 
                     code_s = clean_str(code) or ""
                     code_bytes = len(code_s.encode("utf-8"))

@@ -49,8 +49,8 @@ INSERT INTO language (name, description, compile_command, starter_code, is_spj, 
 VALUES
     (
         'C++ 17',
-        'GCC g++ 17 (-O2)',
-        '/usr/bin/g++ -DONLINE_JUDGE -O2 -std=c++17 {src} -o {exe}',
+        'GCC g++ 17',
+        '/usr/bin/g++ -DONLINE_JUDGE -std=c++17 {src} -o {exe}',
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
@@ -58,8 +58,8 @@ VALUES
     ),
     (
         'C++ 20',
-        'GCC g++ 20 (-O2)',
-        '/usr/bin/g++ -DONLINE_JUDGE -O2 -std=c++20 {src} -o {exe}',
+        'GCC g++ 20',
+        '/usr/bin/g++ -DONLINE_JUDGE -std=c++20 {src} -o {exe}',
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
@@ -67,8 +67,8 @@ VALUES
     ),
     (
         'C 11',
-        'GCC gcc 11 (-O2)',
-        '/usr/bin/gcc -DONLINE_JUDGE -O2 -std=c11 {src} -o {exe} -lm',
+        'GCC gcc 11',
+        '/usr/bin/gcc -DONLINE_JUDGE -std=c11 {src} -o {exe} -lm',
         E'#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n',
         FALSE,
         TRUE,
@@ -109,6 +109,51 @@ VALUES
         FALSE,
         TRUE,
         60
+    ),
+    (
+        'C++ 11',
+        'GCC g++ 11',
+        '/usr/bin/g++ -DONLINE_JUDGE -std=c++11 {src} -o {exe}',
+        E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+        TRUE,
+        TRUE,
+        5
+    ),
+    (
+        'C++ 11 With O2',
+        'GCC g++ 11 (-O2)',
+        '/usr/bin/g++ -DONLINE_JUDGE -O2 -std=c++11 {src} -o {exe}',
+        E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+        TRUE,
+        TRUE,
+        8
+    ),
+    (
+        'C++ 17 With O2',
+        'GCC g++ 17 (-O2)',
+        '/usr/bin/g++ -DONLINE_JUDGE -O2 -std=c++17 {src} -o {exe}',
+        E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+        TRUE,
+        TRUE,
+        12
+    ),
+    (
+        'C++ 20 With O2',
+        'GCC g++ 20 (-O2)',
+        '/usr/bin/g++ -DONLINE_JUDGE -O2 -std=c++20 {src} -o {exe}',
+        E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
+        TRUE,
+        TRUE,
+        17
+    ),
+    (
+        'C 11 With O2',
+        'GCC gcc 11 (-O2)',
+        '/usr/bin/gcc -DONLINE_JUDGE -O2 -std=c11 {src} -o {exe} -lm',
+        E'#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n',
+        FALSE,
+        TRUE,
+        22
     )
 ON CONFLICT (name) DO NOTHING;
 
