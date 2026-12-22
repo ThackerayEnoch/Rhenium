@@ -91,16 +91,23 @@ it('shows nicknames and historical language names with username and catalog fall
           language_id: 7,
           language_name: '',
         },
+        {
+          ...submission,
+          submit_id: 3,
+          language_id: 7,
+          language_name: 'C++ 11 With O2',
+        },
       ],
       has_more: false,
     },
-    '/api/languages': [{ id: 7, name: 'Python 3' }],
+    '/api/languages': [{ id: 7, name: 'C 11' }],
   });
   await vi.waitFor(() => {
     expect(page.querySelector('a[href="/users/5"]')?.textContent).toBe('Alice');
     expect(page.querySelector('a[href="/users/6"]')?.textContent).toBe('bob');
     expect(page.querySelector('a[href="/submissions/1"]')?.textContent).toBe(legacyLanguage);
-    expect(page.querySelector('a[href="/submissions/2"]')?.textContent).toBe('Python 3');
+    expect(page.querySelector('a[href="/submissions/2"]')?.textContent).toBe('C');
+    expect(page.querySelector('a[href="/submissions/3"]')?.textContent).toBe('C++ With O2');
   });
 });
 
@@ -128,6 +135,37 @@ it.each([
     });
     await vi.waitFor(() => {
       expect(page.textContent?.replace(/\s+/g, ' ')).toContain(`语言: ${expected} 作者:`);
+    });
+  },
+);
+
+it.each([
+  { name: 'C++ 11', label: 'C++', grammar: 'cpp' },
+  { name: 'C++ 11 With O2', label: 'C++ With O2', grammar: 'cpp' },
+  { name: 'C 11', label: 'C', grammar: 'c' },
+  { name: 'C 11 With O2', label: 'C With O2', grammar: 'c' },
+])(
+  'shows $label and highlights $grammar source in the details',
+  async ({ name, label, grammar }) => {
+    const detail: SubmissionDetail = {
+      ...submission,
+      language_name: name,
+      code: 'int main() { return 0; }',
+      can_view_code: true,
+      can_view_cases: false,
+      can_view_error: false,
+    };
+    const page = await mountStatus('/submissions/1', {
+      '/api/submissions/1': detail,
+      '/api/problems/9': { title: submission.problem_title },
+      '/api/users/5': { nickname: submission.nickname },
+      '/api/languages': [],
+    });
+    await vi.waitFor(() => {
+      expect(page.textContent?.replace(/\s+/g, ' ')).toContain(`语言: ${label} 作者:`);
+      expect(page.querySelector(`code.language-${grammar} .token.keyword`)?.textContent).toBe(
+        'int',
+      );
     });
   },
 );

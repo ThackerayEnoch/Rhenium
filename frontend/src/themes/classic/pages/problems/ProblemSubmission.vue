@@ -13,6 +13,7 @@ import ProgressSpinner from 'primevue/progressspinner';
 import { useToast } from 'primevue/usetoast';
 import type { Language } from '@/features/submissions/api';
 import { useFeaturePolicy } from '@/features/policy/queries';
+import { formatLanguageName } from '@/features/submissions/languageDisplay';
 import { isJudging, useSubmissionPolling } from '@/features/submissions/progress';
 import { useSubmissionWorkspace } from '@/features/submissions/workspace';
 import { formatMemory, statusClassMap, statusMap } from '../submissions/presentation';
@@ -42,6 +43,9 @@ const submitTrigger = ref<InstanceType<typeof Button>>();
 const lang = cpp();
 const extensions = shallowRef([oneDark]);
 const draft = computed(() => workspace.getDraft(problem.id, contestId));
+const languageOptions = computed(() =>
+  problem.languages.map((language) => ({ ...language, label: formatLanguageName(language.name) })),
+);
 const submissionStatus = computed(() => draft.value?.result);
 const showStatusDialog = computed({
   get: () => draft.value?.resultOpen ?? false,
@@ -87,7 +91,9 @@ function openEditor() {
   current.resultOpen = false;
   if (!problem.languages.some(({ id }) => current.language === id)) {
     current.language =
-      problem.languages.find(({ name }) => name === 'C++ 17')?.id ?? problem.languages[0]?.id;
+      problem.languages.find(({ name }) => name === 'C++ 11')?.id ??
+      problem.languages.find(({ name }) => name === 'C++ 17')?.id ??
+      problem.languages[0]?.id;
   }
   visible.value = true;
 }
@@ -223,13 +229,14 @@ function rememberEditor(state: EditorState) {
         <label for="submission-language" class="text-gray-600 font-medium">编程语言</label>
         <Dropdown
           v-model="draft.language"
-          :options="problem.languages"
-          option-label="name"
+          :options="languageOptions"
+          option-label="label"
           option-value="id"
           input-id="submission-language"
           placeholder="选择语言"
           class="w-48"
           :filter="true"
+          :filter-fields="['label', 'name']"
           required
         />
       </div>

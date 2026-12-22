@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import Card from 'primevue/card';
 import type { MonitorOverview } from '@/features/admin/monitorApi';
 import { timeLabel, unavailable } from '@/features/admin/monitorPresentation';
+import { formatLanguageName } from '@/features/submissions/languageDisplay';
 import DashboardChart from './DashboardChart.vue';
 
 const { data, currentDay } = defineProps<{ data: MonitorOverview; currentDay: boolean }>();
@@ -36,7 +37,7 @@ const languages = computed(() =>
     label:
       language.language_name === 'unknown'
         ? `未知语言 #${language.language_id}`
-        : language.language_name,
+        : formatLanguageName(language.language_name),
     values: [language.submission_count, language.accepted_count],
   })),
 );

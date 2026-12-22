@@ -128,7 +128,7 @@
           <label class="text-gray-500"><span class="text-red-500">*</span> 允许提交语言:</label>
           <div class="flex flex-wrap gap-4">
             <div
-              v-for="option in languageOptions"
+              v-for="option in languages.data.value ?? []"
               :key="option.id"
               class="flex items-center mr-2 gap-2"
             >
@@ -138,7 +138,7 @@
                 :value="option.id"
               />
               <label v-tooltip.top="option.description" :for="option.id.toString()">{{
-                option.name
+                formatLanguageName(option.name)
               }}</label>
             </div>
           </div>
@@ -350,6 +350,7 @@ import Panel from 'primevue/panel';
 import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import { renderProblemMarkdown } from '@/features/problems/markdown';
+import { formatLanguageName } from '@/features/submissions/languageDisplay';
 import { useProblemEditor } from '@/features/admin/problemEditor';
 import type { ProblemWrite } from '@/features/admin/problemApi';
 import { colorPalette } from './palette';
@@ -399,7 +400,6 @@ async function submit() {
   await save();
 }
 const { data: detailData, loading: detailLoading, error: detailError } = detail;
-const languageOptions = computed(() => languages.data.value ?? []);
 const viewError = computed(
   () =>
     detail.error.value ||

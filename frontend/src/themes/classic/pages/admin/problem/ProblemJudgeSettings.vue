@@ -146,8 +146,8 @@
           inputId="checker-language"
           aria-label="编译语言"
           v-model="draft.spj_language"
-          :options="spjLanguages"
-          option-label="name"
+          :options="checkerLanguageOptions"
+          option-label="label"
           option-value="name"
           class="w-full mt-2"
         />
@@ -182,7 +182,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import CodeMirror from 'vue-codemirror6';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { cpp } from '@codemirror/lang-cpp';
@@ -193,6 +193,7 @@ import Select from 'primevue/select';
 import ToggleSwitch from 'primevue/toggleswitch';
 import vTooltip from 'primevue/tooltip';
 import type { useProblemEditor } from '@/features/admin/problemEditor';
+import { formatLanguageName } from '@/features/submissions/languageDisplay';
 
 const { editor } = defineProps<{
   saveError?: string;
@@ -220,6 +221,9 @@ const {
   diagnostic,
   spjLanguages,
 } = editor;
+const checkerLanguageOptions = computed(() =>
+  spjLanguages.value.map((language) => ({ ...language, label: formatLanguageName(language.name) })),
+);
 const { busy: isCompiling } = compile;
 const judgeCodeDialogVisible = ref(false);
 const extensions = [oneDark];

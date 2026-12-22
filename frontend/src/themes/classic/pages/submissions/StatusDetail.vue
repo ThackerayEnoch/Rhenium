@@ -9,6 +9,7 @@ import { useToast } from 'primevue/usetoast';
 import type { JudgeStatus } from '@/features/submissions/api';
 import { useSubmissionLanguages } from '@/features/submissions/catalog';
 import { useSubmissionDetail } from '@/features/submissions/detail';
+import { formatLanguageName } from '@/features/submissions/languageDisplay';
 import { isJudging } from '@/features/submissions/progress';
 import AccessDenied from '../../components/AccessDenied.vue';
 import {
@@ -142,12 +143,12 @@ watchPostEffect(() => {
           运行时间: <span class="font-medium">{{ submission.time_ms }} ms </span> 运行内存:
           <span class="font-medium">{{ formatMemory(submission.memory_kb) }} </span> 代码长度:
           <span class="font-medium">{{ formatLength(submission.code_bytes) }}</span> 语言:
-          <span class="font-medium">{{ submissionLanguage }}</span> 作者:
+          <span class="font-medium">{{ formatLanguageName(submissionLanguage) }}</span> 作者:
           <span class="font-medium">{{ authorLabel }}</span>
         </p>
         <p v-else>
           题目: <span class="font-medium">{{ problemLabel }}</span> 语言:
-          <span class="font-medium">{{ submissionLanguage }}</span> 作者:
+          <span class="font-medium">{{ formatLanguageName(submissionLanguage) }}</span> 作者:
           <span class="font-medium">{{ authorLabel }}</span>
         </p>
       </div>

@@ -5,6 +5,7 @@ import PrimeVue from 'primevue/config';
 import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
 import { createAuthSession } from '@/features/auth/session';
+import type { Language } from '@/features/submissions/api';
 import ProblemEdit from './ProblemEdit.vue';
 
 vi.mock('md-editor-v3', () => ({ MdEditor: { render: () => null }, config: vi.fn() }));
@@ -33,10 +34,11 @@ const fetchResponse = vi.hoisted(() => {
   return mock;
 });
 
-const languages = [
-  { id: 1, name: 'C++', is_spj: true, sort_order: 0 },
-  { id: 2, name: 'C', is_spj: true, sort_order: 1 },
-  { id: 3, name: 'Python', is_spj: false, sort_order: 2 },
+const languages: Language[] = [
+  { id: 1, name: 'C++ 11', description: '编译标准 C++11', is_spj: true, sort_order: 0 },
+  { id: 2, name: 'C++ 11 With O2', is_spj: true, sort_order: 1 },
+  { id: 3, name: 'C++ 17', is_spj: true, sort_order: 2 },
+  { id: 4, name: 'Python 3', is_spj: false, sort_order: 3 },
 ];
 let app: App | undefined;
 let root: HTMLElement | undefined;
@@ -129,6 +131,24 @@ afterEach(() => {
 
 afterAll(() => vi.unstubAllGlobals());
 
+it('labels the allowed problem language checkbox and shows its original description', async () => {
+  fetchResponse.mockImplementation(async (request) =>
+    response(request.url.endsWith('/api/languages') ? languages : []),
+  );
+  const page = await mountEditor();
+  const label = await vi.waitFor(() => {
+    const element = page.querySelector('#problem-language_ids label[for="1"]');
+    if (!element) throw new Error('Missing language label');
+    return element;
+  });
+  label.dispatchEvent(new MouseEvent('mouseenter'));
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('编译标准 C++11'),
+  );
+  label.dispatchEvent(new MouseEvent('mouseleave'));
+  expect(label.textContent?.trim()).toBe('C++');
+});
+
 it('updates the parent draft and save button from the compile dialog while ignoring late output', async () => {
   let releaseCompile: ((result: Response) => void) | undefined;
   const pending = new Promise<Response>((resolve) => {
@@ -164,7 +184,7 @@ it('updates the parent draft and save button from the compile dialog while ignor
   await vi.waitFor(() => expect(dialog().textContent).toContain('编译成功'));
   expect(button(page, '保存').disabled).toBe(false);
 
-  await selectLanguage('C');
+  await selectLanguage('C++ With O2');
   expect(dialog().textContent).not.toContain('编译成功');
   expect(page.textContent).toContain('请先编译当前判题代码。');
   expect(saved).not.toHaveBeenCalled();
@@ -190,12 +210,62 @@ it('updates the parent draft and save button from the compile dialog while ignor
   button(page, '保存').click();
   await vi.waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
   const request = saved.mock.calls[0]?.[0];
-  expect(await request?.json()).toMatchObject({
+  const body: unknown = await request?.json();
+  expect(body).toMatchObject({
     judge_mode: 'spj',
-    spj_language: 'C',
+    spj_language: 'C++ 11 With O2',
     spj_code: 'draft three',
   });
 });
+
+it.each([
+  { mode: 'spj', label: 'C++', canonical: 'C++ 11' },
+  { mode: 'spj', label: 'C++ With O2', canonical: 'C++ 11 With O2' },
+  { mode: 'spj', label: 'C++ 17', canonical: 'C++ 17' },
+  { mode: 'interactive', label: 'C++', canonical: 'C++ 11' },
+  { mode: 'interactive', label: 'C++ With O2', canonical: 'C++ 11 With O2' },
+  { mode: 'interactive', label: 'C++ 17', canonical: 'C++ 17' },
+] satisfies { mode: 'spj' | 'interactive'; label: string; canonical: string }[])(
+  'compiles and saves $canonical in $mode mode when selecting $label',
+  async ({ mode, label, canonical }) => {
+    const checker = 'int main() {}';
+    const compiled = vi.fn<(request: Request) => void>();
+    const saved = vi.fn<(request: Request) => void>();
+    fetchResponse.mockImplementation(async (request) => {
+      const { pathname } = new URL(request.url, 'http://localhost');
+      if (pathname === `/api/admin/problems/compile-${mode}`) {
+        compiled(request);
+        return response({ ok: true });
+      }
+      if (pathname === '/api/admin/problems' && request.method === 'POST') {
+        saved(request);
+        return response({ id: 7 });
+      }
+      return response(pathname === '/api/languages' ? languages : []);
+    });
+    const page = await mountEditor();
+    await openChecker(page, mode);
+    editCode(checker);
+    await selectLanguage(label);
+    expect(dialog().querySelector('[aria-label="编译语言"]')?.textContent?.trim()).toBe(label);
+    button(dialog(), '编译').click();
+    await vi.waitFor(() => expect(dialog().textContent).toContain('编译成功'));
+    expect(compiled).toHaveBeenCalledTimes(1);
+    const compileBody: unknown = await compiled.mock.calls[0]?.[0].json();
+    expect(compileBody).toEqual({ code: checker, language: canonical });
+
+    button(dialog(), '确认').click();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    button(page, '保存').click();
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    const saveBody: unknown = await saved.mock.calls[0]?.[0].json();
+    expect(saveBody).toMatchObject({
+      judge_mode: mode,
+      spj_code: checker,
+      spj_language: canonical,
+    });
+  },
+);
 
 it('keeps the interactive editor available without exposing compilation to an editor who lacks permission', async () => {
   fetchResponse.mockImplementation(async (request) =>

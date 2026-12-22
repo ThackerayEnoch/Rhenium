@@ -110,7 +110,7 @@
               :disabled="!canEditCore"
             />
             <label v-tooltip.top="option.description" :for="`language-${option.id}`">{{
-              option.name
+              formatLanguageName(option.name)
             }}</label>
           </div>
         </div>
@@ -359,6 +359,7 @@ import CustomToggleButton from '../user/CustomToggleButton.vue';
 import { useAdminContestForm } from '@/features/admin/contestForm';
 import ContestLineupDialog from './ContestLineupDialog.vue';
 import { renderContestMarkdown } from '@/features/contests/markdown';
+import { formatLanguageName } from '@/features/submissions/languageDisplay';
 import { registerMarkdownPreview } from '@/themes/classic/components/markdownPreview';
 
 const route = useRoute();

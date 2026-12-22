@@ -7,6 +7,7 @@ import DataTable from 'primevue/datatable';
 import Paginator from 'primevue/paginator';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { useSubmissionCatalog, useSubmissionLanguages } from '@/features/submissions/catalog';
+import { formatLanguageName } from '@/features/submissions/languageDisplay';
 import {
   formatLength,
   formatMemory,
@@ -179,7 +180,11 @@ const pageReport = computed(() => {
               :to="{ name: 'Submission', params: { submissionId: slotProps.data.submit_id } }"
               class="text-blue-400 hover:text-blue-600 truncate"
             >
-              {{ slotProps.data.language_name || languageName(slotProps.data.language_id) }}
+              {{
+                formatLanguageName(
+                  slotProps.data.language_name || languageName(slotProps.data.language_id),
+                )
+              }}
             </RouterLink>
           </template>
         </Column>
