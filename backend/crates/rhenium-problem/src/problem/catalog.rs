@@ -303,7 +303,7 @@ pub(super) async fn detail(
     can_see_all: bool,
 ) -> AppResult<ProblemDetailDto> {
     let detail = static_detail(pool, cache, id).await?;
-    if detail.row.visibility == 2 && !can_see_all {
+    if detail.row.visibility != 1 && !can_see_all {
         return Err(AppError::biz(ErrorCode::ProblemHidden, "题目不可见"));
     }
     merge_detail(pool, id, actor_id, detail).await
@@ -454,8 +454,10 @@ pub(super) async fn admin_detail(
     let problem = merge_detail(pool, id, actor_id, detail).await?;
     let fields = sqlx::query_as::<_, AdminFields>(
         "SELECT spj_code, spj_language, created_by, updated_by,
-                ARRAY(SELECT language_id FROM problem_language
-                      WHERE problem_id=p.id ORDER BY language_id) AS language_ids,
+                ARRAY(SELECT pl.language_id FROM problem_language pl
+                      JOIN language l ON l.id=pl.language_id
+                      WHERE pl.problem_id=p.id AND l.is_enabled=TRUE
+                      ORDER BY pl.language_id) AS language_ids,
                 (SELECT COUNT(*) FROM problem_case WHERE problem_id=p.id) AS testcase_count
          FROM problem p WHERE id=$1",
     )

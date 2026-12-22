@@ -3,13 +3,13 @@ use crate::sandbox::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex as StdMutex,
     },
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 const MAX_ENTRIES: usize = 256;
 const MAX_BYTES: usize = 256 * 1024 * 1024;
@@ -24,9 +24,28 @@ struct CacheState {
     bytes: usize,
 }
 
+type InFlight = StdMutex<HashMap<[u8; 32], Arc<Notify>>>;
+
+struct InFlightGuard<'a> {
+    flights: &'a InFlight,
+    digest: [u8; 32],
+    notify: Arc<Notify>,
+}
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.flights
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.digest);
+        self.notify.notify_waiters();
+    }
+}
+
 pub struct RemoteFileCache {
     client: Arc<dyn SandboxClient>,
     state: Mutex<CacheState>,
+    in_flight: InFlight,
 }
 
 impl RemoteFileCache {
@@ -37,6 +56,7 @@ impl RemoteFileCache {
                 entries: VecDeque::new(),
                 bytes: 0,
             }),
+            in_flight: StdMutex::default(),
         }
     }
 
@@ -48,28 +68,45 @@ impl RemoteFileCache {
             ));
         }
         let digest: [u8; 32] = Sha256::digest(bytes).into();
-        if let Some(guard) = self.touch(digest).await {
-            return Ok(guard);
-        }
+        let leader = loop {
+            let mut state = self.state.lock().await;
+            if let Some(index) = state
+                .entries
+                .iter()
+                .position(|entry| entry.digest == digest)
+            {
+                if let Some(entry) = state.entries.remove(index) {
+                    let guard = Arc::clone(&entry.guard);
+                    state.entries.push_back(entry);
+                    return Ok(guard);
+                }
+            }
+            let wait = {
+                // Cache hits and leader election share the state lock. Never await
+                // or acquire state while holding the synchronous in-flight lock.
+                let mut flights = self
+                    .in_flight
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(notify) = flights.get(&digest) {
+                    Arc::clone(notify).notified_owned()
+                } else {
+                    let notify = Arc::new(Notify::new());
+                    flights.insert(digest, Arc::clone(&notify));
+                    break InFlightGuard {
+                        flights: &self.in_flight,
+                        digest,
+                        notify,
+                    };
+                }
+            };
+            drop(state);
+            wait.await;
+        };
 
         let uploaded_id = self.client.upload_file(bytes).await?;
         let guard = Arc::new(RemoteFileGuard::new(self.client.clone(), uploaded_id));
         let mut state = self.state.lock().await;
-        if let Some(index) = state
-            .entries
-            .iter()
-            .position(|entry| entry.digest == digest)
-        {
-            let entry = state.entries.remove(index).ok_or_else(|| {
-                SandboxError::new(SandboxErrorKind::InvalidInput, "remote cache state changed")
-            })?;
-            let cached = Arc::clone(&entry.guard);
-            state.entries.push_back(entry);
-            drop(state);
-            cleanup_if_unreferenced(guard).await;
-            return Ok(cached);
-        }
-
         state.bytes = state.bytes.saturating_add(bytes.len());
         state.entries.push_back(CachedFile {
             digest,
@@ -83,23 +120,12 @@ impl RemoteFileCache {
                 evicted.push(entry.guard);
             }
         }
+        drop(leader);
         drop(state);
         for guard in evicted {
             cleanup_if_unreferenced(guard).await;
         }
         Ok(guard)
-    }
-
-    async fn touch(&self, digest: [u8; 32]) -> Option<Arc<RemoteFileGuard>> {
-        let mut state = self.state.lock().await;
-        let index = state
-            .entries
-            .iter()
-            .position(|entry| entry.digest == digest)?;
-        let entry = state.entries.remove(index)?;
-        let guard = Arc::clone(&entry.guard);
-        state.entries.push_back(entry);
-        Some(guard)
     }
 
     pub async fn invalidate(&self, id: &str) {

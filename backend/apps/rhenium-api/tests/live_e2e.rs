@@ -141,6 +141,7 @@ impl Fixture {
             "db/migrations/0006_cache_version_epochs.sql",
             "db/migrations/0007_submission_user_problem_idx.sql",
             "db/migrations/0010_expand_language_catalog.sql",
+            "db/migrations/0011_normalize_problem_visibility.sql",
         ] {
             let sql = tokio::fs::read_to_string(repo_path(path)).await?;
             sqlx::raw_sql(AssertSqlSafe(sql)).execute(&database).await?;

@@ -98,6 +98,7 @@ pub struct HttpGoJudgeClient {
     token: String,
     default_timeout: Duration,
     permits: Arc<Semaphore>,
+    delete_permits: Arc<Semaphore>,
 }
 
 impl HttpGoJudgeClient {
@@ -127,6 +128,7 @@ impl HttpGoJudgeClient {
             token,
             default_timeout,
             permits: Arc::new(Semaphore::new(max_concurrency)),
+            delete_permits: Arc::new(Semaphore::new(max_concurrency.max(4))),
         })
     }
 
@@ -278,22 +280,41 @@ impl SandboxClient for HttpGoJudgeClient {
                     "invalid remote file id",
                 ));
             }
-            let _permit = self.permit().await?;
-            let response = self
-                .request(
-                    self.client
-                        .delete(format!("{}/file/{}", self.base_url, encode_id(id))),
+            let delete_timeout = Duration::from_secs(5).min(self.default_timeout);
+            tokio::time::timeout(delete_timeout, async {
+                let _permit = self
+                    .delete_permits
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| {
+                        SandboxError::new(
+                            SandboxErrorKind::InvalidInput,
+                            "go-judge cleanup concurrency limit is closed",
+                        )
+                    })?;
+                let response = self
+                    .request(self.client.delete(format!(
+                        "{}/file/{}",
+                        self.base_url,
+                        encode_id(id)
+                    )))
+                    .send()
+                    .await
+                    .map_err(transient)?;
+                if response.status() == reqwest::StatusCode::NOT_FOUND {
+                    Ok(())
+                } else {
+                    ensure_success("/file delete", response.status())
+                }
+            })
+            .await
+            .map_err(|_| {
+                SandboxError::new(
+                    SandboxErrorKind::Transient,
+                    "go-judge file cleanup timed out",
                 )
-                .timeout(self.default_timeout)
-                .send()
-                .await
-                .map_err(transient)?;
-            if response.status().is_success() || response.status() == reqwest::StatusCode::NOT_FOUND
-            {
-                Ok(())
-            } else {
-                ensure_success("/file delete", response.status())
-            }
+            })?
         })
     }
 

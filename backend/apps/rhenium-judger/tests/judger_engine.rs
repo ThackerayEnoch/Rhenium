@@ -2769,7 +2769,7 @@ async fn recovery_upload_failure_still_cleans_first_output_and_preserves_depende
 }
 
 #[tokio::test]
-async fn recovery_without_a_selected_dependency_leaves_output_cleanup_to_caller() {
+async fn recovery_without_a_selected_dependency_cleans_output_before_returning() {
     use rhenium_judger::sandbox::recovery::{run_with_recovery_owned, RecoveryData};
 
     let mock = Arc::new(MockSandbox::default());
@@ -2797,8 +2797,7 @@ async fn recovery_without_a_selected_dependency_leaves_output_cleanup_to_caller(
     .await
     .unwrap();
     assert_eq!(recovered.results[0].status, "File Error");
-    assert!(mock.deleted.lock().await.is_empty());
-    mock.delete_file("caller-output").await.unwrap();
+    assert!(recovered.results[0].file_ids.is_empty());
     assert_eq!(mock.deleted.lock().await.as_slice(), ["caller-output"]);
 }
 

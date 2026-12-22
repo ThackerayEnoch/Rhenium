@@ -44,3 +44,11 @@ Pre-plan reconnaissance against real `criyle/go-judge` (`@sha256:b003d18ac215fc0
 
 - **Positive**: Reliable nested cgroup v2 isolation across Docker and Podman; zero-surprise 7-language + `testlib.h` container builds; verified end-to-end dual-hop authentication (`Cookie/Bearer → X-Internal-Token → Authorization: Bearer`); full container build and adversarial verification evidence.
 - **Trade-offs**: Custom `go-judge` image is larger (~1–1.5 GB) due to full 7-language toolchains; public high-adversary deployments require VM/host-level separation for the `go-judge` service.
+
+## Amendment (2026-12-22)
+
+- Use the container's disk-backed `ES_DIR=/var/lib/go-judge` with mode `0700` and retain zero testcase mounts. Replace the previous one-hour in-memory filestore setting with a default `ES_FILE_TIMEOUT=10m`. Compose shares `GO_JUDGE_FILE_TIMEOUT` between go-judge and the judger. Use a Go duration with an `s`, `m`, or `h` unit in Compose, for example `600s`. Bare integer seconds are accepted only by the standalone native judger.
+- The minimum timeout is `61s`. The checker cache TTL is the smaller of four fifths of the file timeout (rounded down) and the timeout minus 60 seconds. The default TTL is 480 seconds.
+- The dev/infra defaults are a `2g` container hard limit, four concurrent runs, and a `1536MiB` Go soft memory limit. Production defaults are `4g`, eight runs, and `3GiB`, with independent production overrides. Render the effective settings with a dedicated production env file and migrate overrides for memory, process limits, and concurrency to `GO_JUDGE_PROD_*` and `JUDGER_PROD_MAX_CONCURRENCY` before cutover.
+- For high-memory problems, budget the container hard `mem_limit` above concurrent peak task memory plus runtime headroom, including any Java memory compensation. Set the Go soft `GOMEMLIMIT` for the Go runtime separately and leave room within the container limit for sandbox processes. A task actually allocating 2048 MiB needs more than a `2g` container even at concurrency one.
+- Verify the disk filestore and the complete 3,000-submission rejudge in an isolated environment before declaring the OOM fix verified. The original privileged-container risk assessment and production host isolation requirement still apply.

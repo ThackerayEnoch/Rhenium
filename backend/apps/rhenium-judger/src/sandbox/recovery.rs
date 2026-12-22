@@ -105,7 +105,14 @@ pub async fn run_with_recovery_owned(
         }
     }
     if selected.is_empty() {
-        return first.map(|results| RecoveredRun {
+        let mut results = first?;
+        for guard in temporary_output_guards(client, request, &results) {
+            guard.cleanup_best_effort().await;
+        }
+        for result in &mut results {
+            result.file_ids.clear();
+        }
+        return Ok(RecoveredRun {
             results,
             request: request.clone(),
             guards: Vec::new(),

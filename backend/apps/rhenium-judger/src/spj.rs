@@ -43,11 +43,21 @@ pub struct CheckerCache {
     client: Arc<dyn SandboxClient>,
 }
 
+pub fn checker_cache_ttl(file_timeout_secs: u64) -> Duration {
+    // This is floor(4 * timeout / 5), without overflowing for large timeouts.
+    let four_fifths = file_timeout_secs - file_timeout_secs.div_ceil(5);
+    Duration::from_secs(four_fifths.min(file_timeout_secs.saturating_sub(60)))
+}
+
 impl CheckerCache {
     pub fn new(client: Arc<dyn SandboxClient>) -> Self {
+        Self::with_file_timeout_secs(client, 600)
+    }
+
+    pub fn with_file_timeout_secs(client: Arc<dyn SandboxClient>, file_timeout_secs: u64) -> Self {
         let cache = Cache::builder()
             .max_capacity(128)
-            .time_to_live(Duration::from_secs(3000))
+            .time_to_live(checker_cache_ttl(file_timeout_secs))
             .async_eviction_listener(|_, value: CompiledChecker, _| cleanup_evicted(value).boxed())
             .build();
         Self { cache, client }

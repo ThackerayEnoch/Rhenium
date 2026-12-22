@@ -33,7 +33,7 @@ pub(super) async fn cached_view(
                         .map_err(AppError::internal)?
                         .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
                 let can_see_all = PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL);
-                if visibility == 2 && !can_see_all {
+                if visibility != 1 && !can_see_all {
                     return Err(AppError::biz(ErrorCode::ProblemHidden, "题目不可见"));
                 }
                 Ok(can_see_all)
@@ -76,64 +76,89 @@ pub(crate) async fn cached_owner(
 }
 
 pub fn validate_problem(input: &ProblemWrite) -> AppResult<ProblemWrite> {
+    use crate::shared::validation_error;
+
+    let title = input.title.trim();
+    if !(1..=128).contains(&title.chars().count()) || title.contains('\0') {
+        return Err(validation_error(
+            "题目标题不能为空，不能包含非法字符，且不超过 128 个字符",
+        ));
+    }
     let display_id = input
         .display_id
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
-    let invalid_text = |value: Option<&str>| value.is_some_and(|text| text.contains('\0'));
-    if input.title.trim().is_empty()
-        || input.title.trim().chars().count() > 128
-        || input.title.contains('\0')
-        || display_id.is_some_and(|value| {
-            value.len() > 32
-                || !value.is_ascii()
-                || !value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-        })
-        || !matches!(input.visibility, 1 | 2)
-        || !matches!(input.judge_mode.as_str(), "default" | "spj" | "interactive")
-        || !(100..=30_000).contains(&input.time_limit_ms)
-        || !(16..=2_048).contains(&input.memory_limit_mb)
-        || !(16..=2_048).contains(&input.stack_limit_mb)
-        || input.examples.len() > 20
+    if display_id.is_some_and(|value| {
+        value.len() > 32
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    }) {
+        return Err(validation_error(
+            "展示编号仅支持字母、数字、下划线和连字符，且不超过 32 个字符",
+        ));
+    }
+    if !matches!(input.visibility, 1 | 2) {
+        return Err(validation_error("题目可见性必须为公开(1)或隐藏(2)"));
+    }
+    if !matches!(input.judge_mode.as_str(), "default" | "spj" | "interactive") {
+        return Err(validation_error("判题模式无效"));
+    }
+    if !(100..=30_000).contains(&input.time_limit_ms) {
+        return Err(validation_error("时间限制需在 100 至 30000 ms 之间"));
+    }
+    if !(16..=2_048).contains(&input.memory_limit_mb) {
+        return Err(validation_error("内存限制需在 16 至 2048 MiB 之间"));
+    }
+    if !(16..=2_048).contains(&input.stack_limit_mb) {
+        return Err(validation_error("栈限制需在 16 至 2048 MiB 之间"));
+    }
+    if input.examples.len() > 20
         || input.examples.iter().any(|example| {
             example.input.len() > 65_536
                 || example.output.len() > 65_536
                 || example.input.contains('\0')
                 || example.output.contains('\0')
         })
-        || input.language_ids.is_empty()
-        || input.language_ids.len() > 50
-        || input.tag_ids.len() > 20
-        || input
-            .description
-            .as_deref()
-            .is_some_and(|value| value.contains('\0'))
-        || input
-            .input_desc
-            .as_deref()
-            .is_some_and(|value| value.contains('\0'))
-        || input
-            .output_desc
-            .as_deref()
-            .is_some_and(|value| value.contains('\0'))
-        || input
-            .hint
-            .as_deref()
-            .is_some_and(|value| value.contains('\0'))
-        || input
-            .spj_code
-            .as_deref()
-            .is_some_and(|value| value.len() > 65_536 || value.contains('\0'))
-        || invalid_text(input.spj_language.as_deref())
-        || input
-            .spj_language
-            .as_deref()
-            .is_some_and(|value| value.chars().count() > 16)
     {
-        return Err(crate::shared::validation_error("invalid problem fields"));
+        return Err(validation_error(
+            "样例数量不能超过 20 组，且单组输入输出各自不超过 64 KiB",
+        ));
+    }
+    if !(1..=50).contains(&input.language_ids.len()) {
+        return Err(validation_error("请至少选择 1 种且不超过 50 种编程语言"));
+    }
+    if input.tag_ids.len() > 20 {
+        return Err(validation_error("标签数量不能超过 20 个"));
+    }
+    if [
+        &input.description,
+        &input.input_desc,
+        &input.output_desc,
+        &input.hint,
+    ]
+    .into_iter()
+    .filter_map(|value| value.as_deref())
+    .any(|value| value.contains('\0'))
+    {
+        return Err(validation_error("题面内容不能包含非法字符"));
+    }
+    if input
+        .spj_code
+        .as_deref()
+        .is_some_and(|value| value.len() > 65_536 || value.contains('\0'))
+    {
+        return Err(validation_error(
+            "判题程序代码不能超过 64 KiB 且不能包含非法字符",
+        ));
+    }
+    if input
+        .spj_language
+        .as_deref()
+        .is_some_and(|value| value.chars().count() > 16 || value.contains('\0'))
+    {
+        return Err(validation_error("判题程序语言长度不能超过 16 个字符"));
     }
     if input.judge_mode != "default"
         && (input
@@ -145,14 +170,14 @@ pub fn validate_problem(input: &ProblemWrite) -> AppResult<ProblemWrite> {
                 .as_deref()
                 .is_none_or(|language| language.trim().is_empty()))
     {
-        return Err(crate::shared::validation_error("SPJ fields are required"));
+        return Err(validation_error("请填写判题程序代码并选择编译语言"));
     }
     let mut output = input.clone();
     if output.judge_mode == "default" {
         output.spj_code = None;
         output.spj_language = None;
     }
-    output.title = input.title.trim().to_owned();
+    output.title = title.to_owned();
     output.display_id = display_id.map(str::to_owned);
     output.language_ids.sort_unstable();
     output.language_ids.dedup();
@@ -208,7 +233,7 @@ async fn validate_references(
     .await
     .map_err(AppError::internal)?;
     if !tags_valid {
-        return Err(crate::shared::validation_error("invalid tag references"));
+        return Err(crate::shared::validation_error("包含不存在的标签"));
     }
     Ok(())
 }
@@ -232,7 +257,7 @@ async fn check_spj_language(
         Ok(())
     } else {
         Err(crate::shared::validation_error(
-            "SPJ language is not enabled",
+            "所选判题程序语言未启用或不支持特判",
         ))
     }
 }
@@ -332,7 +357,7 @@ pub(super) async fn update(
             old_ranks.push((id, tag));
         }
     }
-    if old_visibility == 2 && request.visibility == 1 {
+    if old_visibility != 1 && request.visibility == 1 {
         let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM contest_problem cp JOIN contest c ON c.id=cp.contest_id WHERE cp.problem_id=$1 AND c.is_visible=TRUE AND c.end_time>NOW())").bind(id).fetch_one(&mut *tx).await.map_err(AppError::internal)?;
         if active {
             return Err(AppError::biz(

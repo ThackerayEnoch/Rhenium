@@ -1030,7 +1030,7 @@ def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
                         clean_str(outp),
                         parse_problem_examples(inp_ex, out_ex),
                         clean_str(hint),
-                        int(auth if auth is not None else 1),
+                        1 if auth == 1 else 2,
                         jm,
                         jcm,
                         clean_str(spj_code),

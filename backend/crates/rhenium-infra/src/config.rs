@@ -206,6 +206,7 @@ pub struct GoJudgeConfig {
     pub url: String,
     pub token: String,
     pub http_timeout_secs: u64,
+    pub file_timeout_secs: u64,
 }
 impl std::fmt::Debug for GoJudgeConfig {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -214,6 +215,7 @@ impl std::fmt::Debug for GoJudgeConfig {
             .field("url", &self.url)
             .field("token", &"[REDACTED]")
             .field("http_timeout_secs", &self.http_timeout_secs)
+            .field("file_timeout_secs", &self.file_timeout_secs)
             .finish()
     }
 }
@@ -223,18 +225,54 @@ impl Default for GoJudgeConfig {
             url: "http://127.0.0.1:5050".to_owned(),
             token: String::new(),
             http_timeout_secs: 180,
+            file_timeout_secs: Self::DEFAULT_FILE_TIMEOUT_SECS,
         }
     }
 }
 impl GoJudgeConfig {
+    const DEFAULT_FILE_TIMEOUT_SECS: u64 = 600;
+    // Go stores time.Duration as signed 64-bit nanoseconds.
+    const MAX_FILE_TIMEOUT_SECS: u64 = i64::MAX as u64 / 1_000_000_000;
+
     pub fn validate(&self) -> rhenium_core::AppResult<()> {
         if !is_http_url(&self.url) || self.http_timeout_secs == 0 {
             return Err(rhenium_core::AppError::internal(
                 "invalid go-judge configuration",
             ));
         }
+        if self.file_timeout_secs <= 60 {
+            return Err(rhenium_core::AppError::internal(
+                "GO_JUDGE_FILE_TIMEOUT must be at least 61 seconds",
+            ));
+        }
+        if self.file_timeout_secs > Self::MAX_FILE_TIMEOUT_SECS {
+            return Err(rhenium_core::AppError::internal(
+                "GO_JUDGE_FILE_TIMEOUT exceeds the go-judge duration range",
+            ));
+        }
         Ok(())
     }
+}
+
+fn parse_go_judge_file_timeout(raw: &str) -> rhenium_core::AppResult<u64> {
+    let (digits, seconds_per_unit) = match raw.as_bytes().last() {
+        Some(b's') => (&raw[..raw.len() - 1], 1),
+        Some(b'm') => (&raw[..raw.len() - 1], 60),
+        Some(b'h') => (&raw[..raw.len() - 1], 3600),
+        _ => (raw, 1),
+    };
+    if digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        if let Some(seconds) = digits
+            .parse::<u64>()
+            .ok()
+            .and_then(|amount| amount.checked_mul(seconds_per_unit))
+        {
+            return Ok(seconds);
+        }
+    }
+    Err(rhenium_core::AppError::internal(
+        "GO_JUDGE_FILE_TIMEOUT must be integer seconds or have an s, m, or h suffix",
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -905,6 +943,11 @@ impl JudgerConfig {
     }
 
     pub fn load_from_env() -> rhenium_core::AppResult<Self> {
+        if std::env::var_os("GO_JUDGE_FILE_TIMEOUT").is_some_and(|value| value.to_str().is_none()) {
+            return Err(rhenium_core::AppError::internal(
+                "GO_JUDGE_FILE_TIMEOUT must be valid UTF-8",
+            ));
+        }
         if std::env::var_os("RHENIUM_LANGUAGES_CONFIG").is_some_and(|path| path.to_str().is_none())
         {
             return Err(rhenium_core::AppError::internal(
@@ -953,6 +996,11 @@ impl JudgerConfig {
                 "GO_JUDGE_HTTP_TIMEOUT_SECS",
                 file.go_judge.http_timeout_secs.unwrap_or(180),
             )?,
+            file_timeout_secs: lookup("GO_JUDGE_FILE_TIMEOUT")
+                .as_deref()
+                .map(parse_go_judge_file_timeout)
+                .transpose()?
+                .unwrap_or(GoJudgeConfig::DEFAULT_FILE_TIMEOUT_SECS),
         };
         let mq_defaults = MqConfig::default();
         let mq = MqConfig {

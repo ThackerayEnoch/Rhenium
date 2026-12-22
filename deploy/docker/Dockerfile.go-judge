@@ -4,6 +4,8 @@ FROM docker.io/criyle/go-judge@sha256:b003d18ac215fc0f2ddde4ebc38289ec920576f90f
 
 USER root
 
+RUN mkdir -p /var/lib/go-judge && chmod 0700 /var/lib/go-judge
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     g++ \
     gcc \

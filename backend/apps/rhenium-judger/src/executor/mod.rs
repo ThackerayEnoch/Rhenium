@@ -80,7 +80,10 @@ impl JudgeExecutor {
     ) -> rhenium_core::AppResult<Self> {
         Ok(Self {
             cache: Arc::new(RemoteFileCache::new(client.clone())),
-            checkers: CheckerCache::new(client.clone()),
+            checkers: CheckerCache::with_file_timeout_secs(
+                client.clone(),
+                config.go_judge.file_timeout_secs,
+            ),
             client,
             languages,
             storage: StoragePaths::with_config(&config.storage)?,

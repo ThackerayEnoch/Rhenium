@@ -35,14 +35,16 @@ services:
       dockerfile: deploy/docker/Dockerfile.go-judge
     privileged: true
     shm_size: ${GO_JUDGE_SHM_SIZE:-512m}
-    mem_limit: ${GO_JUDGE_MEM_LIMIT:-4g}
-    pids_limit: ${GO_JUDGE_PIDS_LIMIT:-1024}
+    mem_limit: ${GO_JUDGE_PROD_MEM_LIMIT:-4g}
+    pids_limit: ${GO_JUDGE_PROD_PIDS_LIMIT:-1024}
     environment:
       ES_AUTH_TOKEN: ${GO_JUDGE_TOKEN:?Set GO_JUDGE_TOKEN}
       ES_NO_FALLBACK: "true"
-      ES_FILE_TIMEOUT: ${GO_JUDGE_FILE_TIMEOUT:-1h}
+      ES_DIR: ${GO_JUDGE_DIR:-/var/lib/go-judge}
+      ES_FILE_TIMEOUT: ${GO_JUDGE_FILE_TIMEOUT:-10m}
       ES_RELEASE: "true"
-      ES_PARALLELISM: ${GO_JUDGE_PARALLELISM:-8}
+      ES_PARALLELISM: ${GO_JUDGE_PROD_PARALLELISM:-8}
+      GOMEMLIMIT: ${GO_JUDGE_PROD_GOMEMLIMIT:-3GiB}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5050/version"]
       interval: 10s
@@ -65,7 +67,8 @@ services:
       JUDGER_INTERNAL_TOKEN: ${JUDGER_INTERNAL_TOKEN:?Set JUDGER_INTERNAL_TOKEN}
       JUDGER_NODE_ID: ${JUDGER_NODE_ID:-rhenium-judger-1}
       GO_JUDGE_HTTP_TIMEOUT_SECS: ${GO_JUDGE_HTTP_TIMEOUT_SECS:-180}
-      JUDGER_MAX_CONCURRENCY: ${JUDGER_MAX_CONCURRENCY:-8}
+      GO_JUDGE_FILE_TIMEOUT: ${GO_JUDGE_FILE_TIMEOUT:-10m}
+      JUDGER_MAX_CONCURRENCY: ${JUDGER_PROD_MAX_CONCURRENCY:-8}
       AMQP_CONSUMER_PREFETCH: ${AMQP_CONSUMER_PREFETCH:-16}
       AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/%2f
     depends_on:

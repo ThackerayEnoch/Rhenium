@@ -4,8 +4,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from datetime import timezone
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -81,6 +83,29 @@ SELECT setval(pg_get_serial_sequence('submission', 'id'), (SELECT max(id) FROM s
 
 
 class ImportLanguageTest(unittest.TestCase):
+    def test_problem_visibility_defaults_to_hidden_for_legacy_auth(self):
+        mysql = MagicMock()
+        source = mysql.cursor.return_value.__enter__.return_value
+        rows = [[None] * 24 for _ in range(5)]
+        for pid, (row, auth) in enumerate(zip(rows, [0, 1, 2, 3, None]), start=1):
+            row[0], row[14] = pid, auth
+        source.__iter__.return_value = iter(rows)
+
+        def verify_copy(_pg, table, columns, copied_rows, **_):
+            self.assertEqual(table, "problem")
+            index = columns.index("visibility")
+            actual = [row[index] for row in copied_rows]
+            self.assertEqual(actual, [2, 1, 2, 2, 2])
+            return len(actual)
+
+        with (
+            patch.object(migration, "open_mysql", return_value=nullcontext(mysql)),
+            patch.object(migration, "open_pg", return_value=nullcontext(None)),
+            patch.object(migration, "copy_rows", side_effect=verify_copy) as copy,
+        ):
+            migration.migrate_problem(MagicMock(), "unused", timezone.utc)
+        self.assertEqual(copy.call_count, 1)
+
     def test_canonical_aliases_and_spj_agree(self):
         cases = {
             "C++": "C++ 11",
