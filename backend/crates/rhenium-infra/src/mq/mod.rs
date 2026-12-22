@@ -1,10 +1,15 @@
+mod batch;
+mod workers;
+
+pub use batch::{BatchPublishError, BatchPublishResult, BATCH_SIZE};
+pub use workers::{MqBatchChannel, MqBatchPublisher};
+
 use lapin::{
     options::{
         BasicAckOptions, BasicConsumeOptions, BasicPublishOptions, BasicQosOptions,
-        BasicRejectOptions, ConfirmSelectOptions, ExchangeDeclareOptions, QueueBindOptions,
-        QueueDeclareOptions,
+        BasicRejectOptions, ConfirmSelectOptions, QueueDeclareOptions,
     },
-    types::{AMQPValue, FieldTable, LongString},
+    types::FieldTable,
     BasicProperties, Channel, Confirmation, Connection, ConnectionProperties, Consumer,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -13,14 +18,8 @@ use std::time::Duration;
 
 pub type MqConnection = Connection;
 
-pub mod topology {
-    pub const JUDGE_EXCHANGE: &str = "rhenium.judge.exchange";
-    pub const JUDGE_TASK_QUEUE: &str = "judge.task";
-    pub const JUDGE_RESULT_QUEUE: &str = "judge.result";
-    pub const JUDGE_DLX_EXCHANGE: &str = "judge.dlx";
-    pub const JUDGE_TASK_DLQ: &str = "judge.task.dlq";
-    pub const JUDGE_RESULT_DLQ: &str = "judge.result.dlq";
-}
+pub mod topology;
+pub use topology::declare_topology;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -273,7 +272,7 @@ fn manual_ack_consume_options() -> BasicConsumeOptions {
 fn publish_properties() -> BasicProperties {
     BasicProperties::default()
         .with_content_type("application/json".into())
-        .with_delivery_mode(2)
+        .with_delivery_mode(1)
 }
 
 fn confirm_succeeded(confirmation: Confirmation) -> rhenium_core::AppResult<()> {
@@ -292,201 +291,5 @@ fn confirm_decision(acked: bool, returned: bool) -> rhenium_core::AppResult<()> 
     }
 }
 
-fn dlx_args(queue: &str) -> FieldTable {
-    let mut args = FieldTable::default();
-    args.insert(
-        "x-dead-letter-exchange".into(),
-        AMQPValue::LongString(LongString::from(topology::JUDGE_DLX_EXCHANGE)),
-    );
-    args.insert(
-        "x-dead-letter-routing-key".into(),
-        AMQPValue::LongString(LongString::from(queue)),
-    );
-    args
-}
-
-pub async fn declare_topology(channel: &Channel) -> rhenium_core::AppResult<()> {
-    let exchanges = [topology::JUDGE_EXCHANGE, topology::JUDGE_DLX_EXCHANGE];
-    for exchange in exchanges {
-        channel
-            .exchange_declare(
-                exchange.into(),
-                lapin::ExchangeKind::Direct,
-                ExchangeDeclareOptions {
-                    durable: true,
-                    ..ExchangeDeclareOptions::default()
-                },
-                FieldTable::default(),
-            )
-            .await
-            .map_err(rhenium_core::AppError::internal)?;
-    }
-    let queues = [
-        (topology::JUDGE_TASK_QUEUE, topology::JUDGE_TASK_DLQ),
-        (topology::JUDGE_RESULT_QUEUE, topology::JUDGE_RESULT_DLQ),
-    ];
-    for (queue, dlq) in queues {
-        channel
-            .queue_declare(
-                queue.into(),
-                QueueDeclareOptions {
-                    durable: true,
-                    ..QueueDeclareOptions::default()
-                },
-                dlx_args(dlq),
-            )
-            .await
-            .map_err(rhenium_core::AppError::internal)?;
-    }
-    for (_, queue) in queues {
-        channel
-            .queue_declare(
-                queue.into(),
-                QueueDeclareOptions {
-                    durable: true,
-                    ..QueueDeclareOptions::default()
-                },
-                FieldTable::default(),
-            )
-            .await
-            .map_err(rhenium_core::AppError::internal)?;
-        channel
-            .queue_bind(
-                queue.into(),
-                topology::JUDGE_DLX_EXCHANGE.into(),
-                queue.into(),
-                QueueBindOptions::default(),
-                FieldTable::default(),
-            )
-            .await
-            .map_err(rhenium_core::AppError::internal)?;
-    }
-    for (queue, _) in queues {
-        channel
-            .queue_bind(
-                queue.into(),
-                topology::JUDGE_EXCHANGE.into(),
-                queue.into(),
-                QueueBindOptions::default(),
-                FieldTable::default(),
-            )
-            .await
-            .map_err(rhenium_core::AppError::internal)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn inspection_steps_share_one_deadline_and_skip_expired_work() {
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(40);
-        inspection_step(deadline, async {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            Ok(())
-        })
-        .await
-        .unwrap();
-        assert!(
-            inspection_step(deadline, std::future::pending::<Result<(), lapin::Error>>())
-                .await
-                .is_err()
-        );
-        let polled = std::sync::atomic::AtomicBool::new(false);
-        assert!(inspection_step(deadline, async {
-            polled.store(true, std::sync::atomic::Ordering::Relaxed);
-            Ok(())
-        })
-        .await
-        .is_err());
-        assert!(!polled.load(std::sync::atomic::Ordering::Relaxed));
-    }
-
-    #[test]
-    fn defaults_and_invalid_configuration() {
-        assert_eq!(MqConfig::default().consumer_prefetch, 8);
-        assert!(MqConfig::default().validate().is_ok());
-        assert!(MqConfig {
-            amqp_url: "invalid".to_owned(),
-            ..MqConfig::default()
-        }
-        .validate()
-        .is_err());
-        assert!(MqConfig {
-            consumer_prefetch: 0,
-            ..MqConfig::default()
-        }
-        .validate()
-        .is_err());
-    }
-
-    #[test]
-    fn consumers_require_manual_acknowledgements() {
-        assert!(!manual_ack_consume_options().no_ack);
-    }
-
-    #[test]
-    fn queue_arguments_target_corresponding_dead_letter_keys() {
-        let args = dlx_args(topology::JUDGE_TASK_DLQ);
-        assert_eq!(
-            args.inner().get("x-dead-letter-exchange"),
-            Some(&AMQPValue::LongString(LongString::from(
-                topology::JUDGE_DLX_EXCHANGE
-            )))
-        );
-        assert_eq!(
-            args.inner().get("x-dead-letter-routing-key"),
-            Some(&AMQPValue::LongString(LongString::from(
-                topology::JUDGE_TASK_DLQ
-            )))
-        );
-        assert_eq!(topology::JUDGE_RESULT_DLQ, "judge.result.dlq");
-    }
-
-    #[test]
-    fn publishes_plain_json_and_accepts_only_positive_unreturned_ack() {
-        let body = encode_json(&serde_json::json!({"ok": true})).unwrap();
-        assert_eq!(std::str::from_utf8(&body).unwrap(), "{\"ok\":true}");
-        assert!(confirm_succeeded(Confirmation::Ack(None)).is_ok());
-        assert!(confirm_succeeded(Confirmation::Nack(None)).is_err());
-        assert!(confirm_decision(true, true).is_err());
-        assert!(confirm_decision(false, false).is_err());
-    }
-
-    #[test]
-    fn published_json_is_persistent_and_has_no_type_header() {
-        let properties = publish_properties();
-        assert_eq!(
-            properties
-                .content_type()
-                .as_ref()
-                .map(|value| value.to_string())
-                .as_deref(),
-            Some("application/json")
-        );
-        assert_eq!(*properties.delivery_mode(), Some(2));
-        assert!(properties.headers().is_none());
-    }
-
-    #[tokio::test]
-    async fn unreachable_broker_fails_fast() {
-        let config = MqConfig {
-            amqp_url: "amqp://127.0.0.1:1/%2f".to_owned(),
-            ..MqConfig::default()
-        };
-        assert!(
-            tokio::time::timeout(Duration::from_secs(7), MqClient::connect(&config))
-                .await
-                .unwrap()
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn invalid_messages_use_non_requeue_rejection() {
-        let rejection = BasicRejectOptions { requeue: false };
-        assert!(!rejection.requeue);
-    }
-}
+mod tests;

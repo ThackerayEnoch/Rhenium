@@ -1,6 +1,6 @@
 mod scope;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use rhenium_auth::{authz::tx_check, perm, AuthSession, PolicyGuard};
 use rhenium_core::{
@@ -12,7 +12,7 @@ use super::{recalc, RejudgeRequest, RejudgeResponse};
 use crate::shared::{
     invalidate_statistics, lock_statistics_inputs, problem_not_found, submission_not_found,
 };
-use crate::submit::{dispatch, load_cases, DispatchServices, TaskMetadata};
+use crate::submit::{load_cases, DispatchServices, TaskMetadata};
 
 const MAX_REJUDGE_BATCH: usize = 5000;
 
@@ -33,7 +33,8 @@ pub(super) async fn rejudge(
     context: &RequestContext,
     request: RejudgeRequest,
 ) -> AppResult<RejudgeResponse> {
-    let mut tx = services.pool.begin().await.map_err(AppError::internal)?;
+    let mut tx: Transaction<'static, Postgres> =
+        services.pool.begin().await.map_err(AppError::internal)?;
     let initial_actor = tx_check::actor(&mut tx, actor).await?;
     PolicyGuard::require_permission(&initial_actor, perm::JUDGE_REJUDGE)?;
     let targets = scope::lock_targets(&mut tx, &initial_actor, &request).await?;
@@ -47,16 +48,17 @@ pub(super) async fn rejudge(
         ));
     }
     let ids: Vec<_> = targets.iter().map(|row| row.id).collect();
-    let problem_ids: Vec<_> = targets.iter().map(|row| row.problem_id).collect();
-    let contest_ids: Vec<_> = targets.iter().map(|row| row.contest_id).collect();
-    let language_ids: Vec<_> = targets.iter().map(|row| row.language_id).collect();
+    let metadata_keys: BTreeSet<_> = targets
+        .iter()
+        .map(|row| (row.problem_id, row.contest_id, row.language_id))
+        .collect();
     let pairs: BTreeSet<_> = targets
         .iter()
         .map(|row| (row.user_id, row.problem_id))
         .collect();
-    let problems: Vec<_> = problem_ids
+    let problems: Vec<_> = metadata_keys
         .iter()
-        .copied()
+        .map(|(problem, _, _)| *problem)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -66,17 +68,27 @@ pub(super) async fn rejudge(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let contests: BTreeSet<_> = contest_ids.iter().copied().flatten().collect();
+    let contests: Vec<_> = metadata_keys
+        .iter()
+        .filter_map(|(_, contest, _)| *contest)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     lock_statistics_inputs(&mut tx, &problems, &users).await?;
     let principal = tx_check::actor(&mut tx, actor).await?;
     PolicyGuard::require_permission(&principal, perm::JUDGE_REJUDGE)?;
     scope::check_scope(&mut tx, &principal, &request, targets.first()).await?;
     let cases = load_cases(&mut tx, &problems).await?;
-    let metadata = TaskMetadata::load(&mut tx, &problem_ids, &contest_ids, &language_ids)
-        .await?
-        .into_iter()
-        .map(|row| row.ok_or_else(problem_not_found))
-        .collect::<AppResult<Vec<_>>>()?;
+    let (problem_ids, contest_ids, language_ids) = split_metadata_keys(&metadata_keys);
+    let metadata_map: HashMap<_, _> =
+        TaskMetadata::load(&mut tx, &problem_ids, &contest_ids, &language_ids)
+            .await?
+            .into_iter()
+            .map(|meta| ((meta.problem_id, meta.contest_id, meta.language_id), meta))
+            .collect();
+    if metadata_map.len() != metadata_keys.len() {
+        return Err(problem_not_found());
+    }
     let (pair_users, pair_problems): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
     reset(&mut tx, &ids).await?;
     recalc::recompute(&mut tx, &problems, &users, &pair_users, &pair_problems).await?;
@@ -91,25 +103,58 @@ pub(super) async fn rejudge(
         serde_json::json!({"scope": request, "total_count": total_count}),
     )
     .await?;
-    let contests: Vec<_> = contests.iter().copied().collect();
     crate::shared::bump_statistics_epochs(&mut tx, &users, &contests).await?;
-    tx.commit().await.map_err(AppError::internal)?;
-    invalidate_statistics(services.cache, users, contests).await;
-    let mut failed_count = 0;
-    for (row, meta) in targets.into_iter().zip(metadata) {
-        let cases = cases
-            .get(&row.problem_id)
-            .cloned()
-            .ok_or_else(|| AppError::internal("missing rejudge testcase projection"))?;
-        let task = meta.into_task(row.id, row.judge_version + 1, row.code, cases);
-        if dispatch(services, &task, &context.trace_id).await.is_err() {
-            failed_count += 1;
-        }
-    }
-    Ok(RejudgeResponse {
-        total_count,
-        failed_count,
+    let pool = services.pool.clone();
+    let cache = services.cache.clone();
+    let mq = services.mq.clone();
+    let errors = services.errors.clone();
+    let trace_id = context.trace_id.clone();
+    // Dropping the request future only detaches the handle; the transaction and dispatch stay owned.
+    tokio::spawn(async move {
+        tx.commit().await.map_err(AppError::internal)?;
+        invalidate_statistics(&cache, users, contests).await;
+        let services = DispatchServices {
+            pool: &pool,
+            cache: &cache,
+            mq: &mq,
+            errors: &errors,
+        };
+        let inputs = targets.into_iter().map(|row| {
+            (
+                row.id,
+                row.judge_version + 1,
+                row.code,
+                (row.problem_id, row.contest_id, row.language_id),
+            )
+        });
+        let failed_count = services
+            .dispatch_batch(inputs, metadata_map, cases, &trace_id)
+            .await;
+        Ok(RejudgeResponse {
+            total_count,
+            failed_count,
+        })
     })
+    .await
+    .map_err(AppError::internal)?
+}
+
+type MetadataKey = (ProblemId, Option<ContestId>, i64);
+
+fn split_metadata_keys(
+    keys: &BTreeSet<MetadataKey>,
+) -> (Vec<ProblemId>, Vec<Option<ContestId>>, Vec<i64>) {
+    let (mut problems, mut contests, mut languages) = (
+        Vec::with_capacity(keys.len()),
+        Vec::with_capacity(keys.len()),
+        Vec::with_capacity(keys.len()),
+    );
+    for &(problem, contest, language) in keys {
+        problems.push(problem);
+        contests.push(contest);
+        languages.push(language);
+    }
+    (problems, contests, languages)
 }
 
 async fn reset(tx: &mut Transaction<'_, Postgres>, ids: &[SubmissionId]) -> AppResult<()> {

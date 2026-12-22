@@ -11,10 +11,10 @@ use rhenium_infra::{
 use sqlx::PgPool;
 
 pub use dto::{SubmitRequest, SubmitResponse};
+pub(crate) use service::DispatchServices;
 pub use service::{
     check_contest_submission, check_language, check_practice_submission, validate_code,
 };
-pub(crate) use service::{dispatch, DispatchServices};
 pub(crate) use task::{load_cases, TaskMetadata};
 
 #[utoipa::path(

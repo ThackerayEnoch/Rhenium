@@ -8,7 +8,7 @@ use rhenium_infra::cache::{CacheClient, SharedCacheFamily};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 pub(crate) struct TaskMetadata {
     pub problem_id: ProblemId,
     pub contest_id: Option<ContestId>,
@@ -21,49 +21,13 @@ pub(crate) struct TaskMetadata {
     compile_command: Option<String>,
     judge_mode: String,
     #[sqlx(skip)]
-    judge_case_mode: rhenium_core::JudgeCaseMode,
+    pub(super) judge_case_mode: rhenium_core::JudgeCaseMode,
     remove_end_blank: bool,
     spj_code: Option<String>,
     spj_language: Option<String>,
 }
 
-// Batch lookup preserves the correspondence between each requested input and its metadata.
 impl TaskMetadata {
-    pub async fn load(
-        conn: &mut PgConnection,
-        problems: &[ProblemId],
-        contests: &[Option<ContestId>],
-        languages: &[i64],
-    ) -> AppResult<Vec<Option<Self>>> {
-        let contests: Vec<_> = contests.iter().map(|id| id.map(ContestId::get)).collect();
-        let rows: Vec<(i64, TaskMetadata)> = sqlx::query(
-            "SELECT input.ordinality, p.id AS problem_id, input.contest_id,
-                    p.judge_version AS problem_judge_version,
-                    COALESCE(cp.time_limit_ms, p.time_limit_ms) AS time_limit_ms,
-                    COALESCE(cp.memory_limit_mb, p.memory_limit_mb) AS memory_limit_mb,
-                    COALESCE(cp.stack_limit_mb, p.stack_limit_mb) AS stack_limit_mb,
-                    input.language_id, COALESCE(l.name, '') AS language_name, l.compile_command,
-                    p.judge_mode, p.judge_case_mode, p.remove_end_blank, p.spj_code, p.spj_language
-               FROM UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) WITH ORDINALITY AS input(problem_id, contest_id, language_id, ordinality)
-               JOIN problem p ON p.id = input.problem_id
-               LEFT JOIN contest_problem cp ON cp.problem_id = p.id AND cp.contest_id = input.contest_id
-               LEFT JOIN language l ON l.id = input.language_id
-              WHERE input.contest_id IS NULL OR cp.problem_id IS NOT NULL",
-        ).bind(problems).bind(contests).bind(languages)
-            .try_map(|row: sqlx::postgres::PgRow| {
-                use sqlx::{FromRow, Row};
-                let mut metadata = Self::from_row(&row)?;
-                let raw: String = row.try_get("judge_case_mode")?;
-                metadata.judge_case_mode = rhenium_core::JudgeCaseMode::parse(&raw)
-                    .ok_or_else(|| sqlx::Error::Decode("invalid stored judge case mode".into()))?;
-                Ok((row.try_get("ordinality")?, metadata))
-            })
-            .fetch_all(conn).await.map_err(AppError::internal)?;
-        let mut rows: BTreeMap<_, _> = rows.into_iter().collect();
-        let end = i64::try_from(problems.len()).map_err(AppError::internal)?;
-        Ok((1..=end).map(|index| rows.remove(&index)).collect())
-    }
-
     pub fn into_task(
         self,
         submit_id: SubmissionId,

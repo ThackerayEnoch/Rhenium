@@ -1,9 +1,13 @@
+#[path = "batch.rs"]
+mod batch;
+
 use rhenium_auth::{
     authz::{tx_check, ContestPolicy},
     perm, AuthSession, PolicyGuard,
 };
 use rhenium_core::{
-    AppError, AppResult, ErrorCode, InternalJudgeTask, JudgeStatus, RequestContext, UtcDateTime,
+    AppError, AppResult, ErrorCode, InternalJudgeTask, JudgeStatus, RequestContext, SubmissionId,
+    UtcDateTime,
 };
 use rhenium_infra::{
     cache::{CacheClient, JudgeStatusCache},
@@ -182,41 +186,19 @@ pub(crate) async fn submit(
     })
 }
 
-pub(crate) async fn dispatch(
+async fn dispatch(
     services: &DispatchServices<'_>,
     task: &InternalJudgeTask,
     trace_id: &str,
 ) -> AppResult<()> {
-    let mut status = JudgeStatusCache {
-        submit_id: task.submit_id,
-        submission_judge_version: task.submission_judge_version,
-        status: JudgeStatus::Pending,
-        passed_cases: Some(0),
-        total_cases: i32::try_from(task.cases.len()).ok(),
-        time_ms: None,
-        memory_kb: None,
-        judger_node: None,
-        updated_at: UtcDateTime::now().unix_timestamp(),
-    };
+    let status = pending_status(
+        task.submit_id,
+        task.submission_judge_version,
+        task.cases.len(),
+    );
     if let Err(error) = publish_pending(services, task, &status).await {
-        let mark = sqlx::query(
-            "UPDATE submission SET status = 10 WHERE id = $1 AND judge_version = $2 AND status = 5",
-        )
-        .bind(task.submit_id)
-        .bind(task.submission_judge_version)
-        .execute(services.pool)
-        .await;
-        match mark {
-            Ok(updated) if updated.rows_affected() == 1 => {
-                status.status = JudgeStatus::SubmittedFailed;
-                if let Err(error) = services.cache.finish_pending_submission(&status).await {
-                    tracing::warn!(submit_id = %task.submit_id, %error, "Failed to update dispatch failure cache");
-                }
-            }
-            Ok(_) => {}
-            Err(error) => {
-                tracing::error!(submit_id = %task.submit_id, %error, "Failed to persist judge dispatch failure")
-            }
+        if let Err(error) = mark_dispatch_failed(services.pool, services.cache, status).await {
+            tracing::error!(submit_id = %task.submit_id, %error, "Failed to persist judge dispatch failure");
         }
         services.errors.record(SystemErrorRecord::new(ErrorService::Api, "Failed to dispatch judge task")
             .with_trace_id(trace_id).with_detail(error.to_string())
@@ -227,6 +209,42 @@ pub(crate) async fn dispatch(
         ));
     }
     Ok(())
+}
+
+fn pending_status(id: SubmissionId, version: i64, case_count: usize) -> JudgeStatusCache {
+    JudgeStatusCache {
+        submit_id: id,
+        submission_judge_version: version,
+        status: JudgeStatus::Pending,
+        passed_cases: Some(0),
+        total_cases: i32::try_from(case_count).ok(),
+        time_ms: None,
+        memory_kb: None,
+        judger_node: None,
+        updated_at: UtcDateTime::now().unix_timestamp(),
+    }
+}
+
+async fn mark_dispatch_failed(
+    pool: &PgPool,
+    cache: &CacheClient,
+    mut status: JudgeStatusCache,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE submission SET status = 10 WHERE id = $1 AND judge_version = $2 AND status = 5",
+    )
+    .bind(status.submit_id)
+    .bind(status.submission_judge_version)
+    .execute(pool)
+    .await?;
+    let matched = updated.rows_affected() == 1;
+    if matched {
+        status.status = JudgeStatus::SubmittedFailed;
+        if let Err(error) = cache.finish_pending_submission(&status).await {
+            tracing::warn!(submit_id = %status.submit_id, %error, "Failed to update dispatch failure cache");
+        }
+    }
+    Ok(matched)
 }
 
 async fn publish_pending(
