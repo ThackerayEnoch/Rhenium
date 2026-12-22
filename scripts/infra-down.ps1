@@ -133,7 +133,7 @@ if ($purgeFlag -and (-not $yesFlag)) {
     $volsWarn = if ($infraOnlyFlag) {
         'rhenium_pg_data / rhenium_redis_data / rhenium_rabbitmq_data'
     } else {
-        'rhenium_pg_data / rhenium_redis_data / rhenium_rabbitmq_data / rhenium_shared_data / rhenium_frontend_node_modules'
+        'rhenium_pg_data / rhenium_redis_data / rhenium_rabbitmq_data / rhenium_frontend_node_modules（宿主机 HOST_DATA_DIR 不受影响）'
     }
     Write-Host ("{0}⚠ 危险操作：--purge 将永久删除 {1} 数据卷！{2}" -f $YELLOW, $volsWarn, $RESET)
     $ans = Read-Host '确认继续彻底卸载吗？[y/N]'

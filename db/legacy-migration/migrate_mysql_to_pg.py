@@ -9,7 +9,8 @@ Design highlights:
   - Handles legacy data quirks losslessly (MySQL zero dates, NUL bytes in code,
     duplicate emails archived in profile JSONB, contest_problem display_seq collisions,
     role code mapping, language name/ID normalization, clarification tree->thread).
-  - Recomputes user_statistics & problem_statistics in-DB, resets all IDENTITY sequences,
+  - Recomputes user_statistics & problem_statistics in-DB, bumps cache_epoch versions,
+    resets all IDENTITY/SERIAL sequences (preserving problem.id >= 1000),
     runs ANALYZE, and outputs a full row-count verification report.
 
 Usage:
@@ -105,8 +106,27 @@ DEFAULT_LANG_NAME_ALIASES: dict[str, str] = {
     "golang": "Go",
 }
 
+# Map legacy SPJ / interactive language names to Rhenium's `is_spj = true` languages
+# (config/languages.toml currently supports "C++ 17" and "C++ 20").
+DEFAULT_SPJ_LANG_ALIASES: dict[str, str] = {
+    "c++": "C++ 17",
+    "cpp": "C++ 17",
+    "g++": "C++ 17",
+    "c++11": "C++ 17",
+    "c++ 11": "C++ 17",
+    "c++14": "C++ 17",
+    "c++ 14": "C++ 17",
+    "c++17": "C++ 17",
+    "c++ 17": "C++ 17",
+    "c++ with o2": "C++ 17",
+    "c++ 17 with o2": "C++ 17",
+    "c++20": "C++ 20",
+    "c++ 20": "C++ 20",
+    "c++ 20 with o2": "C++ 20",
+}
+
 # Tables truncated when --truncate is enabled (preserves role, permission, role_permission,
-# system_config, and seeded language rows).
+# system_config, cache_epoch singleton rows, and seeded language rows).
 TRUNCATABLE_TABLES: tuple[str, ...] = (
     "user_account",
     "user_statistics",
@@ -136,7 +156,37 @@ TRUNCATABLE_TABLES: tuple[str, ...] = (
     "issue",
     "issue_comment",
     "issue_tag",
+    "session_revocation_outbox",
 )
+
+# Global singleton scopes required in `cache_epoch` (migration 0006).
+CACHE_EPOCH_SINGLETON_SCOPES: tuple[str, ...] = (
+    "rbac_global",
+    "sysadmin_members",
+    "config_public",
+    "notices_global",
+    "tags_global",
+    "languages_global",
+    "problem_create",
+    "contest_create",
+    "user_create",
+    "issue_create",
+)
+
+# Required schema columns introduced across migrations 0001..0009 verified before loading.
+REQUIRED_SCHEMA_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("user_account", "must_change_initial_password"),
+    ("problem", "judge_case_mode"),
+    ("submission", "judge_version"),
+    ("system_config", "revision"),
+    ("cache_epoch", "version"),
+    ("session_revocation_outbox", "min_session_epoch"),
+)
+
+# Minimum next value enforced for specific sequences after COPY (migration 0005).
+SEQUENCE_MIN_NEXT_VALUE: dict[tuple[str, str], int] = {
+    ("problem", "id"): 1000,
+}
 
 # Tables with IDENTITY / SERIAL primary keys whose sequences must be synced after COPY.
 SEQUENCE_TABLES: tuple[tuple[str, str], ...] = (
@@ -160,6 +210,7 @@ SEQUENCE_TABLES: tuple[tuple[str, str], ...] = (
     ("issue", "id"),
     ("issue_comment", "id"),
     ("system_error_log", "id"),
+    ("session_revocation_outbox", "id"),
 )
 
 
@@ -318,6 +369,19 @@ def normalize_lang_key(name: str) -> str:
     return " ".join(name.strip().lower().split())
 
 
+def normalize_spj_language(raw: Any) -> tuple[str | None, bool]:
+    """Normalize legacy problem.spj_language (e.g. 'C++' -> 'C++ 17') for rhenium-judger.
+    Returns (normalized_value, was_changed).
+    """
+    cleaned = clean_trimmed(raw)
+    if not cleaned:
+        return None, False
+    mapped = DEFAULT_SPJ_LANG_ALIASES.get(normalize_lang_key(cleaned))
+    if mapped:
+        return mapped, mapped != cleaned
+    return cleaned[:16], False
+
+
 def open_mysql(cfg: MysqlConfig, streaming: bool = True) -> pymysql.Connection:
     cursor_cls = pymysql.cursors.SSCursor if streaming else pymysql.cursors.Cursor
     return pymysql.connect(
@@ -363,6 +427,50 @@ def copy_rows(
                     log.info("  [%s] copied %d rows...", table, count)
     pg_conn.commit()
     return count
+
+
+# ---------------------------------------------------------------------------
+# Phase 0: Target Schema Preflight Check
+# ---------------------------------------------------------------------------
+
+def verify_target_schema(pg_dsn: str) -> None:
+    """Verify the target PostgreSQL database matches migrations 0001..0009."""
+    with open_pg(pg_dsn) as pg:
+        with pg.cursor() as cur:
+            cur.execute(
+                """
+                SELECT table_name, column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                """
+            )
+            existing = {(tbl, col) for tbl, col in cur.fetchall()}
+
+            missing = [
+                f"{tbl}.{col}"
+                for tbl, col in REQUIRED_SCHEMA_COLUMNS
+                if (tbl, col) not in existing
+            ]
+            if missing:
+                raise RuntimeError(
+                    "Target PostgreSQL schema is missing required columns/tables from migrations 0001..0009: "
+                    + ", ".join(missing)
+                    + ". Initialize with db/DB_init.sql (or apply db/migrations/0001..0009 + db/seed/001_init_rbac_languages.sql) first."
+                )
+
+            cur.execute(
+                """
+                SELECT key FROM system_config
+                WHERE key IN ('site.basic', 'auth.policy', 'home.banners', 'site.features')
+                """
+            )
+            present_keys = {row[0] for row in cur.fetchall()}
+            missing_keys = sorted({"site.basic", "auth.policy", "home.banners", "site.features"} - present_keys)
+            if missing_keys:
+                log.warning(
+                    "Target system_config is missing default keys %s (expected from migration 0009).",
+                    missing_keys,
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -597,6 +705,7 @@ def migrate_user_account(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) 
                         avatar_url,
                         json.dumps(profile, ensure_ascii=False),
                         bool(is_logged_in),
+                        False,
                         bool(status),
                         expire_at,
                         created_at,
@@ -609,8 +718,8 @@ def migrate_user_account(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) 
             "user_account",
             (
                 "id", "username", "password_hash", "nickname", "email", "student_no",
-                "avatar_url", "profile", "password_initialized", "is_disabled",
-                "expire_at", "created_at", "updated_at",
+                "avatar_url", "profile", "password_initialized", "must_change_initial_password",
+                "is_disabled", "expire_at", "created_at", "updated_at",
             ),
             gen(),
         )
@@ -854,8 +963,10 @@ def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
     t0 = time.monotonic()
     stats = MigrationStats("problem")
     now = datetime.now(timezone.utc)
+    normalized_spj_langs = 0
 
     def gen() -> Iterable[tuple[Any, ...]]:
+        nonlocal normalized_spj_langs
         with open_mysql(mysql_cfg, streaming=True) as my:
             with my.cursor() as cur:
                 cur.execute(
@@ -889,6 +1000,10 @@ def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
                     if jcm not in ("fail_fast", "all_cases"):
                         jcm = "fail_fast"
 
+                    spj_lang_norm, spj_changed = normalize_spj_language(spj_lang)
+                    if spj_changed:
+                        normalized_spj_langs += 1
+
                     created_at = clean_dt(create_t, src_tz, now)
                     updated_at = clean_dt(update_t, src_tz, created_at)
 
@@ -905,7 +1020,7 @@ def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
                         jm,
                         jcm,
                         clean_str(spj_code),
-                        clean_trimmed(spj_lang)[:16] if clean_trimmed(spj_lang) else None,
+                        spj_lang_norm,
                         int(time_lim if time_lim is not None else 1000),
                         int(mem_lim if mem_lim is not None else 512),
                         int(stack_lim if stack_lim is not None else 128),
@@ -933,6 +1048,8 @@ def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
             gen(),
             log_every=0,
         )
+    if normalized_spj_langs:
+        stats.notes.append(f"{normalized_spj_langs} spj_language value(s) normalized to Rhenium SPJ language")
     stats.elapsed_sec = time.monotonic() - t0
     return stats
 
@@ -1788,7 +1905,7 @@ def recompute_statistics(pg_dsn: str) -> list[MigrationStats]:
                 LEFT JOIN (
                     SELECT
                         user_id,
-                        COUNT(*)::INTEGER AS submission_count,
+                        COUNT(*) FILTER (WHERE status NOT IN (5, 6, 7, 10))::INTEGER AS submission_count,
                         COUNT(*) FILTER (WHERE status = 0)::INTEGER AS ac_count
                     FROM submission
                     GROUP BY user_id
@@ -1801,7 +1918,6 @@ def recompute_statistics(pg_dsn: str) -> list[MigrationStats]:
                     FROM user_solved_problem
                     GROUP BY user_id
                 ) AS sp ON sp.user_id = u.id
-                WHERE COALESCE(s.submission_count, 0) > 0 OR COALESCE(sp.solved_count, 0) > 0
                 ON CONFLICT (user_id) DO UPDATE SET
                     solved_count     = EXCLUDED.solved_count,
                     submission_count = EXCLUDED.submission_count,
@@ -1846,14 +1962,14 @@ def recompute_statistics(pg_dsn: str) -> list[MigrationStats]:
                 LEFT JOIN (
                     SELECT
                         problem_id,
-                        COUNT(*)::INTEGER AS submission_count,
+                        COUNT(*) FILTER (WHERE status NOT IN (5, 6, 7, 10))::INTEGER AS submission_count,
                         COUNT(*) FILTER (WHERE status = 0)::INTEGER AS ac_count,
                         COUNT(*) FILTER (WHERE status = -1)::INTEGER AS wa_count,
                         COUNT(*) FILTER (WHERE status = 1)::INTEGER AS tle_count,
                         COUNT(*) FILTER (WHERE status = 2)::INTEGER AS mle_count,
                         COUNT(*) FILTER (WHERE status = 3)::INTEGER AS re_count,
                         COUNT(*) FILTER (WHERE status = -2)::INTEGER AS ce_count,
-                        COUNT(*) FILTER (WHERE status NOT IN (0, -1, 1, 2, 3, -2, 5, 6, 7))::INTEGER AS other_count
+                        COUNT(*) FILTER (WHERE status NOT IN (-2, -1, 0, 1, 2, 3, 5, 6, 7, 10))::INTEGER AS other_count
                     FROM submission
                     GROUP BY problem_id
                 ) AS s ON s.problem_id = p.id
@@ -1883,20 +1999,52 @@ def recompute_statistics(pg_dsn: str) -> list[MigrationStats]:
     return results
 
 
+def sync_cache_epochs(pg_dsn: str) -> None:
+    """Ensure all 10 global singleton scopes exist and bump all cache_epoch versions
+    so any pre-existing Redis caches are invalidated after bulk migration.
+    """
+    log.info("Ensuring cache_epoch singleton scopes and bumping versions...")
+    with open_pg(pg_dsn) as pg:
+        with pg.cursor() as cur:
+            for scope in CACHE_EPOCH_SINGLETON_SCOPES:
+                cur.execute(
+                    """
+                    INSERT INTO cache_epoch (scope, entity_id, version)
+                    VALUES (%s, 0, 1)
+                    ON CONFLICT (scope, entity_id) DO NOTHING
+                    """,
+                    (scope,),
+                )
+            cur.execute("UPDATE cache_epoch SET version = version + 1, updated_at = NOW()")
+        pg.commit()
+
+
 def reset_sequences_and_analyze(pg_dsn: str) -> None:
-    log.info("Resetting PostgreSQL IDENTITY sequences and running ANALYZE...")
+    log.info("Resetting PostgreSQL IDENTITY/SERIAL sequences and running ANALYZE...")
     with open_pg(pg_dsn) as pg:
         with pg.cursor() as cur:
             for table, col in SEQUENCE_TABLES:
-                cur.execute(
-                    f"""
-                    SELECT setval(
-                        pg_get_serial_sequence('{table}', '{col}'),
-                        COALESCE((SELECT MAX({col}) FROM {table}), 1),
-                        EXISTS (SELECT 1 FROM {table})
+                min_next = SEQUENCE_MIN_NEXT_VALUE.get((table, col))
+                if min_next is not None:
+                    cur.execute(
+                        f"""
+                        SELECT setval(
+                            pg_get_serial_sequence('{table}', '{col}'),
+                            GREATEST({min_next}, COALESCE((SELECT MAX({col}) + 1 FROM {table}), {min_next})),
+                            false
+                        )
+                        """
                     )
-                    """
-                )
+                else:
+                    cur.execute(
+                        f"""
+                        SELECT setval(
+                            pg_get_serial_sequence('{table}', '{col}'),
+                            COALESCE((SELECT MAX({col}) FROM {table}), 1),
+                            EXISTS (SELECT 1 FROM {table})
+                        )
+                        """
+                    )
         pg.commit()
 
         # ANALYZE requires autocommit or separate transaction; commit is clean
@@ -1909,10 +2057,15 @@ def truncate_target_tables(pg_dsn: str, include_legacy_errors: bool) -> None:
     tables = list(TRUNCATABLE_TABLES)
     if include_legacy_errors:
         tables.append("system_error_log")
-    log.info("Truncating %d target tables (preserving role, permission, role_permission, system_config, language)...", len(tables))
+    log.info(
+        "Truncating %d target tables and clearing per-entity cache_epoch rows "
+        "(preserving role, permission, role_permission, system_config, cache_epoch singletons, language)...",
+        len(tables),
+    )
     with open_pg(pg_dsn) as pg:
         with pg.cursor() as cur:
             cur.execute("TRUNCATE TABLE " + ", ".join(tables))
+            cur.execute("DELETE FROM cache_epoch WHERE entity_id <> 0")
         pg.commit()
 
 
@@ -1981,6 +2134,8 @@ def main() -> int:
     log.info("Starting Rhenium migration (MySQL %s:%d/%s -> PostgreSQL, workers=%d, tz=%s)",
              mysql_cfg.host, mysql_cfg.port, mysql_cfg.database, args.workers, args.source_tz)
 
+    verify_target_schema(args.pg_dsn)
+
     if args.truncate:
         truncate_target_tables(args.pg_dsn, args.include_legacy_errors)
 
@@ -2043,9 +2198,10 @@ def main() -> int:
         log.error("Migration aborted with %d table error(s).", len(errors))
         return 1
 
-    # Phase 3: Recompute statistics & sync sequences
+    # Phase 3: Recompute statistics, sync cache epochs & reset sequences
     log.info("Recomputing user_statistics and problem_statistics...")
     all_stats.extend(recompute_statistics(args.pg_dsn))
+    sync_cache_epochs(args.pg_dsn)
     reset_sequences_and_analyze(args.pg_dsn)
 
     # Phase 4: Verification Summary

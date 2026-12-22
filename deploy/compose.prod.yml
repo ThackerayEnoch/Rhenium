@@ -59,7 +59,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.judger
     environment:
       JUDGER_BIND_ADDR: 0.0.0.0:8090
-      DATA_DIR: ${DATA_DIR:-/data/rhenium}
+      DATA_DIR: /data/rhenium
       GO_JUDGE_URL: http://go-judge:5050
       GO_JUDGE_TOKEN: ${GO_JUDGE_TOKEN:?Set GO_JUDGE_TOKEN}
       JUDGER_INTERNAL_TOKEN: ${JUDGER_INTERNAL_TOKEN:?Set JUDGER_INTERNAL_TOKEN}
@@ -74,7 +74,7 @@ services:
       go-judge:
         condition: service_healthy
     volumes:
-      - rhenium_shared_data:/data/rhenium
+      - ${HOST_DATA_DIR:-/data/rhenium}:/data/rhenium
     networks:
       - backend_net
       - internal_judge_net
@@ -86,7 +86,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.api
     environment:
       API_BIND_ADDR: 0.0.0.0:8080
-      DATA_DIR: ${DATA_DIR:-/data/rhenium}
+      DATA_DIR: /data/rhenium
       REDIS_URL: redis://redis:6379
       DATABASE_URL: postgres://${POSTGRES_USER:-rhenium}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rhenium}
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}
@@ -107,7 +107,7 @@ services:
       - redis
       - rabbitmq
     volumes:
-      - rhenium_shared_data:/data/rhenium
+      - ${HOST_DATA_DIR:-/data/rhenium}:/data/rhenium
     networks:
       - backend_net
 
@@ -119,7 +119,7 @@ services:
     ports:
       - "80:80"
     volumes:
-      - rhenium_shared_data:/data/rhenium:ro
+      - ${HOST_DATA_DIR:-/data/rhenium}:/data/rhenium:ro
     depends_on:
       - rhenium-api
     networks:
@@ -133,4 +133,3 @@ networks:
 volumes:
   rhenium_pg_data:
   rhenium_redis_data:
-  rhenium_shared_data:

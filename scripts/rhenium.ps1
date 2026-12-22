@@ -42,7 +42,11 @@ Rhenium 开发检查与常用工具箱（Windows 11 / PowerShell）
   fmt                 Rust 原地格式化并复查格式
   openspec            OpenSpec 严格合规校验（validate --all --strict + --archived）
   build               全栈构建检查（后端 Release + 契约校验 + 前端 check/build）
-  infra-up            一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库
+  infra-only-up       仅启动 4 个基础设施容器（Postgres/Redis/RabbitMQ/go-judge，不建库）
+  infra-only-down     仅停用 4 个基础设施容器（保留数据卷）
+  stack-up            启动整个业务（8 容器全栈，不重复建库灌数）
+  stack-down          停用整个业务（安全停用全栈容器，保留数据卷）
+  infra-up            一键构建并启动开发全栈（8 容器）+ 建库灌数（infra-up.ps1）
   infra-down          安全停用开发全栈容器（保留数据卷，infra-down.ps1）
   infra-purge         彻底卸载开发全栈容器与全部持久卷（infra-down.ps1 --purge）
   db-init             在运行中的 Postgres 容器内幂等建表并注入种子数据
@@ -496,7 +500,7 @@ function Invoke-ViewLogs([string]$Title, [string[]]$Services) {
     $cids = Invoke-DevCompose $psArgs
     $cidsText = (($cids -join "`n").Trim())
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrEmpty($cidsText)) {
-        [Console]::Error.WriteLine(("✗ 未检测到 {0} 容器（可能尚未启动），请先执行 19) 一键启动开发全栈。" -f ($Services -join ' ')))
+        [Console]::Error.WriteLine(("✗ 未检测到 {0} 容器（可能尚未启动），请先执行 21) 启动整个业务。" -f ($Services -join ' ')))
         return 1
     }
 
@@ -515,6 +519,15 @@ function Invoke-ViewLogs([string]$Title, [string[]]$Services) {
         }
     }
     return 0
+}
+
+function Invoke-StartFullStack {
+    if (-not (Test-DevComposeReady)) { return 2 }
+    Reset-Flow 1 '启动整个业务（开发全栈 8 容器）' '拉起 4 底座 + API + Judger + 前端 + Nginx（不重复建库灌数、不强制重编镜像）。'
+    Invoke-FlowStep '拉起并等待全栈 8 容器就绪' '复用已有镜像与数据卷（首次运行若缺少镜像会自动构建）。' 'docker compose -f deploy/compose.dev.yml up -d --wait' {
+        Invoke-DevCompose @('up', '-d', '--wait')
+    }
+    return (Show-FlowSummary '启动整个业务结果汇总')
 }
 
 function Invoke-DbMigrateSeed {
@@ -540,7 +553,7 @@ function Invoke-DbMigrateSeed {
 
     $runningServices = Invoke-DevCompose @('ps', '--services', '--filter', 'status=running')
     if ($LASTEXITCODE -ne 0 -or ($runningServices -notcontains 'postgres')) {
-        [Console]::Error.WriteLine('✗ postgres 开发容器尚未运行，请先执行 19) 一键启动开发全栈。')
+        [Console]::Error.WriteLine('✗ postgres 开发容器尚未运行，请先执行 19) 启动基础设施 或 21) 启动整个业务。')
         return 1
     }
 
@@ -568,7 +581,8 @@ function Show-ScriptGuide {
     Write-Host ("{0}========================================================================{1}" -f $CYAN, $RESET)
 
     Write-Host ("`n{0}一句话选法：{1}" -f $BOLD, $RESET)
-    Write-Host ("  - 第一次开机还没起服务：跑 {0}[19]{1} 一键拉起 8 容器全栈+自动建库；" -f $CYAN, $RESET)
+    Write-Host ("  - 平时开机只启底座（本地直跑前后端）：跑 {0}[19]/[20]{1} 开关 4 个基础设施容器；" -f $CYAN, $RESET)
+    Write-Host ("  - 平时开关整套 Docker 业务（8 容器，不重复建库）：跑 {0}[21]/[22]{1}；首次空库初始化才跑 {0}[25]{1}；" -f $CYAN, $RESET)
     Write-Host ("  - 改完后端接口/业务想直接进容器看效果：懒人跑 {0}[1]{1}，精准只改单个服务跑 {0}[2]/[3]/[4]{1}；" -f $CYAN, $RESET)
     Write-Host ("  - 改前端页面平时会自动热更新，改了 Vite 配置或新装了包才用 {0}[5]/[6]{1}，改 Nginx 跑 {0}[7]{1}；" -f $CYAN, $RESET)
     Write-Host ("  - 服务报错或看启动日志：跑 {0}[8]-[11]{1}；提交代码前做离线快检/全量安检跑 {0}[12]/[13]{1}。" -f $CYAN, $RESET)
@@ -603,12 +617,14 @@ function Show-ScriptGuide {
     Write-Host ("  {0}16) 全栈构建检查{1}     [本地编产物]：宿主机跑 Release 后端 + 契约 + 前端 build。" -f $CYAN, $RESET)
     Write-Host ("  {0}17) OpenSpec 严格校验 / 18) OpenSpec 状态总览{1}：检查需求规格格式或看变更进度。" -f $CYAN, $RESET)
 
-    Write-Host ("`n{0}【低频 · Docker 全栈生命周期与本地初始化】{1}" -f $BOLD, $RESET)
-    Write-Host ("  {0}19) 一键启动开发全栈{1}：构建并拉起 Nginx+前端+双后端+4底座 共 8 容器，并首次建库灌种子。" -f $CYAN, $RESET)
-    Write-Host ("  {0}20) 安全停用开发全栈{1}：关停容器与网络，保留数据库/Redis/RabbitMQ/共享文件与前端依赖卷。" -f $CYAN, $RESET)
-    Write-Host ("  {0}21) 彻底卸载开发全栈{1}：删除全部容器、网络与持久化数据卷（需确认，用于彻底重置）。" -f $CYAN, $RESET)
-    Write-Host ("  {0}22) 初始化本地依赖{1}  ：宿主机首次配置检查 + 复制 .env + 安装前端依赖。" -f $CYAN, $RESET)
-    Write-Host ("  {0}23) 数据库建表与种子{1}：连接运行中的 Postgres 容器幂等建表与导入默认配置/语言种子。" -f $CYAN, $RESET)
+    Write-Host ("`n{0}【低频 · Docker 容器开关与本地初始化】{1}" -f $BOLD, $RESET)
+    Write-Host ("  {0}19) 启动基础设施{1}    ：仅拉起 Postgres / Redis / RabbitMQ / go-judge 4 底座，不跑建库灌数。" -f $CYAN, $RESET)
+    Write-Host ("  {0}20) 停用基础设施{1}    ：安全停用 4 底座容器，保留数据库/缓存数据卷。" -f $CYAN, $RESET)
+    Write-Host ("  {0}21) 启动整个业务{1}    ：拉起开发全栈 8 容器（4 底座 + API + Judger + 前端 + Nginx），不重复建库。" -f $CYAN, $RESET)
+    Write-Host ("  {0}22) 停用整个业务{1}    ：安全停用全栈容器与网络，保留全部数据卷与宿主机 HOST_DATA_DIR。" -f $CYAN, $RESET)
+    Write-Host ("  {0}23) 彻底卸载全栈{1}    ：删除全部容器、网络与持久化数据卷（需确认，宿主机 HOST_DATA_DIR 不受影响）。" -f $CYAN, $RESET)
+    Write-Host ("  {0}24) 初始化本地依赖{1}  ：宿主机首次配置检查 + 复制 .env + 安装前端依赖。" -f $CYAN, $RESET)
+    Write-Host ("  {0}25) 数据库建表与种子{1}：连接运行中的 Postgres 容器幂等建表与导入默认配置/语言种子（按需手动跑）。" -f $CYAN, $RESET)
 
     Write-Host ("`n{0}小贴士：{1}" -f $DIM, $RESET)
     Write-Host '  - Windows 11 上推荐直接双击或执行 .\scripts\rhenium.cmd（无需手动绕过 PowerShell 执行策略）。'
@@ -650,15 +666,17 @@ function Show-Menu {
     Write-Host ("   {0}17){1} OpenSpec 严格校验(validate --all --strict + --archived)" -f $CYAN, $RESET)
     Write-Host ("   {0}18){1} OpenSpec 状态总览(doctor + status + list)" -f $CYAN, $RESET)
 
-    Write-Host ("`n  {0}【低频 · Docker 全栈生命周期与本地初始化】{1}" -f $BOLD, $RESET)
-    Write-Host ("   {0}19){1} 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)" -f $CYAN, $RESET)
-    Write-Host ("   {0}20){1} 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)" -f $CYAN, $RESET)
-    Write-Host ("   {0}21){1} 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)" -f $CYAN, $RESET)
-    Write-Host ("   {0}22){1} 初始化本地依赖   (.\scripts\bootstrap-dev.ps1)" -f $CYAN, $RESET)
-    Write-Host ("   {0}23){1} 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)" -f $CYAN, $RESET)
+    Write-Host ("`n  {0}【低频 · Docker 容器开关与本地初始化】{1}" -f $BOLD, $RESET)
+    Write-Host ("   {0}19){1} 启动基础设施     (仅启 Postgres+Redis+RabbitMQ+go-judge 4 底座，不建库)" -f $CYAN, $RESET)
+    Write-Host ("   {0}20){1} 停用基础设施     (停用 4 底座容器，保留数据库/缓存卷)" -f $CYAN, $RESET)
+    Write-Host ("   {0}21){1} 启动整个业务     (启全栈 8 容器：4底座+双后端+前端+Nginx，不重复建库)" -f $CYAN, $RESET)
+    Write-Host ("   {0}22){1} 停用整个业务     (安全停用全栈容器，保留数据卷与宿主机数据目录)" -f $CYAN, $RESET)
+    Write-Host ("   {0}23){1} 彻底卸载全栈     (删除全栈容器、网络及数据卷，带二次确认)" -f $CYAN, $RESET)
+    Write-Host ("   {0}24){1} 初始化本地依赖   (.\scripts\bootstrap-dev.ps1)" -f $CYAN, $RESET)
+    Write-Host ("   {0}25){1} 数据库建表与种子 (容器内 psql 幂等初始化，按需单独运行)" -f $CYAN, $RESET)
 
     Write-Host ("`n  {0}【说明与退出】{1}" -f $BOLD, $RESET)
-    Write-Host ("    {0}0){1} 生成脚本讲解     (大白话说明 1-23 项各干什么、什么时候用)" -f $CYAN, $RESET)
+    Write-Host ("    {0}0){1} 生成脚本讲解     (大白话说明 1-25 项各干什么、什么时候用)" -f $CYAN, $RESET)
     Write-Host ("    {0}q){1} 退出工具箱" -f $DIM, $RESET)
     Write-Host ("{0}{1}{2}" -f $DIM, $Rule, $RESET)
 }
@@ -684,16 +702,18 @@ function Invoke-MenuChoice([string]$Choice) {
         '16' { return (Invoke-BuildFlow) }
         '17' { return (Invoke-OpenSpecValidateBoth) }
         '18' { return (Invoke-OpenSpecOverview) }
-        '19' { & (Join-Path $ScriptDir 'infra-up.ps1'); return $LASTEXITCODE }
-        '20' { & (Join-Path $ScriptDir 'infra-down.ps1'); return $LASTEXITCODE }
-        '21' { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; return $LASTEXITCODE }
-        '22' { & (Join-Path $ScriptDir 'bootstrap-dev.ps1'); return $LASTEXITCODE }
-        '23' { return (Invoke-DbMigrateSeed) }
+        '19' { & (Join-Path $ScriptDir 'infra-up.ps1') -InfraOnly -SkipDb; return $LASTEXITCODE }
+        '20' { & (Join-Path $ScriptDir 'infra-down.ps1') -InfraOnly; return $LASTEXITCODE }
+        '21' { return (Invoke-StartFullStack) }
+        '22' { & (Join-Path $ScriptDir 'infra-down.ps1'); return $LASTEXITCODE }
+        '23' { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; return $LASTEXITCODE }
+        '24' { & (Join-Path $ScriptDir 'bootstrap-dev.ps1'); return $LASTEXITCODE }
+        '25' { return (Invoke-DbMigrateSeed) }
         'q'    { return 99 }
         'Q'    { return 99 }
         'exit' { return 99 }
         default {
-            Write-Host ("{0}无效选项：{1}（请输入 0-23，或 q 退出）{2}" -f $RED, $Choice, $RESET)
+            Write-Host ("{0}无效选项：{1}（请输入 0-25，或 q 退出）{2}" -f $RED, $Choice, $RESET)
             return 2
         }
     }
@@ -702,7 +722,7 @@ function Invoke-MenuChoice([string]$Choice) {
 function Start-InteractiveMenu {
     while ($true) {
         Show-Menu
-        $choice = Read-Host '请选择要执行的操作 [0-23, q 退出]'
+        $choice = Read-Host '请选择要执行的操作 [0-25, q 退出]'
         if ($null -eq $choice) { break }
         $choice = $choice.Trim()
 
@@ -748,6 +768,10 @@ try {
         'fmt'                { exit (Invoke-RustFmtFix) }
         'openspec'           { exit (Invoke-OpenSpecValidateBoth) }
         'build'              { exit (Invoke-BuildFlow) }
+        'infra-only-up'      { & (Join-Path $ScriptDir 'infra-up.ps1') -InfraOnly -SkipDb; exit $LASTEXITCODE }
+        'infra-only-down'    { & (Join-Path $ScriptDir 'infra-down.ps1') -InfraOnly; exit $LASTEXITCODE }
+        'stack-up'           { exit (Invoke-StartFullStack) }
+        'stack-down'         { & (Join-Path $ScriptDir 'infra-down.ps1'); exit $LASTEXITCODE }
         'infra-up'           { & (Join-Path $ScriptDir 'infra-up.ps1'); exit $LASTEXITCODE }
         'infra-down'         { & (Join-Path $ScriptDir 'infra-down.ps1'); exit $LASTEXITCODE }
         'infra-purge'        { & (Join-Path $ScriptDir 'infra-down.ps1') -Purge; exit $LASTEXITCODE }

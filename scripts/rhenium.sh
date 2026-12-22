@@ -36,7 +36,11 @@ Rhenium 开发检查与常用工具箱
   fmt                 Rust 原地格式化并复查格式
   openspec            OpenSpec 严格合规校验（validate --all --strict + --archived）
   build               全栈构建检查（make build）
-  infra-up            一键构建并启动开发全栈（8 容器：Nginx/前端/双后端/底座）+ 建库
+  infra-only-up       仅启动 4 个基础设施容器（Postgres/Redis/RabbitMQ/go-judge，不建库）
+  infra-only-down     仅停用 4 个基础设施容器（保留数据卷）
+  stack-up            启动整个业务（8 容器全栈，不重复建库灌数）
+  stack-down          停用整个业务（安全停用全栈容器，保留数据卷）
+  infra-up            一键构建并启动开发全栈（8 容器）+ 建库灌数（infra-up.sh）
   infra-down          安全停用开发全栈容器（保留数据卷，infra-down.sh）
   infra-purge         彻底卸载开发全栈容器与全部持久卷（infra-down.sh --purge）
   db-init             在运行中的 Postgres 容器内幂等建表并注入种子数据
@@ -578,7 +582,7 @@ run_view_logs() {
   local cids=''
   cids="$(dev_compose ps -q "$@" 2>/dev/null || true)"
   if [[ -z "$cids" ]]; then
-    printf '%s✗ 未检测到 %s 容器（可能尚未启动），请先执行 19) 一键启动开发全栈。%s\n' \
+    printf '%s✗ 未检测到 %s 容器（可能尚未启动），请先执行 21) 启动整个业务。%s\n' \
       "$RED" "$*" "$RESET" >&2
     return 1
   fi
@@ -608,6 +612,18 @@ run_view_logs() {
   fi
 }
 
+run_start_full_stack() {
+  ensure_dev_compose_ready || return $?
+  flow_init 1 '启动整个业务（开发全栈 8 容器）' \
+    '拉起 4 底座 + API + Judger + 前端 + Nginx（不重复建库灌数、不强制重编镜像）。'
+  flow_step \
+    '拉起并等待全栈 8 容器就绪' \
+    '复用已有镜像与数据卷（首次运行若缺少镜像会自动构建）。' \
+    'docker compose -f deploy/compose.dev.yml up -d --wait' \
+    dev_compose up -d --wait || true
+  flow_summary '启动整个业务结果汇总'
+}
+
 run_db_migrate_seed() {
   ensure_dev_compose_ready || return $?
 
@@ -625,7 +641,7 @@ run_db_migrate_seed() {
   local running=''
   running="$(dev_compose ps --services --filter 'status=running' 2>/dev/null || true)"
   if ! printf '%s\n' "$running" | grep -qx 'postgres'; then
-    printf '%s✗ postgres 开发容器尚未运行，请先执行 19) 一键启动开发全栈。%s\n' "$RED" "$RESET" >&2
+    printf '%s✗ postgres 开发容器尚未运行，请先执行 19) 启动基础设施 或 21) 启动整个业务。%s\n' "$RED" "$RESET" >&2
     return 1
   fi
 
@@ -652,7 +668,8 @@ print_script_guide() {
   printf '%s========================================================================%s\n' "$CYAN" "$RESET"
 
   printf '\n%s一句话选法：%s\n' "$BOLD" "$RESET"
-  printf '  - 第一次开机还没起服务：跑 %s[19]%s 一键拉起 8 容器全栈+自动建库；\n' "$CYAN" "$RESET"
+  printf '  - 平时开机只启底座（本地直跑前后端）：跑 %s[19]/[20]%s 开关 4 个基础设施容器；\n' "$CYAN" "$RESET"
+  printf '  - 平时开关整套 Docker 业务（8 容器，不重复建库）：跑 %s[21]/[22]%s；首次空库初始化才跑 %s[25]%s；\n' "$CYAN" "$RESET" "$CYAN" "$RESET"
   printf '  - 改完后端接口/业务想直接进容器看效果：懒人跑 %s[1]%s，精准只改单个服务跑 %s[2]/[3]/[4]%s；\n' "$CYAN" "$RESET"
   printf '  - 改前端页面平时会自动热更新，改了 Vite 配置或新装了包才用 %s[5]/[6]%s，改 Nginx 跑 %s[7]%s；\n' "$CYAN" "$RESET"
   printf '  - 服务报错或看启动日志：跑 %s[8]-[11]%s；提交代码前做离线快检/全量安检跑 %s[12]/[13]%s。\n' "$CYAN" "$RESET"
@@ -688,12 +705,14 @@ print_script_guide() {
   printf '  %s16) 全栈构建检查%s     [本地编产物]：宿主机跑 Release 后端 + 契约 + 前端 build。\n' "$CYAN" "$RESET"
   printf '  %s17) OpenSpec 严格校验 / 18) OpenSpec 状态总览%s：检查需求规格格式或看变更进度。\n' "$CYAN" "$RESET"
 
-  printf '\n%s【低频 · Docker 全栈生命周期与本地初始化】%s\n' "$BOLD" "$RESET"
-  printf '  %s19) 一键启动开发全栈%s：构建并拉起 Nginx+前端+双后端+4底座 共 8 容器，并首次建库灌种子。\n' "$CYAN" "$RESET"
-  printf '  %s20) 安全停用开发全栈%s：关停容器与网络，保留数据库/Redis/RabbitMQ/共享文件与前端依赖卷。\n' "$CYAN" "$RESET"
-  printf '  %s21) 彻底卸载开发全栈%s：删除全部容器、网络与持久化数据卷（需确认，用于彻底重置）。\n' "$CYAN" "$RESET"
-  printf '  %s22) 初始化本地依赖%s  ：宿主机首次配置检查 + 复制 .env + 安装前端依赖。\n' "$CYAN" "$RESET"
-  printf '  %s23) 数据库建表与种子%s：连接运行中的 Postgres 容器幂等建表与导入默认配置/语言种子。\n' "$CYAN" "$RESET"
+  printf '\n%s【低频 · Docker 容器开关与本地初始化】%s\n' "$BOLD" "$RESET"
+  printf '  %s19) 启动基础设施%s    ：仅拉起 Postgres / Redis / RabbitMQ / go-judge 4 底座，不跑建库灌数。\n' "$CYAN" "$RESET"
+  printf '  %s20) 停用基础设施%s    ：安全停用 4 底座容器，保留数据库/缓存数据卷。\n' "$CYAN" "$RESET"
+  printf '  %s21) 启动整个业务%s    ：拉起开发全栈 8 容器（4 底座 + API + Judger + 前端 + Nginx），不重复建库。\n' "$CYAN" "$RESET"
+  printf '  %s22) 停用整个业务%s    ：安全停用全栈容器与网络，保留全部数据卷与宿主机 HOST_DATA_DIR。\n' "$CYAN" "$RESET"
+  printf '  %s23) 彻底卸载全栈%s    ：删除全部容器、网络与持久化数据卷（需确认，宿主机 HOST_DATA_DIR 不受影响）。\n' "$CYAN" "$RESET"
+  printf '  %s24) 初始化本地依赖%s  ：宿主机首次配置检查 + 复制 .env + 安装前端依赖。\n' "$CYAN" "$RESET"
+  printf '  %s25) 数据库建表与种子%s：连接运行中的 Postgres 容器幂等建表与导入默认配置/语言种子（按需手动跑）。\n' "$CYAN" "$RESET"
 
   printf '\n%s小贴士：%s\n' "$DIM" "$RESET"
   printf '  - 想在终端之外保存一份文字版讲解，可执行：./scripts/rhenium.sh guide > scripts-guide.md\n'
@@ -732,15 +751,17 @@ print_menu() {
   printf '   %s17)%s OpenSpec 严格校验(validate --all --strict + --archived)\n' "$CYAN" "$RESET"
   printf '   %s18)%s OpenSpec 状态总览(doctor + status + list)\n' "$CYAN" "$RESET"
 
-  printf '\n  %s【低频 · Docker 全栈生命周期与本地初始化】%s\n' "$BOLD" "$RESET"
-  printf '   %s19)%s 一键启动开发全栈 (Nginx+前端+双后端+4底座 8 容器 + 建库灌数)\n' "$CYAN" "$RESET"
-  printf '   %s20)%s 安全停用开发全栈 (停用全栈容器，保留数据库/缓存/共享文件卷)\n' "$CYAN" "$RESET"
-  printf '   %s21)%s 彻底卸载开发全栈 (删除全栈容器、网络及全部数据卷，带二次确认)\n' "$CYAN" "$RESET"
-  printf '   %s22)%s 初始化本地依赖   (./scripts/bootstrap-dev.sh)\n' "$CYAN" "$RESET"
-  printf '   %s23)%s 数据库建表与种子 (容器内 psql 幂等初始化，无需本机装 sqlx)\n' "$CYAN" "$RESET"
+  printf '\n  %s【低频 · Docker 容器开关与本地初始化】%s\n' "$BOLD" "$RESET"
+  printf '   %s19)%s 启动基础设施     (仅启 Postgres+Redis+RabbitMQ+go-judge 4 底座，不建库)\n' "$CYAN" "$RESET"
+  printf '   %s20)%s 停用基础设施     (停用 4 底座容器，保留数据库/缓存卷)\n' "$CYAN" "$RESET"
+  printf '   %s21)%s 启动整个业务     (启全栈 8 容器：4底座+双后端+前端+Nginx，不重复建库)\n' "$CYAN" "$RESET"
+  printf '   %s22)%s 停用整个业务     (安全停用全栈容器，保留数据卷与宿主机数据目录)\n' "$CYAN" "$RESET"
+  printf '   %s23)%s 彻底卸载全栈     (删除全栈容器、网络及数据卷，带二次确认)\n' "$CYAN" "$RESET"
+  printf '   %s24)%s 初始化本地依赖   (./scripts/bootstrap-dev.sh)\n' "$CYAN" "$RESET"
+  printf '   %s25)%s 数据库建表与种子 (容器内 psql 幂等初始化，按需单独运行)\n' "$CYAN" "$RESET"
 
   printf '\n  %s【说明与退出】%s\n' "$BOLD" "$RESET"
-  printf '    %s0)%s 生成脚本讲解     (大白话说明 1-23 项各干什么、什么时候用)\n' "$CYAN" "$RESET"
+  printf '    %s0)%s 生成脚本讲解     (大白话说明 1-25 项各干什么、什么时候用)\n' "$CYAN" "$RESET"
   printf '    %sq)%s 退出工具箱\n' "$DIM" "$RESET"
   printf '%s%s%s\n' "$DIM" "$RULE" "$RESET"
 }
@@ -767,14 +788,16 @@ dispatch_menu_choice() {
     16) run_build_flow ;;
     17) run_openspec_validate_both ;;
     18) run_openspec_overview ;;
-    19) "$ROOT_DIR/scripts/infra-up.sh" ;;
-    20) "$ROOT_DIR/scripts/infra-down.sh" ;;
-    21) "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
-    22) "$ROOT_DIR/scripts/bootstrap-dev.sh" ;;
-    23) run_db_migrate_seed ;;
+    19) "$ROOT_DIR/scripts/infra-up.sh" --infra-only --skip-db ;;
+    20) "$ROOT_DIR/scripts/infra-down.sh" --infra-only ;;
+    21) run_start_full_stack ;;
+    22) "$ROOT_DIR/scripts/infra-down.sh" ;;
+    23) "$ROOT_DIR/scripts/infra-down.sh" --purge ;;
+    24) "$ROOT_DIR/scripts/bootstrap-dev.sh" ;;
+    25) run_db_migrate_seed ;;
     q|Q|exit) return 99 ;;
     *)
-      printf '%s无效选项：%s（请输入 0-23，或 q 退出）%s\n' "$RED" "$choice" "$RESET"
+      printf '%s无效选项：%s（请输入 0-25，或 q 退出）%s\n' "$RED" "$choice" "$RESET"
       return 2
       ;;
   esac
@@ -784,7 +807,7 @@ run_interactive_menu() {
   local choice='' rc=0
   while true; do
     print_menu
-    printf '请选择要执行的操作 [0-23, q 退出]: '
+    printf '请选择要执行的操作 [0-25, q 退出]: '
     if ! read -r choice; then
       printf '\n'
       break
@@ -841,6 +864,10 @@ case "${1:-menu}" in
   fmt)                run_rust_fmt_fix ;;
   openspec)           run_openspec_validate_both ;;
   build)              run_build_flow ;;
+  infra-only-up)      "$ROOT_DIR/scripts/infra-up.sh" --infra-only --skip-db ;;
+  infra-only-down)    "$ROOT_DIR/scripts/infra-down.sh" --infra-only ;;
+  stack-up)           run_start_full_stack ;;
+  stack-down)         "$ROOT_DIR/scripts/infra-down.sh" ;;
   infra-up)           "$ROOT_DIR/scripts/infra-up.sh" ;;
   infra-down)         "$ROOT_DIR/scripts/infra-down.sh" ;;
   infra-purge)        "$ROOT_DIR/scripts/infra-down.sh" --purge ;;

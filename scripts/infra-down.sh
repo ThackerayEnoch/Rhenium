@@ -145,7 +145,7 @@ if (( purge == 1 && auto_yes == 0 )); then
   if (( infra_only == 1 )); then
     printf '%s⚠ 危险操作：--purge 将永久删除 rhenium_pg_data / rhenium_redis_data / rhenium_rabbitmq_data 数据卷！%s\n' "$YELLOW" "$RESET"
   else
-    printf '%s⚠ 危险操作：--purge 将永久删除 rhenium_pg_data / rhenium_redis_data / rhenium_rabbitmq_data / rhenium_shared_data / rhenium_frontend_node_modules 全部数据卷！%s\n' "$YELLOW" "$RESET"
+    printf '%s⚠ 危险操作：--purge 将永久删除 rhenium_pg_data / rhenium_redis_data / rhenium_rabbitmq_data / rhenium_frontend_node_modules 全部数据卷（宿主机 HOST_DATA_DIR 目录不受影响）！%s\n' "$YELLOW" "$RESET"
   fi
   printf '确认继续彻底卸载吗？[y/N]: '
   ans=''
