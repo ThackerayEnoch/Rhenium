@@ -14,18 +14,17 @@ The classic administration dashboard MUST be available only to authenticated use
 - **THEN** the application denies access and does not expose dashboard data
 
 ### Requirement: Dashboard presents contract-backed monitoring data
-
-The dashboard MUST prioritize key counts, recent trends, today's distributions, active contests and infrastructure health. It MUST show self-hosted judging and omit third-party remote judging and legacy slots without trustworthy sources.
+The dashboard MUST fill the available admin content container width without a fixed narrow max-width cap, render trend and distribution charts via modular tree-shaken ECharts (`echarts/core`), prioritize key counts, recent trends, today's distributions, active contests and infrastructure health, and omit third-party remote judging and legacy slots without trustworthy sources.
 
 #### Scenario: Monitor results contain supported and unsupported legacy metrics
 - **WHEN** the dashboard receives overview and system-health responses with measured values and a missing measurement for a contract-backed metric
-- **THEN** it displays the measured contract-backed metrics and the stuck-submission aggregate
+- **THEN** it displays the measured contract-backed metrics and the stuck-submission aggregate across the full admin container width
 - **AND** it omits legacy metric slots without a data source and third-party remote judging items
-- **AND** it keeps the contract-backed metric with the missing measurement visible as unavailable without substituting zero
+- **AND** it renders missing chart measurements as gaps without substituting zero and keeps missing summary metrics visible as unavailable
 
 #### Scenario: Overview and system health succeed
 - **WHEN** the dashboard receives overview and system-health responses
-- **THEN** it shows source-backed counts, a rolling hourly trend, local-day verdict and language distributions, active contests and component health
+- **THEN** it shows source-backed counts, a rolling hourly ECharts line trend, local-day ECharts verdict and language bar distributions, active contests and component health
 - **AND** no third-party judge section, blank legacy metric positions or mock values are rendered
 
 #### Scenario: Zero results, missing measurements and partial errors are distinct
@@ -48,8 +47,7 @@ The dashboard MUST show the recent operation-history page returned by the cursor
 - **THEN** the timeline shows those entries using their returned summary, operation type, actor, and timestamp values
 
 ### Requirement: Dashboard preserves independent refresh and accessible diagnostics
-
-Each resource MUST show its own load, retry and stale state. The dashboard MUST use text to communicate access and health, and operate by keyboard on desktop and narrow screens in light and dark mode.
+Each resource MUST show its own load, retry and stale state. Modular ECharts instances MUST react to theme changes and container resizes, dispose cleanly on unmount, tabular toggle, or permission loss, and preserve keyboard-accessible tabular views at 1440px and 390px in light and dark mode without horizontal overflow.
 
 #### Scenario: A refresh fails after the dashboard loaded
 - **WHEN** a refresh of one resource fails after it has a successful response
@@ -57,7 +55,7 @@ Each resource MUST show its own load, retry and stale state. The dashboard MUST 
 
 #### Scenario: Permission is lost
 - **WHEN** a monitor request is denied after the page previously loaded
-- **THEN** protected dashboard data is cleared and denied access is signaled
+- **THEN** protected dashboard data is cleared, active ECharts instances are disposed, and denied access is signaled
 
 #### Scenario: Operator opens a stuck-submission list
 - **WHEN** an authorized operator activates the stuck-count control with Enter or Space
@@ -67,4 +65,4 @@ Each resource MUST show its own load, retry and stale state. The dashboard MUST 
 #### Scenario: Operator uses a chart without color or a pointer
 - **WHEN** the operator switches to the tabular view or traverses the dashboard by keyboard at 1440px or 390px under either theme
 - **THEN** trend and distribution values, series labels, component states, and focus are readable without relying on color
-- **AND** the page does not require horizontal scrolling or keyboard traps
+- **AND** switching to tabular view disposes the active ECharts canvas and the page does not require horizontal scrolling or keyboard traps

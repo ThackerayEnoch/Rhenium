@@ -173,3 +173,10 @@ Classic problem creation and editing MUST collapse advanced judging controls whi
 #### Scenario: Classic top navigation bar positions Ranklist after Feedback and before Admin
 - **WHEN** `AppTopBar.vue` renders navigation items for an authenticated user
 - **THEN** the item order is `首页`, `题目`, `评测`, `比赛`, `反馈`, `排行榜`, followed by `管理` (when authorized)
+
+### Requirement: Classic admin problem list provides clean toolbar spacing, explicit own-only toggle label, and consistent title link styling
+`ProblemList.vue` MUST omit dead remote-OJ placeholder spacing and redundant audit hint copy above the table, render a visible clickable label「只显示自己创建的题目」beside the own-problems `ToggleSwitch`, and style problem title links consistently with Classic `StatusIndex.vue` (`text-blue-400 hover:text-blue-600`).
+
+#### Scenario: Admin views the problem list toolbar and table
+- **WHEN** an authorized admin opens `/admin/problems`
+- **THEN** the header displays the clickable text label「只显示自己创建的题目」beside the switch, the toolbar omits the invisible `+ 添加远程OJ题目` spacer, the audit hint paragraph above the table is absent, and problem titles render in Classic link blue (`text-blue-400 hover:text-blue-600`)
