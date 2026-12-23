@@ -1,38 +1,43 @@
 <script setup lang="ts">
-import { useNotify } from '@/shared/notify';
-import { computed, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import Accordion from 'primevue/accordion';
 import Button from 'primevue/button';
-import Card from 'primevue/card';
+import { useNotify } from '@/shared/notify';
 import { settingsGroups } from '@/features/admin/systemSettings/groups';
 import { useSettingsEditor } from '@/features/admin/systemSettings/editor';
-import SettingsBasics from './SettingsBasics.vue';
-import SettingsPolicy from './SettingsPolicy.vue';
-import SettingsBanners from './SettingsBanners.vue';
-import SettingsConflict from './SettingsConflict.vue';
-import SettingsRepair from './SettingsRepair.vue';
+import SettingsAccordionPanel from './SettingsAccordionPanel.vue';
 
 const route = useRoute();
-const group = computed(
-  () => settingsGroups.find((section) => section.page === route.name) ?? settingsGroups[0],
-);
-const key = computed(() => group.value.key);
+const expandedKeys = ref<string[]>([]);
 const {
   canView,
   canEdit,
-  selected,
-  busy,
+  groups,
+  busyGroups,
+  loading,
   denied,
   readError,
-  difference,
-  repair,
+  differenceFor,
+  repairFor,
   load,
   updateDraft,
   save,
   reread,
   upload,
-} = useSettingsEditor(key);
+} = useSettingsEditor();
 const notify = useNotify();
+
+watch(
+  () => route.name,
+  (page) => {
+    const group = settingsGroups.find((section) => section.page === page) ?? settingsGroups[0];
+    if (!expandedKeys.value.includes(group.key))
+      expandedKeys.value = [...expandedKeys.value, group.key];
+  },
+  { immediate: true },
+);
+
 watch(
   canView,
   (allowed) => {
@@ -40,97 +45,43 @@ watch(
   },
   { immediate: true },
 );
-watch(
-  () => repair.value?.invalid,
-  (message) => {
-    if (message && canEdit.value) notify.error(message);
-  },
-);
 </script>
 
 <template>
   <div
-    class="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-3 pb-8 pr-3 md:px-4"
+    class="flex w-full min-w-0 flex-col gap-3 pb-8 pr-3 md:px-4"
     aria-labelledby="settings-title"
   >
-    <h1 id="settings-title" class="break-words text-xl font-semibold md:text-2xl">
-      {{ group.title }}
-    </h1>
-
-    <template v-if="!denied && canView">
-      <p v-if="busy && !selected" role="status" class="text-muted-color">正在读取设置…</p>
-      <div v-if="readError" class="flex min-w-0 flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          severity="secondary"
-          label="重试读取"
-          :disabled="busy"
-          @click="load"
+    <h1 id="settings-title" class="text-xl font-semibold md:text-2xl">功能设置</h1>
+    <p v-if="loading" role="status" class="text-muted-color">正在读取设置…</p>
+    <p v-else-if="denied && !readError" class="text-muted-color">当前无法读取系统设置。</p>
+    <p v-else-if="denied" role="status" class="text-muted-color">{{ readError }}</p>
+    <template v-if="canView && !denied">
+      <Button
+        v-if="readError"
+        class="self-start"
+        severity="secondary"
+        label="重试读取"
+        :disabled="loading"
+        @click="load"
+      />
+      <Accordion v-model:value="expandedKeys" multiple class="min-w-0">
+        <SettingsAccordionPanel
+          v-for="group in settingsGroups"
+          :key="group.key"
+          :group="group"
+          :selected="groups[group.key]"
+          :busy="busyGroups[group.key]"
+          :loading="loading"
+          :can-edit="canEdit"
+          :difference="differenceFor(group.key)"
+          :repair="repairFor(group.key)"
+          @change="updateDraft(group.key, $event)"
+          @save="(mode, revision) => save(group.key, mode, revision)"
+          @reread="reread(group.key)"
+          @upload="(file, index) => upload(group.key, file, index)"
         />
-      </div>
-      <Card v-if="selected" class="min-w-0">
-        <template #content>
-          <div class="mb-4 flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm text-muted-color">
-            <span class="break-all">版本 {{ selected.row.revision }}</span>
-            <span>{{ selected.row.is_public ? '公开配置' : '仅后台可见' }}</span>
-            <span v-if="!canEdit">只读</span>
-          </div>
-          <p
-            v-if="!selected.row.is_public && (key === 'site.basic' || key === 'home.banners')"
-            class="mb-3 text-sm text-muted-color"
-          >
-            此配置未公开，保存后仍仅后台可见。
-          </p>
-          <form class="grid min-w-0 gap-4" @submit.prevent="save()">
-            <p v-if="repair && canEdit" class="text-sm font-medium">
-              以下是修复草稿。请核对原始配置和修复值后再确认保存。
-            </p>
-            <fieldset
-              v-if="!repair || canEdit"
-              class="m-0 min-w-0 border-0 p-0"
-              :disabled="!canEdit || busy"
-            >
-              <legend class="sr-only">{{ group.title }}</legend>
-              <SettingsBasics
-                v-if="'site_name' in selected.draft"
-                :value="selected.draft"
-                @change="updateDraft"
-              />
-              <SettingsBanners
-                v-else-if="'items' in selected.draft"
-                :value="selected.draft"
-                :editable="canEdit"
-                @change="updateDraft"
-                @upload="upload"
-              />
-              <SettingsPolicy v-else :value="selected.draft" @change="updateDraft" />
-            </fieldset>
-            <SettingsConflict
-              v-if="selected.conflict"
-              :latest-revision="selected.latest?.revision"
-              :differences="difference"
-              :busy="busy || !canEdit"
-              :can-confirm="!repair && !selected.rereadFailed"
-              @reread="reread"
-              @confirm="save('conflict')"
-            />
-            <SettingsRepair
-              v-if="repair"
-              :raw="repair.raw"
-              :revision="repair.revision"
-              :value="repair.value"
-              :issues="repair.issues"
-              :can-edit="canEdit"
-              :disabled="busy || repair.blocked"
-              @confirm="save('repair', repair.revision)"
-            />
-            <div v-else-if="canEdit && !selected.conflict">
-              <Button type="submit" label="保存设置" :disabled="busy" :loading="busy" />
-            </div>
-          </form>
-        </template>
-      </Card>
-      <p v-else-if="!busy && !readError" class="text-muted-color">此设置暂不可用。</p>
+      </Accordion>
     </template>
   </div>
 </template>

@@ -54,13 +54,16 @@ export function useAdminQuery<T>(
   const notify = useNotify();
   let sequence = 0;
 
-  async function load() {
+  async function loadLatest() {
     const request = ++sequence;
     loading.value = true;
     error.value = '';
     try {
       const result = await query();
-      if (request === sequence) data.value = result;
+      if (request === sequence) {
+        data.value = result;
+        return true;
+      }
     } catch (reason) {
       if (request === sequence) {
         data.value = undefined;
@@ -70,17 +73,23 @@ export function useAdminQuery<T>(
     } finally {
       if (request === sequence) loading.value = false;
     }
+    return false;
   }
 
-  function clear() {
+  async function load() {
+    await loadLatest();
+  }
+
+  function reset(value?: T) {
     sequence += 1;
-    data.value = undefined;
+    data.value = value;
     loading.value = false;
     error.value = '';
   }
 
+  const clear = () => reset();
   onScopeDispose(clear);
-  return { data, loading, error, load, clear };
+  return { data, loading, error, load, loadLatest, clear, reset };
 }
 
 export function useAdminAction({ notifyError = true }: AdminRequestOptions = {}) {
@@ -88,28 +97,32 @@ export function useAdminAction({ notifyError = true }: AdminRequestOptions = {})
   const error = ref('');
   const message = useAdminError();
   const notify = useNotify();
-  let active = true;
-  onScopeDispose(() => {
-    active = false;
-  });
+  let sequence = 0;
+  function clear() {
+    sequence += 1;
+    busy.value = false;
+    error.value = '';
+  }
+  onScopeDispose(clear);
 
   async function run(action: () => Promise<unknown>) {
     if (busy.value) return false;
+    const request = ++sequence;
     busy.value = true;
     error.value = '';
     try {
       await action();
-      return active;
+      return request === sequence;
     } catch (reason) {
-      if (active) {
+      if (request === sequence) {
         error.value = message(reason);
         if (notifyError) notify.error(error.value);
       }
       return false;
     } finally {
-      if (active) busy.value = false;
+      if (request === sequence) busy.value = false;
     }
   }
 
-  return { busy, error, run };
+  return { busy, error, run, clear };
 }

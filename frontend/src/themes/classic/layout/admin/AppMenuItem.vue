@@ -37,13 +37,14 @@ function toggle() {
       :aria-expanded="isActiveMenu"
       tabindex="0"
     >
-      <i :class="item.icon" class="layout-menuitem-icon"></i>
+      <i :class="item.icon" class="layout-menuitem-icon" aria-hidden="true"></i>
       <span class="layout-menuitem-text">{{ item.label }}</span>
       <i class="pi pi-fw pi-angle-down layout-submenu-toggler" v-if="'items' in item"></i>
     </a>
     <router-link
       v-else
       :class="{
+        'settings-menu-link': item.page === 'AdminSiteBasics',
         'active-route':
           route.name !== 'AdminNotices' &&
           adminMenuPage(route.name) === item.page &&
@@ -53,7 +54,7 @@ function toggle() {
       @click="activeItem = itemKey"
       :to="{ name: item.page, query: item.query }"
     >
-      <i :class="item.icon" class="layout-menuitem-icon"></i>
+      <i :class="item.icon" class="layout-menuitem-icon" aria-hidden="true"></i>
       <span class="layout-menuitem-text">{{ item.label }}</span>
     </router-link>
     <Transition v-if="'items' in item" name="layout-submenu">
@@ -71,3 +72,56 @@ function toggle() {
     </Transition>
   </li>
 </template>
+
+<style scoped>
+@media (max-width: 575px) {
+  .layout-menu .layout-submenu a {
+    min-width: 0;
+    margin-inline-start: 0;
+    justify-content: center;
+    min-height: 44px;
+    padding-inline: 0;
+  }
+
+  .layout-submenu .layout-menuitem-icon {
+    margin-inline-end: 0;
+  }
+
+  .layout-menuitem-text,
+  .layout-submenu-toggler {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .layout-menu .layout-submenu .settings-menu-link {
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .settings-menu-link .layout-menuitem-text {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
+    font-size: 0.625rem;
+    line-height: 1.2;
+  }
+
+  .layout-menu .layout-menuitem-root-text {
+    overflow-wrap: anywhere;
+  }
+}
+
+.layout-submenu a:focus-visible {
+  outline: 2px solid var(--p-primary-color);
+  outline-offset: -2px;
+}
+</style>

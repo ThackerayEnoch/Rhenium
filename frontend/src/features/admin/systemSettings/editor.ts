@@ -1,9 +1,9 @@
-import { useNotify } from '@/shared/notify';
-import { computed, onScopeDispose, ref, shallowReactive, watch, type Ref } from 'vue';
+import { computed, onScopeDispose, reactive, ref, shallowReactive, watch } from 'vue';
 import { ApiError } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { refreshSavedPolicy } from '@/features/policy/queries';
 import { refreshSitePresentation } from '@/features/site/sitePresentation';
+import { useNotify } from '@/shared/notify';
 import { useAdminActor, useAdminError } from '../requests';
 import { listSettings, saveSetting, uploadBanner, type ConfigRow } from './api';
 import { settingsGroups, type SettingsKey } from './groups';
@@ -22,58 +22,74 @@ interface GroupDraft {
   conflict: boolean;
   latest?: ConfigRow;
   rereadFailed?: boolean;
-  feedback?: string;
-  error?: string;
 }
 
-export function useSettingsEditor(key: Ref<SettingsKey>) {
+function draftFrom(key: SettingsKey, row: ConfigRow): GroupDraft {
+  return { row, draft: editableValue(key, row.value), conflict: false };
+}
+
+function isDenied(reason: unknown): reason is ApiError {
+  return reason instanceof ApiError && (reason.status === 401 || reason.status === 403);
+}
+
+export function useSettingsEditor() {
   const auth = useAuthSession();
   const actor = useAdminActor();
   const adminError = useAdminError();
   const notify = useNotify();
   const canView = computed(() => actor.permits('system_config:view'));
-  const canEdit = computed(() => canView.value && actor.permits('system_config:update'));
-  const groups = shallowReactive<Partial<Record<SettingsKey, GroupDraft>>>({});
-  const busy = ref(false);
-  const denied = ref(false);
-  const readError = ref('');
-  let generation = 0;
-
-  const selected = computed(() => groups[key.value]);
-  const persistable = computed(
-    () => canEdit.value && !denied.value && !busy.value && !!selected.value,
+  const canEdit = computed(
+    () => actor.permits('system_config:view') && actor.permits('system_config:update'),
   );
-  const difference = computed(() => {
-    const active = selected.value;
+  const groups = shallowReactive<Partial<Record<SettingsKey, GroupDraft>>>({});
+  const busyGroups = reactive<Record<SettingsKey, boolean>>({
+    'site.basic': false,
+    'home.banners': false,
+    'auth.policy': false,
+    'site.features': false,
+  });
+  const loading = ref(false);
+  const denied = ref(true);
+  const readError = ref('');
+  let authGeneration = 0;
+
+  function persistable(key: SettingsKey) {
+    return canEdit.value && !denied.value && !busyGroups[key] && !!groups[key];
+  }
+
+  function differenceFor(key: SettingsKey) {
+    const active = groups[key];
     if (!active?.latest) return [];
     return compareSettings(
-      editableValue(key.value, active.row.value),
+      editableValue(key, active.row.value),
       active.draft,
-      editableValue(key.value, active.latest.value),
+      editableValue(key, active.latest.value),
     );
-  });
-  const write = computed(() => {
-    const active = selected.value;
+  }
+
+  function writeFor(key: SettingsKey) {
+    const active = groups[key];
     if (!active) return;
     const row = active.latest ?? active.row;
     const value = active.latest
       ? keepChanges(
-          key.value,
-          editableValue(key.value, active.row.value),
+          key,
+          editableValue(key, active.row.value),
           active.draft,
-          editableValue(key.value, row.value),
+          editableValue(key, row.value),
         )
       : active.draft;
     return {
       row,
       value,
-      issues: storedIssues(key.value, row.value),
+      issues: storedIssues(key, row.value),
       invalid: validationMessage(value),
       awaitingRead: active.conflict && (!active.latest || active.rereadFailed),
     };
-  });
-  const repair = computed(() => {
-    const target = write.value;
+  }
+
+  function repairFor(key: SettingsKey) {
+    const target = writeFor(key);
     if (!target?.issues.length) return;
     return {
       raw: target.row.value,
@@ -83,207 +99,195 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
       blocked: target.awaitingRead || !!target.invalid,
       invalid: target.invalid,
     };
-  });
+  }
 
-  function clear() {
-    generation += 1;
-    for (const group of settingsGroups) delete groups[group.key];
-    busy.value = false;
+  function invalidateAuthorization() {
+    authGeneration += 1;
+    denied.value = true;
+    for (const { key } of settingsGroups) {
+      delete groups[key];
+      busyGroups[key] = false;
+    }
+    loading.value = false;
     readError.value = '';
   }
 
-  function handleReadDenied(error: ApiError) {
-    clear();
-    denied.value = true;
-    notify.error(adminError(error));
+  function handleDenied(reason: ApiError, messageForPage = '') {
+    invalidateAuthorization();
+    readError.value = messageForPage;
+    notify.error(adminError(reason));
   }
 
-  async function load() {
-    if (!canView.value || denied.value || busy.value) return;
-    const request = generation;
-    busy.value = true;
+  async function loadForAuthorization() {
+    if (!canView.value || loading.value) return;
+    const requestAuthGen = authGeneration;
+    loading.value = true;
     readError.value = '';
     try {
       const rows = await listSettings();
-      if (request !== generation) return;
-      for (const group of settingsGroups) {
-        const row = rows.find((entry) => entry.key === group.key);
-        if (row && !groups[group.key]) {
-          groups[group.key] = { row, draft: editableValue(group.key, row.value), conflict: false };
-        }
+      if (requestAuthGen !== authGeneration) return;
+      for (const { key } of settingsGroups) {
+        const row = rows.find((entry) => entry.key === key);
+        if (row && !groups[key]) groups[key] = draftFrom(key, row);
       }
-    } catch (error) {
-      if (request !== generation) return;
-      if (error instanceof ApiError && [401, 403].includes(error.status)) handleReadDenied(error);
+      denied.value = false;
+    } catch (reason) {
+      if (requestAuthGen !== authGeneration) return;
+      if (isDenied(reason)) handleDenied(reason);
       else {
-        readError.value = adminError(error);
+        denied.value = false;
+        readError.value = adminError(reason);
         notify.error(readError.value);
       }
     } finally {
-      if (request === generation) busy.value = false;
+      if (requestAuthGen === authGeneration) loading.value = false;
     }
   }
 
-  function updateDraft(next: SettingsValue) {
-    const active = selected.value;
-    if (!active || !persistable.value) return;
-    groups[key.value] = { ...active, draft: next, feedback: undefined, error: undefined };
+  function load() {
+    if (!denied.value) return loadForAuthorization();
   }
 
-  async function readConflict(group: SettingsKey, entry: GroupDraft, request: number) {
+  function updateDraft(key: SettingsKey, next: SettingsValue) {
+    const active = groups[key];
+    if (active && persistable(key)) groups[key] = { ...active, draft: next };
+  }
+
+  async function readConflict(key: SettingsKey, entry: GroupDraft, requestAuthGen: number) {
     try {
       const rows = await listSettings();
-      if (request !== generation) return;
-      const latest = rows.find((row) => row.key === group);
+      if (requestAuthGen !== authGeneration) return;
+      const latest = rows.find((row) => row.key === key);
       if (!latest) throw new Error('配置已不存在');
-      groups[group] = { ...entry, latest, conflict: true, rereadFailed: false, error: undefined };
-    } catch (error) {
-      if (request !== generation) return;
-      if (error instanceof ApiError && [401, 403].includes(error.status)) handleReadDenied(error);
+      groups[key] = { ...entry, latest, conflict: true, rereadFailed: false };
+    } catch (reason) {
+      if (requestAuthGen !== authGeneration) return;
+      if (isDenied(reason)) handleDenied(reason);
       else {
-        const message = '无法重读服务器版本，草稿已保留。请重试读取。';
-        groups[group] = { ...entry, conflict: true, rereadFailed: true, error: message };
-        notify.error(message);
+        groups[key] = { ...entry, conflict: true, rereadFailed: true };
+        notify.error('无法重读服务器版本，草稿已保留。请重试读取。');
       }
     }
   }
 
-  async function reread() {
-    const active = selected.value;
-    if (!persistable.value || !active?.conflict) return;
-    const request = generation;
-    busy.value = true;
+  async function reread(key: SettingsKey) {
+    const active = groups[key];
+    if (!persistable(key) || !active?.conflict) return;
+    const requestAuthGen = authGeneration;
+    busyGroups[key] = true;
     try {
-      await readConflict(key.value, active, request);
+      await readConflict(key, active, requestAuthGen);
     } finally {
-      if (request === generation) busy.value = false;
+      if (requestAuthGen === authGeneration) busyGroups[key] = false;
     }
   }
 
-  async function save(mode: 'normal' | 'conflict' | 'repair' = 'normal', revision?: string) {
-    const group = key.value;
-    const active = selected.value;
-    const target = write.value;
-    if (!persistable.value || !active || !target || target.awaitingRead) return;
+  async function save(
+    key: SettingsKey,
+    mode: 'normal' | 'conflict' | 'repair' = 'normal',
+    revision?: string,
+  ) {
+    const active = groups[key];
+    const target = writeFor(key);
+    if (!persistable(key) || !active || !target || target.awaitingRead) return;
     if (target.issues.length) {
       if (mode !== 'repair' || revision !== target.row.revision) return;
     } else if (mode !== (active.conflict ? 'conflict' : 'normal')) return;
-    const { value, invalid } = target;
-    if (invalid) {
-      groups[group] = { ...active, error: invalid, feedback: undefined };
-      notify.error(invalid);
+    if (target.invalid) {
+      notify.error(target.invalid);
       return;
     }
 
-    const request = generation;
-    busy.value = true;
-    groups[group] = { ...active, feedback: undefined, error: undefined };
+    const requestAuthGen = authGeneration;
+    busyGroups[key] = true;
     try {
-      const result = await saveSetting(group, value, target.row.revision);
-      if (request !== generation) return;
-      if (group === 'site.basic' || group === 'home.banners')
-        void refreshSitePresentation(auth, true);
-      void refreshSavedPolicy(auth, group);
+      const result = await saveSetting(key, target.value, target.row.revision);
+      if (requestAuthGen !== authGeneration) return;
       if (result.kind === 'receipt') {
-        clear();
-        denied.value = true;
+        invalidateAuthorization();
         readError.value = '保存已确认。当前权限无法读取配置详情。';
         notify.success(readError.value);
-        return;
-      }
-      groups[group] = {
-        row: result.row,
-        draft: editableValue(group, result.row.value),
-        conflict: false,
-        feedback: '设置已保存。',
-      };
-      notify.success('设置已保存。');
-    } catch (error) {
-      if (request !== generation) return;
-      const draft = { ...active, feedback: undefined };
-      if (error instanceof ApiError && error.status === 401) {
-        handleReadDenied(error);
-      } else if (error instanceof ApiError && error.status === 403) {
-        clear();
-        denied.value = true;
-        readError.value = '保存被拒绝。请检查权限后重新进入设置。';
-        notify.error(adminError(error));
-      } else if (
-        error instanceof ApiError &&
-        error.status === 409 &&
-        error.code === 'CONFIG_REVISION_CONFLICT'
-      ) {
-        const conflict = { ...draft, conflict: true, latest: undefined, error: undefined };
-        groups[group] = conflict;
-        notify.warn(error.serverMessage ?? '设置已被修改，请核对服务器版本。');
-        await readConflict(group, conflict, request);
       } else {
-        const message = adminError(error);
-        groups[group] = { ...draft, error: message };
-        notify.error(message);
+        groups[key] = draftFrom(key, result.row);
+        notify.success('设置已保存。');
+      }
+      if (key === 'site.basic' || key === 'home.banners') void refreshSitePresentation(auth, true);
+      void refreshSavedPolicy(auth, key);
+    } catch (reason) {
+      if (requestAuthGen !== authGeneration) return;
+      if (isDenied(reason)) {
+        handleDenied(reason, reason.status === 403 ? '保存被拒绝。请检查权限后重新进入设置。' : '');
+      } else if (
+        reason instanceof ApiError &&
+        reason.status === 409 &&
+        reason.code === 'CONFIG_REVISION_CONFLICT'
+      ) {
+        const conflict = { ...active, conflict: true, latest: undefined, rereadFailed: false };
+        groups[key] = conflict;
+        notify.warn(reason.serverMessage ?? '设置已被修改，请核对服务器版本。');
+        await readConflict(key, conflict, requestAuthGen);
+      } else {
+        notify.error(adminError(reason));
       }
     } finally {
-      if (request === generation) busy.value = false;
+      if (requestAuthGen === authGeneration) busyGroups[key] = false;
     }
   }
 
-  async function upload(file: File, index: number) {
-    const active = selected.value;
-    if (!persistable.value || !active || !('items' in active.draft) || !active.draft.items[index])
+  async function upload(key: SettingsKey, file: File, index: number) {
+    const active = groups[key];
+    if (
+      key !== 'home.banners' ||
+      !persistable(key) ||
+      !active ||
+      !('items' in active.draft) ||
+      !active.draft.items[index]
+    )
       return;
     const items = active.draft.items;
-    const group = key.value;
-    const request = generation;
-    busy.value = true;
-    groups[group] = { ...active, error: undefined, feedback: undefined };
+    const requestAuthGen = authGeneration;
+    busyGroups[key] = true;
     try {
       const url = await uploadBanner(file);
-      if (request !== generation) return;
-      groups[group] = {
+      if (requestAuthGen !== authGeneration) return;
+      groups[key] = {
         ...active,
         draft: {
           items: items.map((item, position) =>
             position === index ? { ...item, image_url: url } : item,
           ),
         },
-        feedback: '图片已上传。保存设置后将在首页显示。',
-        error: undefined,
       };
       notify.success('图片已上传。保存设置后将在首页显示。');
-    } catch (error) {
-      if (request !== generation) return;
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403))
-        handleReadDenied(error);
-      else {
-        const message = adminError(error);
-        groups[group] = { ...active, error: message, feedback: undefined };
-        notify.error(message);
-      }
+    } catch (reason) {
+      if (requestAuthGen !== authGeneration) return;
+      if (isDenied(reason)) handleDenied(reason);
+      else notify.error(adminError(reason));
     } finally {
-      if (request === generation) busy.value = false;
+      if (requestAuthGen === authGeneration) busyGroups[key] = false;
     }
   }
 
   watch(
     [() => actor.user.value?.id, canView, canEdit],
     () => {
-      clear();
-      denied.value = false;
-      void load();
+      invalidateAuthorization();
+      void loadForAuthorization();
     },
     { immediate: true, flush: 'sync' },
   );
-  onScopeDispose(clear);
+  onScopeDispose(invalidateAuthorization);
 
   return {
     canView,
     canEdit,
-    selected,
-    busy,
+    groups,
+    busyGroups,
+    loading,
     denied,
     readError,
-    difference,
-    repair,
+    differenceFor,
+    repairFor,
     load,
     updateDraft,
     save,

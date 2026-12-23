@@ -84,6 +84,17 @@ export async function listTestcases(id: number) {
   );
 }
 
+export async function reorderTestcases(id: number, body: Schemas['TestcaseReorderRequest']) {
+  return required(
+    unwrap(
+      await apiClient.PUT('/api/admin/problems/{id}/testcases/reorder', {
+        params: { path: { id } },
+        body,
+      }),
+    ),
+  );
+}
+
 export async function getTestcase(id: number, case_id: number) {
   return required(
     unwrap(

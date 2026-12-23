@@ -2,17 +2,20 @@
   <div class="bg-white dark:bg-gray-800 mt-1 ml-2 mr-2 p-4 rounded-none shadow-md">
     <div id="functionArea">
       <!-- 题目列表标题 -->
-      <div class="p-4 space-x-4 flex items-center">
+      <div class="p-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 class="text-2xl font-bold text-blue-500">题目列表</h2>
-        <ToggleSwitch
-          aria-label="只显示自己创建的题目"
-          v-tooltip.top="'只显示自己创建的题目'"
-          @change="modeChange"
-          v-model="displayMode"
-        />
+        <div class="flex items-center gap-2">
+          <ToggleSwitch inputId="own-problems-switch" @change="modeChange" v-model="displayMode" />
+          <label
+            for="own-problems-switch"
+            class="cursor-pointer select-none text-sm text-surface-700 dark:text-surface-200"
+          >
+            只显示自己创建的题目
+          </label>
+        </div>
       </div>
       <!-- 操作栏 -->
-      <div class="flex items-center space-x-5 p-4">
+      <div class="flex flex-wrap items-center gap-3 p-4">
         <!-- 按钮：创建 -->
         <router-link
           v-if="canCreate"
@@ -21,21 +24,23 @@
         >
           + 创建
         </router-link>
-        <span aria-hidden="true" class="hidden lg:block invisible whitespace-nowrap py-2 px-4">
-          + 添加远程OJ题目
-        </span>
         <!-- 搜索框 -->
-        <span class="relative">
+        <span class="relative max-w-full">
           <InputText
             placeholder="输入关键词"
+            aria-label="题目关键词"
             v-model:model-value="searchContent"
-            class="p-2 w-64 rounded-md border border-gray-300"
+            class="p-2 pr-8 w-64 max-w-full rounded-md border border-gray-300"
             @keyup.enter="modeChange"
           />
-          <i
+          <button
+            type="button"
+            aria-label="搜索题目"
+            class="absolute inset-y-0 right-0 flex items-center px-2 text-muted-color hover:text-primary focus-visible:outline-2"
             @click="modeChange"
-            class="pi pi-search absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400"
-          ></i>
+          >
+            <i class="pi pi-search" aria-hidden="true" />
+          </button>
         </span>
         <!-- 下拉框：全部题目 -->
         <Select
@@ -75,9 +80,6 @@
     <div id="tableArea">
       <ConfirmDialog />
       <Button v-if="loadError || tagsError" label="重试" @click="retry" />
-      <p class="mb-2 text-sm text-surface-600 dark:text-surface-300">
-        最近修改者是最后编辑核心配置的人。修改时间是题目记录最近更新的时间，也会随测试点维护更新。
-      </p>
       <DataTable
         :value="problems"
         stripedRows
@@ -90,6 +92,7 @@
         :totalRecords="totalRecords"
         @page="loadPage($event.page + 1)"
         tableClass="text-sm p-4"
+        :pt="{ tableContainer: { tabindex: 0, role: 'region', 'aria-label': '题目列表表格' } }"
       >
         <Column field="id" header="ID"></Column>
         <Column field="display_id" header="展示ID"></Column>
@@ -97,7 +100,7 @@
           <template #body="slotProps">
             <router-link
               :to="{ name: 'Problem', params: { problemId: slotProps.data.id } }"
-              class="text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-blue-300"
+              class="text-blue-400 hover:text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-blue-400 dark:hover:text-blue-300"
               >{{ slotProps.data.title }}</router-link
             >
           </template>

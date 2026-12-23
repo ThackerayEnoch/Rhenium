@@ -80,7 +80,7 @@ const sections: readonly AdminSection[] = [
     label: '系统设置',
     icon: 'pi pi-cog',
     items: [
-      ...settingsGroups.map(({ title, icon, page }) => ({ label: title, icon, page })),
+      { label: '功能设置', icon: 'pi pi-sliders-h', page: 'AdminSiteBasics' },
       { label: '公告管理', icon: 'pi pi-megaphone', page: 'AdminNotices' },
       {
         label: '权限管理',
@@ -121,7 +121,9 @@ function firstLeaf(items: readonly AdminMenuItem[]): AdminLeaf | undefined {
 }
 
 export function adminMenuPage(page: unknown) {
-  return page === 'EditProblem' || page === 'Testcases' ? 'AdminProblems' : page;
+  if (page === 'EditProblem' || page === 'Testcases') return 'AdminProblems';
+  if (settingsGroups.some((group) => group.page === page)) return 'AdminSiteBasics';
+  return page;
 }
 
 export function useAdminMenu() {
@@ -143,13 +145,9 @@ export function useAdminMenu() {
 
   const menu = computed(() => visibleItems(sections));
   const firstPage = computed(() => firstLeaf(menu.value));
-  const settingsLinks = computed(() =>
-    settingsGroups.filter(({ page }) => canOpenAdminPage(auth.state.user, page)),
-  );
   return {
     menu,
     firstPage,
-    settingsLinks,
     trail: (page: unknown) => findTrail(menu.value, adminMenuPage(page)),
   };
 }

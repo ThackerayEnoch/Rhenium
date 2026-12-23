@@ -1,21 +1,24 @@
 import { expect, it, vi } from 'vite-plus/test';
 import { createApp, nextTick } from 'vue';
 import PrimeVue from 'primevue/config';
-import type { ChartConfiguration } from 'chart.js/auto';
+import { buildDashboardChartOption } from './dashboardChartOption';
+import DashboardChart from './DashboardChart.vue';
 import type { MonitorOverview } from '@/features/admin/monitorApi';
 import DashboardTrends from './DashboardTrends.vue';
 
-const drawChart = vi.hoisted(() => vi.fn<(config: ChartConfiguration) => void>());
-
-vi.mock('chart.js/auto', () => ({
-  default: class {
-    constructor(_canvas: HTMLCanvasElement, config: ChartConfiguration) {
-      drawChart(config);
-    }
-
-    destroy() {}
-  },
+const { drawChart, dispose, resize } = vi.hoisted(() => ({
+  drawChart: vi.fn<(option: ReturnType<typeof buildDashboardChartOption>) => void>(),
+  dispose: vi.fn(),
+  resize: vi.fn(),
 }));
+
+vi.mock('echarts/core', () => ({
+  use: vi.fn(),
+  init: () => ({ setOption: drawChart, dispose, resize }),
+}));
+vi.mock('echarts/charts', () => ({ LineChart: {}, BarChart: {} }));
+vi.mock('echarts/components', () => ({ GridComponent: {}, TooltipComponent: {} }));
+vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
 
 it('displays friendly chart labels and preserves the lowercase unknown fallback', async () => {
   const data: MonitorOverview = {
@@ -65,8 +68,9 @@ it('displays friendly chart labels and preserves the lowercase unknown fallback'
     const labels = ['C++ With O2', 'C', '未知语言 #19', 'Unknown'];
     await nextTick();
     expect(drawChart).toHaveBeenCalledTimes(1);
-    expect(drawChart.mock.calls[0]?.[0].data.labels).toEqual(labels);
+    expect(drawChart.mock.calls[0]?.[0].yAxis).toMatchObject({ type: 'category', data: labels });
     root.querySelector<HTMLButtonElement>('button[aria-controls="monitor-language-data"]')?.click();
+    expect(dispose).toHaveBeenCalledOnce();
     await nextTick();
     expect(
       Array.from(root.querySelectorAll('#monitor-language-data tbody th'), (cell) =>
@@ -76,4 +80,45 @@ it('displays friendly chart labels and preserves the lowercase unknown fallback'
   } finally {
     app.unmount();
   }
+});
+
+it('leaves gaps for missing values, including non-finite measurements, and preserves real zero', () => {
+  const rows = [
+    { id: 1, label: '00:00', values: [0] },
+    { id: 2, label: '01:00', values: [null] },
+    { id: 3, label: '02:00', values: [Number.NaN] },
+    { id: 4, label: '03:00', values: [4] },
+  ];
+  expect(buildDashboardChartOption('line', rows, ['提交'], false).series).toEqual([
+    expect.objectContaining({ type: 'line', connectNulls: false, data: [0, null, null, 4] }),
+  ]);
+});
+
+it('redraws after a tabular toggle and disposes on unmount', async () => {
+  drawChart.mockClear();
+  dispose.mockClear();
+  const root = document.createElement('div');
+  const app = createApp(DashboardChart, {
+    title: '趋势',
+    tableId: 'test-series',
+    rowHeading: '时间',
+    rows: [{ id: 1, label: '00:00', values: [0] }],
+    series: ['提交'],
+    kind: 'line',
+  }).use(PrimeVue);
+  app.mount(root);
+  try {
+    await nextTick();
+    expect(drawChart).toHaveBeenCalledOnce();
+    const toggle = root.querySelector<HTMLButtonElement>('button');
+    toggle?.click();
+    expect(dispose).toHaveBeenCalledOnce();
+    await nextTick();
+    toggle?.click();
+    await nextTick();
+    expect(drawChart).toHaveBeenCalledTimes(2);
+  } finally {
+    app.unmount();
+  }
+  expect(dispose).toHaveBeenCalledTimes(2);
 });

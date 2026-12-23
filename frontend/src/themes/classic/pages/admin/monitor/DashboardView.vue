@@ -41,9 +41,7 @@ watch(
 </script>
 
 <template>
-  <div
-    class="monitor-dashboard mx-auto flex w-full min-w-0 max-w-[92rem] flex-col gap-4 pb-8 pr-3 pt-2 md:px-4"
-  >
+  <div class="monitor-dashboard flex w-full min-w-0 flex-col gap-4 pb-8 pr-3 pt-2 md:px-4">
     <header class="flex min-w-0 flex-wrap items-center justify-between gap-2">
       <div class="min-w-0">
         <h1 class="text-xl font-semibold md:text-2xl">管理仪表盘</h1>

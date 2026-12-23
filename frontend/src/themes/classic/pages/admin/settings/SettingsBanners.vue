@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import Button from 'primevue/button';
+import FileUpload, { type FileUploadUploaderEvent } from 'primevue/fileupload';
 import InputText from 'primevue/inputtext';
 import type { components } from '@/api/generated/schema';
 import { safeSiteImage, safeSiteLink } from '@/features/site/presentation';
 
 type Banner = components['schemas']['Banner'];
 type HomeBanners = components['schemas']['HomeBanners'];
-const { value, editable } = defineProps<{ value: HomeBanners; editable: boolean }>();
+const { value, editable, busy } = defineProps<{
+  value: HomeBanners;
+  editable: boolean;
+  busy: boolean;
+}>();
 const emit = defineEmits<{ change: [value: HomeBanners]; upload: [file: File, index: number] }>();
 const failed = ref<string[]>([]);
+const pickers = new Map<number, unknown>();
 
 function patch(index: number, fields: Partial<Banner>) {
   emit('change', {
@@ -34,12 +40,19 @@ function move(index: number, direction: number) {
   items[adjacent] = item;
   emit('change', { items });
 }
-function upload(event: Event, index: number) {
-  const input = event.target;
-  if (!(input instanceof HTMLInputElement)) return;
-  const file = input.files?.[0];
+function upload(event: FileUploadUploaderEvent, index: number) {
+  const file = Array.isArray(event.files) ? event.files[0] : event.files;
   if (file) emit('upload', file, index);
-  input.value = '';
+  const picker = pickers.get(index);
+  // PrimeVue custom uploads leave the chosen file in the basic picker.
+  if (
+    picker &&
+    typeof picker === 'object' &&
+    'clear' in picker &&
+    typeof picker.clear === 'function'
+  ) {
+    picker.clear();
+  }
 }
 function preview(url: string) {
   return failed.value.includes(url) ? null : safeSiteImage(url);
@@ -158,15 +171,18 @@ function preview(url: string) {
               </p>
             </div>
             <div v-if="editable" class="grid min-w-0 gap-1">
-              <label :for="`settings-banner-file-${index}`" class="text-sm font-medium"
-                >上传第 {{ index + 1 }} 张图片</label
-              >
-              <input
-                :id="`settings-banner-file-${index}`"
-                type="file"
+              <FileUpload
+                :ref="
+                  (instance) => (instance ? pickers.set(index, instance) : pickers.delete(index))
+                "
+                mode="basic"
+                :auto="true"
+                customUpload
+                chooseLabel="上传图片"
                 accept="image/png,image/jpeg,image/webp,image/gif"
-                class="max-w-full text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                @change="upload($event, index)"
+                :disabled="!editable || busy"
+                :chooseButtonProps="{ 'aria-label': `上传第 ${index + 1} 张图片` }"
+                @uploader="upload($event, index)"
               />
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { useNotify } from '@/shared/notify';
-import { computed, ref, shallowRef, watch, type Ref } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { ApiError } from '@/api/errors';
 import {
   createTestcase,
@@ -8,6 +8,7 @@ import {
   exportTestcases,
   getTestcase,
   listTestcases,
+  reorderTestcases,
   replaceTestcaseFiles,
   updateTestcase,
   uploadTestcaseZip,
@@ -17,6 +18,45 @@ import {
 import { useAdminAction, useAdminError, useAdminQuery } from './requests';
 
 const inlineLimit = 1024 * 1024;
+
+const encoder = new TextEncoder();
+
+function compareBytes(left: string, right: string) {
+  const a = encoder.encode(left);
+  const b = encoder.encode(right);
+  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+    const order = a[index]! - b[index]!;
+    if (order) return order;
+  }
+  return a.length - b.length;
+}
+
+export function naturalCompare(left: string, right: string) {
+  const a = left.match(/[0-9]+|[^0-9]+/g) ?? [];
+  const b = right.match(/[0-9]+|[^0-9]+/g) ?? [];
+  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+    const first = a[index]!;
+    const second = b[index]!;
+    if (/^[0-9]/.test(first) && /^[0-9]/.test(second)) {
+      const digits = first.replace(/^0+/, '');
+      const other = second.replace(/^0+/, '');
+      const order =
+        digits.length - other.length || compareBytes(digits, other) || first.length - second.length;
+      if (order) return order;
+    } else {
+      const order = compareBytes(first, second);
+      if (order) return order;
+    }
+  }
+  return a.length - b.length || compareBytes(left, right);
+}
+
+function compareTestcaseNames(left: Testcase, right: Testcase) {
+  return naturalCompare(
+    left.input_file.replace(/\.in$/, ''),
+    right.input_file.replace(/\.in$/, ''),
+  );
+}
 
 function testcasePairs(files: File[]) {
   const pairs = new Map<string, { in?: File; out?: File }>();
@@ -32,10 +72,12 @@ function testcasePairs(files: File[]) {
     pair[side] = file;
     pairs.set(stem, pair);
   }
-  return Array.from(pairs, ([stem, pair]) => {
-    if (!pair.in || !pair.out) throw new Error(`测试点 ${stem} 缺少配对文件。`);
-    return { input: pair.in, output: pair.out };
-  });
+  return [...pairs]
+    .sort(([left], [right]) => naturalCompare(left, right))
+    .map(([stem, pair]) => {
+      if (!pair.in || !pair.out) throw new Error(`测试点 ${stem} 缺少配对文件。`);
+      return { input: pair.in, output: pair.out };
+    });
 }
 
 function definiteFailure(reason: unknown) {
@@ -71,18 +113,92 @@ export function useTestcases(id: Ref<number | undefined>) {
   });
   const action = useAdminAction();
   const download = useAdminAction();
-  const batchResult = ref('');
-  const uploadMessage = ref('');
   const uploadProgress = ref(0);
   const completedFiles = shallowRef<File[]>([]);
   const uploadNeedsRefresh = ref(false);
+  const reorderNeedsRefresh = ref(false);
+  const reordering = ref(false);
+  let problemVisit = 0;
   const handleError = useAdminError();
   const rows = computed(() => request.data.value ?? []);
+  const busy = computed(() => action.busy.value || reordering.value);
+  const orderReady = computed(
+    () =>
+      request.data.value !== undefined &&
+      !request.error.value &&
+      !request.loading.value &&
+      !busy.value &&
+      !reorderNeedsRefresh.value,
+  );
+  const canReorder = computed(() => orderReady.value && rows.value.length > 1);
+
+  function retainSelection() {
+    const retained = new Set(selected.value.map((item) => item.id));
+    selected.value = rows.value.filter((row) => retained.has(row.id));
+  }
 
   async function refresh() {
-    const retained = new Set(selected.value.map((item) => item.id));
-    await request.load();
-    if (!request.error.value) selected.value = rows.value.filter((row) => retained.has(row.id));
+    if (!id.value || reordering.value) return false;
+    const visit = problemVisit;
+    if (!(await request.loadLatest()) || visit !== problemVisit || reordering.value) return false;
+    retainSelection();
+    reorderNeedsRefresh.value = false;
+    return true;
+  }
+
+  async function reorder(caseIds: number[]) {
+    const problemId = id.value;
+    if (!problemId || !canReorder.value) return false;
+    const current = rows.value.map((row) => row.id);
+    const permutation = new Set(caseIds);
+    if (
+      caseIds.length !== current.length ||
+      permutation.size !== current.length ||
+      !current.every((caseId) => permutation.has(caseId)) ||
+      current.every((caseId, index) => caseId === caseIds[index])
+    )
+      return;
+
+    const visit = problemVisit;
+    reordering.value = true;
+    // Advance the query sequence so a read started before the write cannot publish.
+    request.reset(rows.value);
+    try {
+      const ordered = await reorderTestcases(problemId, { case_ids: caseIds });
+      if (visit !== problemVisit) return;
+      request.reset(ordered);
+      retainSelection();
+      notify.success('测试点顺序已更新。');
+    } catch (reason) {
+      if (visit !== problemVisit) return;
+      reorderNeedsRefresh.value = true;
+      if (definiteFailure(reason)) notify.error(handleError(reason));
+      else {
+        if (reason instanceof ApiError && reason.status === 401) handleError(reason);
+        if (visit !== problemVisit) return;
+        notify.warn('排序结果未确认，正在刷新以核对当前顺序。');
+      }
+    } finally {
+      if (visit === problemVisit) reordering.value = false;
+    }
+    if (visit === problemVisit && reorderNeedsRefresh.value) await refresh();
+  }
+
+  function moveCase(index: number, offset: -1 | 1) {
+    if (!canReorder.value) return;
+    const ordered = rows.value.map((row) => row.id);
+    const next = index + offset;
+    const current = ordered[index];
+    const adjacent = ordered[next];
+    if (current === undefined || adjacent === undefined) return;
+    ordered[index] = adjacent;
+    ordered[next] = current;
+    return reorder(ordered);
+  }
+
+  function sortNaturally() {
+    if (!canReorder.value) return;
+    return reorder([...rows.value].sort(compareTestcaseNames).map((row) => row.id));
   }
 
   async function edit(row: Testcase) {
@@ -94,11 +210,14 @@ export function useTestcases(id: Ref<number | undefined>) {
   async function saveUpdate(update: TestcaseUpdate) {
     const problemId = id.value;
     const row = target.value;
-    if (!row || !problemId) return false;
+    if (!row || !problemId || reordering.value) return false;
+    const visit = problemVisit;
     const data = preview.data.value;
     if (!data || data.id !== row.id) return false;
+    const sortOrder = update.sort_order !== row.sort_order ? update.sort_order : undefined;
+    if (sortOrder !== undefined && !orderReady.value) return false;
     const body: TestcaseUpdate = {
-      sort_order: update.sort_order !== row.sort_order ? update.sort_order : undefined,
+      sort_order: sortOrder,
       is_enabled: update.is_enabled !== row.is_enabled ? update.is_enabled : undefined,
       input_content:
         !data.input_truncated && update.input_content !== data.input_content
@@ -111,17 +230,18 @@ export function useTestcases(id: Ref<number | undefined>) {
     };
     if (Object.values(body).every((value) => value === undefined)) return true;
     const saved = await action.run(() => updateTestcase(problemId, row.id, body));
-    if (id.value !== problemId) return false;
+    if (visit !== problemVisit) return false;
     if (saved) {
       notify.success('测试点已保存。');
       await refresh();
     }
-    return saved;
+    return saved && visit === problemVisit;
   }
 
   async function saveNew(input: string, output: string, sort: number, enabled: boolean) {
     const problemId = id.value;
-    if (!problemId) return false;
+    if (!problemId || !orderReady.value) return false;
+    const visit = problemVisit;
     const saved = await action.run(() =>
       createTestcase(problemId, {
         input_content: input,
@@ -130,40 +250,43 @@ export function useTestcases(id: Ref<number | undefined>) {
         is_enabled: enabled,
       }),
     );
-    if (id.value !== problemId) return false;
+    if (visit !== problemVisit) return false;
     if (saved) {
       notify.success('测试点已保存。');
       await refresh();
     }
-    return saved;
+    return saved && visit === problemVisit;
   }
 
   async function replace(row: Testcase, input: File | null, output: File | null) {
     const problemId = id.value;
-    if (!problemId || (!input && !output)) return false;
+    if (!problemId || reordering.value || (!input && !output)) return false;
+    const visit = problemVisit;
     const saved = await action.run(() => replaceTestcaseFiles(problemId, row.id, input, output));
-    if (id.value !== problemId) return false;
+    if (visit !== problemVisit) return false;
     if (saved) {
       notify.success('测试点已保存。');
       await refresh();
     }
-    return saved;
+    return saved && visit === problemVisit;
   }
 
   async function remove(cases: Testcase[]) {
     const problemId = id.value;
-    if (!problemId || !cases.length || action.busy.value || request.error.value) return;
-    batchResult.value = '';
+    if (!problemId || !cases.length || action.busy.value || reordering.value || request.error.value)
+      return;
+    const visit = problemVisit;
     const confirmed = new Set<number>();
     const failed: number[] = [];
     let uncertain = false;
     await action.run(async () => {
       for (const testcase of cases) {
-        if (id.value !== problemId) break;
+        if (visit !== problemVisit) break;
         try {
           await deleteTestcase(problemId, testcase.id);
           confirmed.add(testcase.id);
         } catch (reason) {
+          if (visit !== problemVisit) return;
           failed.push(testcase.id);
           if (!definiteFailure(reason)) {
             handleError(reason);
@@ -173,14 +296,15 @@ export function useTestcases(id: Ref<number | undefined>) {
         }
       }
     });
-    if (id.value !== problemId) return;
+    if (visit !== problemVisit) return;
     selected.value = cases.filter((row) => !confirmed.has(row.id));
     await refresh();
+    if (visit !== problemVisit) return;
     const pending = cases.length - confirmed.size - failed.length;
     const detail = uncertain ? '，存在未确认结果，请先查看刷新后的列表' : '';
-    batchResult.value = `已删除 ${confirmed.size} 项，失败或未确认 ${failed.length} 项，未执行 ${pending} 项${detail}。`;
-    if (failed.length) notify.warn(batchResult.value);
-    else notify.success(batchResult.value);
+    const summary = `已删除 ${confirmed.size} 项，失败或未确认 ${failed.length} 项，未执行 ${pending} 项${detail}。`;
+    if (failed.length) notify.warn(summary);
+    else notify.success(summary);
   }
 
   async function readFile(row: Testcase, side: 'in' | 'out') {
@@ -207,14 +331,20 @@ export function useTestcases(id: Ref<number | undefined>) {
 
   async function upload(files: File[], mode: 'normal' | 'append' | 'replace') {
     const problemId = id.value;
-    if (!problemId || !files.length || action.busy.value || uploadNeedsRefresh.value) return;
-    uploadMessage.value = '';
+    if (
+      !problemId ||
+      !files.length ||
+      busy.value ||
+      uploadNeedsRefresh.value ||
+      (mode === 'normal' && !orderReady.value)
+    )
+      return false;
+    const visit = problemVisit;
     uploadProgress.value = 0;
     if (mode !== 'normal') {
       const [file] = files;
       if (!file || files.length !== 1) {
-        uploadMessage.value = '请选择一个 ZIP 文件。';
-        notify.error(uploadMessage.value);
+        notify.error('请选择一个 ZIP 文件。');
         return;
       }
       let uncertain = false;
@@ -222,19 +352,20 @@ export function useTestcases(id: Ref<number | undefined>) {
         try {
           await uploadTestcaseZip(problemId, mode, file);
         } catch (reason) {
+          if (visit !== problemVisit) return;
           uncertain = !definiteFailure(reason);
           if (!uncertain) throw reason;
           handleError(reason);
           notify.error('上传结果未确认。请刷新并核对列表后重新选择文件。');
         }
       });
-      if (id.value !== problemId) return;
+      if (visit !== problemVisit) return;
       if (saved && !uncertain) {
         completedFiles.value = [...completedFiles.value, file];
         notify.success('测试点已上传。');
       }
       if (saved || uncertain) await refresh();
-      uploadNeedsRefresh.value = uncertain;
+      if (visit === problemVisit) uploadNeedsRefresh.value = uncertain;
       return;
     }
 
@@ -242,8 +373,7 @@ export function useTestcases(id: Ref<number | undefined>) {
     try {
       pairs = testcasePairs(files);
     } catch (reason) {
-      uploadMessage.value = reason instanceof Error ? reason.message : '测试点文件校验失败。';
-      notify.error(uploadMessage.value);
+      notify.error(reason instanceof Error ? reason.message : '测试点文件校验失败。');
       return;
     }
     const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -252,7 +382,7 @@ export function useTestcases(id: Ref<number | undefined>) {
     let done = 0;
     await action.run(async () => {
       for (const { input, output } of pairs) {
-        if (id.value !== problemId) break;
+        if (visit !== problemVisit) break;
         let inputText: string;
         let outputText: string;
         try {
@@ -263,6 +393,7 @@ export function useTestcases(id: Ref<number | undefined>) {
           done += 1;
           continue;
         }
+        if (visit !== problemVisit) break;
         try {
           await createTestcase(problemId, {
             input_content: inputText,
@@ -273,25 +404,25 @@ export function useTestcases(id: Ref<number | undefined>) {
             is_enabled: true,
           });
           sort += 1;
-          if (id.value === problemId)
+          if (visit === problemVisit)
             completedFiles.value = [...completedFiles.value, input, output];
         } catch (reason) {
+          if (visit !== problemVisit) return;
           failed.push(input.name);
           if (!definiteFailure(reason)) {
-            if (id.value === problemId) uploadNeedsRefresh.value = true;
+            uploadNeedsRefresh.value = true;
             handleError(reason);
             break;
           }
         }
         done += 1;
-        if (id.value === problemId) uploadProgress.value = Math.round((100 * done) / pairs.length);
+        if (visit === problemVisit) uploadProgress.value = Math.round((100 * done) / pairs.length);
       }
     });
-    if (id.value !== problemId) return;
+    if (visit !== problemVisit) return;
     if (failed.length) {
-      uploadMessage.value = `失败或未确认：${failed.join('、')}。`;
       notify.error(
-        uploadMessage.value,
+        `失败或未确认：${failed.join('、')}。`,
         uploadNeedsRefresh.value ? '请刷新并核对列表后重新选择文件。' : undefined,
       );
     } else {
@@ -307,30 +438,44 @@ export function useTestcases(id: Ref<number | undefined>) {
   watch(
     id,
     () => {
+      problemVisit += 1;
       target.value = undefined;
       selected.value = [];
       preview.clear();
       request.clear();
-      batchResult.value = '';
+      action.clear();
+      download.clear();
       completedFiles.value = [];
       uploadNeedsRefresh.value = false;
+      reorderNeedsRefresh.value = false;
+      reordering.value = false;
+      uploadProgress.value = 0;
       void refresh();
     },
-    { immediate: true },
+    { immediate: true, flush: 'sync' },
   );
+  onScopeDispose(() => {
+    problemVisit += 1;
+  });
 
   return {
     rows,
     request,
     preview,
     action,
+    busy,
     download,
     selected,
-    batchResult,
-    uploadMessage,
     uploadProgress,
     completedFiles,
     uploadNeedsRefresh,
+    reorderNeedsRefresh,
+    reordering,
+    orderReady,
+    canReorder,
+    reorder,
+    moveCase,
+    sortNaturally,
     edit,
     refresh,
     saveNew,

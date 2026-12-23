@@ -1,97 +1,100 @@
 <script setup lang="ts">
 import Button from 'primevue/button';
-import Chart, { type ChartData, type ChartOptions } from 'chart.js/auto';
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { init, use, type EChartsType } from 'echarts/core';
+import { BarChart, LineChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { quantity } from '@/features/admin/monitorPresentation';
-import { useLayout } from '@/themes/classic/layout/layout';
+import {
+  buildDashboardChartOption,
+  dashboardPalette,
+  strokes,
+  type DashboardChartRow,
+} from './dashboardChartOption';
+
+use([LineChart, BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 const props = defineProps<{
   title: string;
   tableId: string;
   rowHeading: string;
-  rows: {
-    id: string | number;
-    label: string;
-    axisLabel?: string;
-    values: (number | null | undefined)[];
-  }[];
+  rows: DashboardChartRow[];
   series: string[];
   kind: 'line' | 'bar';
 }>();
 
 const tabular = ref(false);
-const canvas = ref<HTMLCanvasElement>();
-let chart: Chart<'line' | 'bar', (number | null)[], string> | undefined;
-const { isDarkTheme } = useLayout();
-const dark = computed(
-  () => isDarkTheme.value || document.documentElement.classList.contains('app-dark'),
-);
-const palette = computed(() =>
-  dark.value ? ['#60a5fa', '#34d399', '#fb923c'] : ['#2563eb', '#117763', '#a74415'],
+const container = ref<HTMLDivElement>();
+const dark = ref(false);
+let chart: EChartsType | undefined;
+let resizeObserver: ResizeObserver | undefined;
+let themeObserver: MutationObserver | undefined;
+
+const palette = computed(() => dashboardPalette(dark.value));
+const option = computed(() =>
+  buildDashboardChartOption(props.kind, props.rows, props.series, dark.value),
 );
 const hasMissing = computed(() =>
-  props.rows.some((row) =>
-    row.values.some((value) => typeof value !== 'number' || !Number.isFinite(value)),
-  ),
+  props.rows.some((row) => props.series.some((_, index) => !Number.isFinite(row.values[index]))),
 );
-const dashes = [[], [6, 4], [2, 3]];
-const data = computed<ChartData<'line' | 'bar', (number | null)[], string>>(() => ({
-  labels: props.rows.map((row) => row.label),
-  datasets: props.series.map((label, index) => ({
-    label,
-    data: props.rows.map((row) => row.values[index] ?? null),
-    backgroundColor: palette.value[index],
-    borderColor: palette.value[index],
-    borderDash: dashes[index],
-    borderWidth: props.kind === 'line' ? 2 : 1,
-    pointRadius: props.kind === 'line' ? 1 : 0,
-  })),
-}));
-const options = computed<ChartOptions<'line' | 'bar'>>(() => {
-  const color = dark.value ? '#b6c3d3' : '#475569';
-  const grid = { color: dark.value ? '#344054' : '#e2e8f0' };
-  return {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: false,
-    indexAxis: props.kind === 'bar' ? 'y' : 'x',
-    scales: {
-      x: {
-        beginAtZero: props.kind === 'bar',
-        grid,
-        ticks:
-          props.kind === 'line'
-            ? {
-                color,
-                maxTicksLimit: 6,
-                maxRotation: 0,
-                callback: (value: number | string) => props.rows[Number(value)]?.axisLabel ?? value,
-              }
-            : { color, precision: 0 },
-      },
-      y: {
-        beginAtZero: props.kind === 'line',
-        grid,
-        ticks: { color, precision: 0, autoSkip: props.kind === 'line' },
-      },
-    },
-    plugins: { legend: { display: false } },
-  };
-});
 const height = computed(() =>
-  props.kind === 'line' ? 244 : Math.max(112, props.rows.length * 20 + 32),
+  props.kind === 'line' ? 244 : Math.max(140, props.rows.length * 26 + 40),
 );
 
-// Draw only while the canvas is mounted. A permission change can clear it mid-refresh.
+function readTheme() {
+  dark.value = document.documentElement.classList.contains('app-dark');
+}
+
+onMounted(() => {
+  readTheme();
+  if (typeof MutationObserver !== 'undefined') {
+    themeObserver = new MutationObserver(readTheme);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+  }
+});
+
+function disposeChart() {
+  resizeObserver?.disconnect();
+  resizeObserver = undefined;
+  chart?.dispose();
+  chart = undefined;
+}
+
 watch(
-  [canvas, data, options, () => props.kind],
-  ([element, data, options, type]) => {
-    chart?.destroy();
-    chart = element ? new Chart(element, { type, data, options }) : undefined;
+  tabular,
+  (showTable) => {
+    if (showTable) disposeChart();
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  container,
+  (element) => {
+    disposeChart();
+    if (!element) return;
+    const instance = init(element);
+    chart = instance;
+    instance.setOption(option.value, { notMerge: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        if (chart === instance && element.clientWidth && element.clientHeight) instance.resize();
+      });
+      resizeObserver.observe(element);
+    }
   },
   { flush: 'post' },
 );
-onScopeDispose(() => chart?.destroy());
+watch(option, (next) => chart?.setOption(next, { notMerge: true }), { flush: 'post' });
+
+onScopeDispose(() => {
+  themeObserver?.disconnect();
+  disposeChart();
+});
 </script>
 
 <template>
@@ -152,9 +155,12 @@ onScopeDispose(() => chart?.destroy());
       </tbody>
     </table>
     <template v-if="!tabular">
-      <div class="relative min-w-0" :style="{ height: `${height}px` }" aria-hidden="true">
-        <canvas ref="canvas"></canvas>
-      </div>
+      <div
+        ref="container"
+        class="relative w-full min-w-0"
+        :style="{ height: `${height}px` }"
+        aria-hidden="true"
+      />
       <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-color" aria-label="图例">
         <li v-for="(label, index) in series" :key="label" class="flex items-center gap-1">
           <span
@@ -162,7 +168,7 @@ onScopeDispose(() => chart?.destroy());
             class="w-4 border-t-2"
             :style="{
               borderColor: palette[index],
-              borderStyle: ['solid', 'dashed', 'dotted'][index],
+              borderStyle: strokes[index],
             }"
           ></span>
           {{ label }}
