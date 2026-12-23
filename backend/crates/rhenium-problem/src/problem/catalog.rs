@@ -11,6 +11,7 @@ use super::dto::{
     AdminProblemDetailDto, AdminProblemListItemDto, AdminProblemListQuery, AdminProblemPageDto,
     ProblemDetailDto, ProblemListItemDto, ProblemListQuery, ProblemListRow, ProblemPageDto,
 };
+use super::statistics::ProblemProgress;
 use crate::{
     language::LanguageDto,
     tag::{EnabledTag, TagDto},
@@ -19,6 +20,7 @@ use crate::{
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
 struct StaticProblemRow {
     id: i64,
+    created_by: UserId,
     display_id: Option<String>,
     title: String,
     description: Option<String>,
@@ -46,18 +48,6 @@ pub(super) struct ProblemStaticDetail {
     judge_case_mode: JudgeCaseMode,
     languages: Vec<LanguageDto>,
     tags: Vec<EnabledTag>,
-}
-
-#[derive(sqlx::FromRow)]
-struct ProblemProgress {
-    submission_count: i32,
-    ac_count: i32,
-    is_solved: bool,
-    wa_count: i32,
-    tle_count: i32,
-    mle_count: i32,
-    re_count: i32,
-    ce_count: i32,
 }
 
 #[derive(sqlx::FromRow)]
@@ -273,7 +263,7 @@ async fn load_static_detail(
     enabled_tags_only: bool,
 ) -> AppResult<Option<ProblemStaticDetail>> {
     let row = sqlx::query_as::<_, StaticProblemRow>(
-        "SELECT id,display_id,title,description,input_desc,output_desc,examples,hint,visibility,
+        "SELECT id,created_by,display_id,title,description,input_desc,output_desc,examples,hint,visibility,
                 judge_mode,judge_case_mode,time_limit_ms,memory_limit_mb,stack_limit_mb,judge_version,
                 remove_end_blank,code_share,open_case_result FROM problem WHERE id=$1",
     )
@@ -326,13 +316,15 @@ async fn merge_detail(
                 COALESCE(s.ac_count,0) ac_count,COALESCE(usp.is_solved,FALSE) is_solved,
                 COALESCE(s.wa_count,0) wa_count,COALESCE(s.tle_count,0) tle_count,
                 COALESCE(s.mle_count,0) mle_count,COALESCE(s.re_count,0) re_count,
-                COALESCE(s.ce_count,0) ce_count
+                COALESCE(s.ce_count,0) ce_count, u.username AS creator_username, u.nickname AS creator_nickname
          FROM (VALUES ($1::bigint)) AS p(id)
          LEFT JOIN problem_statistics s ON s.problem_id=p.id
-         LEFT JOIN user_solved_problem usp ON usp.user_id=$2 AND usp.problem_id=p.id",
+         LEFT JOIN user_solved_problem usp ON usp.user_id=$2 AND usp.problem_id=p.id
+         LEFT JOIN user_account u ON u.id=$3",
     )
     .bind(id)
     .bind(actor_id)
+    .bind(row.created_by)
     .fetch_one(pool)
     .await
     .map_err(AppError::internal)?;
@@ -347,6 +339,8 @@ async fn merge_detail(
         hint: row.hint,
         visibility: row.visibility,
         judge_mode: row.judge_mode,
+        creator_username: progress.creator_username,
+        creator_nickname: progress.creator_nickname,
         judge_case_mode,
         time_limit_ms: row.time_limit_ms,
         memory_limit_mb: row.memory_limit_mb,

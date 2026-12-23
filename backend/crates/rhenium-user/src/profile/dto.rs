@@ -61,7 +61,6 @@ pub struct UserRankItemDto {
     pub username: String,
     pub nickname: String,
     pub avatar_url: Option<String>,
-    pub roles: Vec<RoleBadgeDto>,
     pub solved_count: i32,
     pub submission_count: i32,
     pub ac_count: i32,

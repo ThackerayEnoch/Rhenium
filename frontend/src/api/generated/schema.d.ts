@@ -1109,6 +1109,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/contests/{id}/problems/statistics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['contest_problem_statistics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/contests/{id}/problems/{seq}': {
     parameters: {
       query?: never;
@@ -1261,6 +1277,22 @@ export interface paths {
       cookie?: never;
     };
     get: operations['problem_get_public'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/problems/{id}/statistics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['problem_statistics'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1805,12 +1837,15 @@ export interface components {
     ApiResponse_ContestProblemDetailDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
+        creator_nickname?: string | null;
+        creator_username?: string | null;
         description?: string | null;
         /** Format: int32 */
         display_seq: number;
         examples: components['schemas']['ContestProblemExample'][];
         hint?: string | null;
         input_desc?: string | null;
+        judge_mode: string;
         languages: components['schemas']['ContestLanguageDto'][];
         /** Format: int32 */
         memory_limit_mb: number;
@@ -1939,6 +1974,7 @@ export interface components {
           /** Format: int32 */
           memory_kb: number;
           nickname: string;
+          problem_display_id?: string | null;
           problem_id: components['schemas']['ProblemId'];
           problem_title: string;
           status: components['schemas']['JudgeStatus'];
@@ -2310,7 +2346,6 @@ export interface components {
           nickname: string;
           /** Format: int64 */
           rank: number;
-          roles: components['schemas']['RoleBadgeDto'][];
           /** Format: int32 */
           solved_count: number;
           /** Format: int32 */
@@ -2335,6 +2370,8 @@ export interface components {
         /** Format: int32 */
         ce_count: number;
         code_share: boolean;
+        creator_nickname?: string | null;
+        creator_username?: string | null;
         description?: string | null;
         display_id?: string | null;
         examples: components['schemas']['ProblemExampleDto'][];
@@ -2438,6 +2475,28 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_ProblemStatisticsDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int32 */
+        ac_count: number;
+        /** Format: int32 */
+        ce_count: number;
+        /** Format: int32 */
+        mle_count: number;
+        problem_id: components['schemas']['ProblemId'];
+        /** Format: int32 */
+        re_count: number;
+        /** Format: int32 */
+        submission_count: number;
+        /** Format: int32 */
+        tle_count: number;
+        /** Format: int32 */
+        wa_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_PublicUserProfileDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -2517,6 +2576,8 @@ export interface components {
     ApiResponse_SubmissionStatusDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
+        /** Format: int32 */
+        completed_cases?: number | null;
         judger_node?: string | null;
         /** Format: int32 */
         memory_kb?: number | null;
@@ -2714,6 +2775,31 @@ export interface components {
         time_limit_ms: number;
         title: string;
         user_status?: null | components['schemas']['ProblemUserStatus'];
+      }[];
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_Vec_ContestProblemStatisticsItemDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        /** Format: int64 */
+        ac_count: number;
+        /** Format: int64 */
+        ce_count: number;
+        /** Format: int32 */
+        display_seq: number;
+        /** Format: int64 */
+        mle_count: number;
+        problem_id: components['schemas']['ProblemId'];
+        /** Format: int64 */
+        re_count: number;
+        /** Format: int64 */
+        submission_count: number;
+        title: string;
+        /** Format: int64 */
+        tle_count: number;
+        /** Format: int64 */
+        wa_count: number;
       }[];
       message: string;
       trace_id: string;
@@ -3065,12 +3151,15 @@ export interface components {
     /** @enum {string} */
     ContestPhase: 'upcoming' | 'running' | 'ended';
     ContestProblemDetailDto: {
+      creator_nickname?: string | null;
+      creator_username?: string | null;
       description?: string | null;
       /** Format: int32 */
       display_seq: number;
       examples: components['schemas']['ContestProblemExample'][];
       hint?: string | null;
       input_desc?: string | null;
+      judge_mode: string;
       languages: components['schemas']['ContestLanguageDto'][];
       /** Format: int32 */
       memory_limit_mb: number;
@@ -3119,6 +3208,26 @@ export interface components {
       mle_count: number;
       /** Format: int64 */
       other_count: number;
+      problem_id: components['schemas']['ProblemId'];
+      /** Format: int64 */
+      re_count: number;
+      /** Format: int64 */
+      submission_count: number;
+      title: string;
+      /** Format: int64 */
+      tle_count: number;
+      /** Format: int64 */
+      wa_count: number;
+    };
+    ContestProblemStatisticsItemDto: {
+      /** Format: int64 */
+      ac_count: number;
+      /** Format: int64 */
+      ce_count: number;
+      /** Format: int32 */
+      display_seq: number;
+      /** Format: int64 */
+      mle_count: number;
       problem_id: components['schemas']['ProblemId'];
       /** Format: int64 */
       re_count: number;
@@ -3239,6 +3348,7 @@ export interface components {
         /** Format: int32 */
         memory_kb: number;
         nickname: string;
+        problem_display_id?: string | null;
         problem_id: components['schemas']['ProblemId'];
         problem_title: string;
         status: components['schemas']['JudgeStatus'];
@@ -3678,6 +3788,8 @@ export interface components {
       /** Format: int32 */
       ce_count: number;
       code_share: boolean;
+      creator_nickname?: string | null;
+      creator_username?: string | null;
       description?: string | null;
       display_id?: string | null;
       examples: components['schemas']['ProblemExampleDto'][];
@@ -3775,6 +3887,23 @@ export interface components {
       page_size: number;
       /** Format: int64 */
       total: number;
+    };
+    ProblemStatisticsDto: {
+      /** Format: int32 */
+      ac_count: number;
+      /** Format: int32 */
+      ce_count: number;
+      /** Format: int32 */
+      mle_count: number;
+      problem_id: components['schemas']['ProblemId'];
+      /** Format: int32 */
+      re_count: number;
+      /** Format: int32 */
+      submission_count: number;
+      /** Format: int32 */
+      tle_count: number;
+      /** Format: int32 */
+      wa_count: number;
     };
     /** @enum {string} */
     ProblemUserStatus: 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE' | 'CE';
@@ -4061,6 +4190,7 @@ export interface components {
       /** Format: int32 */
       memory_kb: number;
       nickname: string;
+      problem_display_id?: string | null;
       problem_id: components['schemas']['ProblemId'];
       problem_title: string;
       status: components['schemas']['JudgeStatus'];
@@ -4071,6 +4201,8 @@ export interface components {
       username: string;
     };
     SubmissionStatusDto: {
+      /** Format: int32 */
+      completed_cases?: number | null;
       judger_node?: string | null;
       /** Format: int32 */
       memory_kb?: number | null;
@@ -4291,7 +4423,6 @@ export interface components {
       nickname: string;
       /** Format: int64 */
       rank: number;
-      roles: components['schemas']['RoleBadgeDto'][];
       /** Format: int32 */
       solved_count: number;
       /** Format: int32 */
@@ -6642,6 +6773,48 @@ export interface operations {
       };
     };
   };
+  contest_problem_statistics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_ContestProblemStatisticsItemDto'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest content unavailable */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   contest_problem_detail: {
     parameters: {
       query?: never;
@@ -7011,6 +7184,48 @@ export interface operations {
         content: {
           'application/json': components['schemas']['ApiResponse_ProblemDetailDto'];
         };
+      };
+    };
+  };
+  problem_statistics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ProblemId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ProblemStatisticsDto'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Problem hidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Problem not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

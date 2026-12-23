@@ -16,13 +16,15 @@ fn shared_families_match_the_approved_registry() {
             "contest_rank",
             "authz",
             "tags_en",
-            "prob_st",
+            "prob_st_v2",
+            "prob_stat",
             "prob_judge",
             "prob_tc",
             "c_info",
             "c_ann",
             "c_plist",
-            "c_pdet",
+            "c_pdet_v2",
+            "c_pstat",
             "mon_ov",
         ]
     );

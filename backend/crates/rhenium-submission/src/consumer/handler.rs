@@ -40,6 +40,10 @@ pub(super) async fn process(
         submit_id: result.submit_id,
         submission_judge_version: result.submission_judge_version,
         status: result.status,
+        completed_cases: result.completed_cases.or_else(|| {
+            (result.state == JudgeResultState::Finished && !result.cases.is_empty())
+                .then_some(result.cases.len() as i32)
+        }),
         passed_cases: result.passed_cases,
         total_cases: result.total_cases,
         time_ms: result.time_ms,

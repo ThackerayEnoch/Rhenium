@@ -1,11 +1,12 @@
 mod catalog;
 mod dto;
 mod service;
+mod statistics;
 
 pub use dto::{
     AdminProblemDetailDto, AdminProblemListItemDto, AdminProblemListQuery, AdminProblemPageDto,
     ProblemDetailDto, ProblemExampleDto, ProblemListItemDto, ProblemListQuery, ProblemPageDto,
-    ProblemWrite,
+    ProblemStatisticsDto, ProblemWrite,
 };
 pub(crate) use service::cached_owner;
 pub use service::{judge_configuration_changed, validate_problem};
@@ -28,6 +29,7 @@ where
     Router::new()
         .route("/problems", get(list_public))
         .route("/problems/{id}", get(get_public))
+        .route("/problems/{id}/statistics", get(problem_statistics))
 }
 
 pub fn admin_routes<S>() -> Router<S>
@@ -166,4 +168,28 @@ where
     Ok(Json(ApiResponse::ok(
         service::update(&pool, &cache, id, &actor, &context, request).await?,
     )))
+}
+
+#[utoipa::path(
+    get, path = "/api/problems/{id}/statistics", tag = "problem",
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
+    params(("id" = ProblemId, Path)),
+    responses(
+        (status = 200, body = ApiResponse<ProblemStatisticsDto>),
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Problem hidden"),
+        (status = 404, description = "Problem not found")
+    )
+)]
+pub async fn problem_statistics(
+    State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
+    CurrentUser(actor): CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<ApiResponse<ProblemStatisticsDto>> {
+    let id = ProblemId::try_from(id)
+        .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    Ok(ApiResponse::ok(
+        statistics::load(&pool, &cache, &actor, id).await?,
+    ))
 }

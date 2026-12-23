@@ -32,6 +32,7 @@ impl SubmissionListQuery {
 pub struct SubmissionListItemDto {
     pub submit_id: SubmissionId,
     pub problem_id: ProblemId,
+    pub problem_display_id: Option<String>,
     pub problem_title: String,
     pub user_id: UserId,
     pub username: String,
@@ -75,6 +76,7 @@ pub struct SubmissionDetailDto {
 pub struct SubmissionStatusDto {
     pub submit_id: SubmissionId,
     pub status: JudgeStatus,
+    pub completed_cases: Option<i32>,
     pub passed_cases: Option<i32>,
     pub total_cases: Option<i32>,
     pub time_ms: Option<i32>,

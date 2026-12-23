@@ -1,7 +1,7 @@
 use rhenium_auth::authz::ContestPolicy;
 use rhenium_auth::AuthSession;
 use rhenium_core::{
-    AppError, AppResult, ContestId, ErrorCode, JudgeStatus, ProblemId, ProblemUserStatus,
+    AppError, AppResult, ContestId, ErrorCode, JudgeStatus, ProblemId, ProblemUserStatus, UserId,
     UtcDateTime,
 };
 use rhenium_infra::cache::{CacheClient, SharedCacheFamily};
@@ -153,6 +153,8 @@ pub(super) async fn lineup(
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
 struct DetailRow {
     problem_id: ProblemId,
+    created_by: UserId,
+    judge_mode: String,
     title: String,
     description: Option<String>,
     input_desc: Option<String>,
@@ -186,6 +188,15 @@ pub(super) async fn detail(
             move |conn| Box::pin(load_detail(conn, id, seq)),
         )
         .await?;
+    let creator: Option<(String, String)> =
+        sqlx::query_as("SELECT username, nickname FROM user_account WHERE id = $1")
+            .bind(row.created_by)
+            .fetch_optional(pool)
+            .await
+            .map_err(AppError::internal)?;
+    let (creator_username, creator_nickname) = creator
+        .map(|(username, nickname)| (Some(username), Some(nickname)))
+        .unwrap_or_default();
     Ok(ContestProblemDetailDto {
         problem_id: row.problem_id,
         display_seq: seq,
@@ -195,6 +206,9 @@ pub(super) async fn detail(
         output_desc: row.output_desc,
         examples: row.examples,
         hint: row.hint,
+        judge_mode: row.judge_mode,
+        creator_username,
+        creator_nickname,
         time_limit_ms: row.time_limit_ms,
         memory_limit_mb: row.memory_limit_mb,
         stack_limit_mb: row.stack_limit_mb,
@@ -208,13 +222,19 @@ async fn load_detail(
     seq: i32,
 ) -> AppResult<Option<(DetailRow, Vec<StaticContestLanguage>)>> {
     let row: Option<DetailRow> = sqlx::query_as(
-        "SELECT cp.problem_id, p.title, p.description, p.input_desc, p.output_desc, p.examples, p.hint,
+        "SELECT cp.problem_id, p.created_by, p.judge_mode, p.title, p.description, p.input_desc,
+          p.output_desc, p.examples, p.hint,
           COALESCE(cp.time_limit_ms, p.time_limit_ms) AS time_limit_ms,
           COALESCE(cp.memory_limit_mb, p.memory_limit_mb) AS memory_limit_mb,
           COALESCE(cp.stack_limit_mb, p.stack_limit_mb) AS stack_limit_mb
          FROM contest_problem cp JOIN problem p ON p.id = cp.problem_id
          WHERE cp.contest_id = $1 AND cp.display_seq = $2",
-    ).bind(id).bind(seq).fetch_optional(&mut *conn).await.map_err(AppError::internal)?;
+    )
+    .bind(id)
+    .bind(seq)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
     let Some(row) = row else {
         let linked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM contest_problem WHERE contest_id=$1 AND display_seq=$2)",
@@ -242,4 +262,67 @@ async fn load_detail(
     .await
     .map_err(AppError::internal)?;
     Ok(Some((row, languages)))
+}
+
+pub(super) async fn statistics(
+    pool: &PgPool,
+    cache: &CacheClient,
+    id: ContestId,
+    actor: &AuthSession,
+) -> AppResult<Vec<ContestProblemStatisticsItemDto>> {
+    let actor = Some(actor);
+    read_access(pool, id, actor, ContestPolicy::ContentRead)
+        .await?
+        .content(actor, UtcDateTime::now())?;
+    let prefix = SharedCacheFamily::ContestProblemStatistics.tag_prefix();
+    cache
+        .get_or_load_versioned(
+            pool,
+            &[
+                ("contest_meta", id.get()),
+                ("contest_problem_proj", id.get()),
+            ],
+            &format!("{prefix}:{id}:"),
+            30_000,
+            (ErrorCode::ContestNotFound, "竞赛不存在"),
+            move |conn| Box::pin(load_statistics(conn, id)),
+        )
+        .await
+}
+
+async fn load_statistics(
+    conn: &mut PgConnection,
+    id: ContestId,
+) -> AppResult<Option<Vec<ContestProblemStatisticsItemDto>>> {
+    let bounds: Option<(UtcDateTime, UtcDateTime)> =
+        sqlx::query_as("SELECT start_time, end_time FROM contest WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(AppError::internal)?;
+    let Some((start, end)) = bounds else {
+        return Ok(None);
+    };
+    let counts = sqlx::query_as(
+        "SELECT cp.problem_id, cp.display_seq, p.title, COUNT(s.id) AS submission_count,
+                COUNT(*) FILTER (WHERE s.status = 0) AS ac_count,
+                COUNT(*) FILTER (WHERE s.status = -1) AS wa_count,
+                COUNT(*) FILTER (WHERE s.status = 1) AS tle_count,
+                COUNT(*) FILTER (WHERE s.status = 2) AS mle_count,
+                COUNT(*) FILTER (WHERE s.status = 3) AS re_count,
+                COUNT(*) FILTER (WHERE s.status = -2) AS ce_count
+         FROM contest_problem cp JOIN problem p ON p.id = cp.problem_id
+         LEFT JOIN submission s ON s.contest_id = cp.contest_id AND s.problem_id = cp.problem_id
+              AND s.created_at BETWEEN $2 AND $3
+         WHERE cp.contest_id = $1
+         GROUP BY cp.problem_id, cp.display_seq, p.title
+         ORDER BY cp.display_seq",
+    )
+    .bind(id)
+    .bind(start)
+    .bind(end)
+    .fetch_all(conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(Some(counts))
 }

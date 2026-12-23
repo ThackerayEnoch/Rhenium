@@ -10,8 +10,7 @@ use crate::profile::dto::{
     CurrentUserDto, PublicUserProfileDto, UpdateMyProfileRequest, UserRankItemDto,
 };
 use crate::shared::{
-    normalize_email, validate_nickname, EmptyResponse, RoleBadgeDto, UserProfileFields,
-    UserStatsDto,
+    normalize_email, validate_nickname, EmptyResponse, UserProfileFields, UserStatsDto,
 };
 use axum::extract::{Path, Query, State};
 use axum::Json;
@@ -22,7 +21,6 @@ use rhenium_core::{
 };
 use rhenium_infra::cache::{Block1CacheFamily, CacheClient, CacheLoadSpec, RedisKey};
 use rhenium_infra::db::{bump_cache_epoch, bump_cache_epochs_batch, in_transaction, PgPool};
-use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
 struct ProfileRow {
@@ -278,7 +276,7 @@ pub async fn rank(
 ) -> AppResult<ApiResponse<PageData<UserRankItemDto>>> {
     let page = query.validate()?;
     let data = if page.page_size == PageQuery::default().page_size {
-        let epoch_tuple = "e0".to_owned();
+        let epoch_tuple = "v2_e0";
         let tag = format!(
             "{}_{}_{}",
             Block1CacheFamily::UserRankPage.tag_prefix(),
@@ -289,7 +287,7 @@ pub async fn rank(
             .get_or_load_locked(
                 CacheLoadSpec::new(
                     &tag,
-                    &epoch_tuple,
+                    epoch_tuple,
                     15_000,
                     (ErrorCode::UserNotFound, "排行榜不存在"),
                     cache.cache_config(),
@@ -320,13 +318,6 @@ async fn load_rank_page(
         ORDER BY COALESCE(us.solved_count,0) DESC, COALESCE(us.submission_count,0) ASC,
         us.last_solved_at ASC NULLS LAST, ua.id ASC LIMIT $1 OFFSET $2")
         .bind(page.limit).bind(page.offset).fetch_all(&mut *tx).await.map_err(AppError::internal)?;
-    let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
-    let mut badges: HashMap<UserId, Vec<RoleBadgeDto>> = HashMap::new();
-    if !ids.is_empty() {
-        for (id, badge) in load_role_badges(&mut *tx, &ids).await? {
-            badges.entry(id).or_default().push(badge);
-        }
-    }
     tx.commit().await.map_err(AppError::internal)?;
     let items = rows
         .into_iter()
@@ -337,7 +328,6 @@ async fn load_rank_page(
             username: row.username,
             nickname: row.nickname,
             avatar_url: row.avatar_url,
-            roles: badges.remove(&row.id).unwrap_or_default(),
             solved_count: row.solved_count,
             submission_count: row.submission_count,
             ac_count: row.ac_count,

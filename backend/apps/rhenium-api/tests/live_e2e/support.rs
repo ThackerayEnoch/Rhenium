@@ -26,10 +26,10 @@ pub(super) async fn health_and_openapi(
             .as_object()
             .ok_or("live paths missing")?
             .len(),
-        93
+        95
     );
     let operations = signature(&openapi);
-    assert_eq!(operations.len(), 114);
+    assert_eq!(operations.len(), 116);
     assert_eq!(
         operations
             .iter()

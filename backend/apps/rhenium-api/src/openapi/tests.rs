@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 114);
+    assert_eq!(operation_counts.values().sum::<usize>(), 116);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -102,8 +102,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(document["paths"].as_object().unwrap().len(), 93);
-    assert_eq!(operation_count, 114);
+    assert_eq!(document["paths"].as_object().unwrap().len(), 95);
+    assert_eq!(operation_count, 116);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");

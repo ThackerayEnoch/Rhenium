@@ -151,6 +151,8 @@ pub struct ProblemDetailDto {
     pub hint: Option<String>,
     pub visibility: i16,
     pub judge_mode: String,
+    pub creator_username: Option<String>,
+    pub creator_nickname: Option<String>,
     pub judge_case_mode: rhenium_core::JudgeCaseMode,
     pub time_limit_ms: i32,
     pub memory_limit_mb: i32,
@@ -203,4 +205,16 @@ pub struct AdminProblemDetailDto {
     pub updated_by: rhenium_core::UserId,
     pub language_ids: Vec<i64>,
     pub testcase_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
+pub struct ProblemStatisticsDto {
+    pub problem_id: rhenium_core::ProblemId,
+    pub submission_count: i32,
+    pub ac_count: i32,
+    pub wa_count: i32,
+    pub tle_count: i32,
+    pub mle_count: i32,
+    pub re_count: i32,
+    pub ce_count: i32,
 }

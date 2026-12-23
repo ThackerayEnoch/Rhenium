@@ -23,24 +23,27 @@ pub(super) async fn cached_view(
         actor,
         "problem:view",
         AuthzResource::Problem(id),
-        move |conn, actor, _, _| {
-            Box::pin(async move {
-                let visibility: i16 =
-                    sqlx::query_scalar("SELECT visibility FROM problem WHERE id = $1")
-                        .bind(id)
-                        .fetch_optional(conn)
-                        .await
-                        .map_err(AppError::internal)?
-                        .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
-                let can_see_all = PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL);
-                if visibility != 1 && !can_see_all {
-                    return Err(AppError::biz(ErrorCode::ProblemHidden, "题目不可见"));
-                }
-                Ok(can_see_all)
-            })
-        },
+        move |conn, actor, _, _| Box::pin(check_view(conn, actor, id)),
     )
     .await
+}
+
+pub(super) async fn check_view<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    actor: &AuthSession,
+    id: ProblemId,
+) -> AppResult<bool> {
+    let visibility: i16 = sqlx::query_scalar("SELECT visibility FROM problem WHERE id = $1")
+        .bind(id)
+        .fetch_optional(executor)
+        .await
+        .map_err(AppError::internal)?
+        .ok_or_else(|| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    let can_see_all = PolicyGuard::has_permission(actor, perm::PROBLEM_VIEW_ALL);
+    if visibility != 1 && !can_see_all {
+        return Err(AppError::biz(ErrorCode::ProblemHidden, "题目不可见"));
+    }
+    Ok(can_see_all)
 }
 
 pub(crate) async fn cached_owner(

@@ -177,6 +177,7 @@ fn result(submit_id: SubmissionId, index: usize) -> InternalJudgeResult {
         } else {
             JudgeStatus::WrongAnswer
         },
+        completed_cases: None,
         passed_cases: None,
         total_cases: None,
         time_ms: Some(5),

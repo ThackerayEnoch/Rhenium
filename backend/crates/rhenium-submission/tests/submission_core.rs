@@ -194,6 +194,7 @@ fn judge_results_apply_monotonically_only_to_the_current_active_attempt() -> Res
         submission_judge_version: 2,
         state: JudgeResultState::Started,
         status: Compiling,
+        completed_cases: None,
         passed_cases: None,
         total_cases: None,
         time_ms: None,

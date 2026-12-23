@@ -85,7 +85,7 @@ async fn run_seven_cache_family_concurrency(fixture: &mut Fixture) -> TestResult
         ("notice_info_", format!("/api/notices/{notice_id}")),
         ("user_profile_", format!("/api/users/{user_id}")),
         (
-            "user_rank_page_1_",
+            "user_rank_page_1_v2_",
             "/api/users/rank?page=1&page_size=20".to_owned(),
         ),
         ("languages_global", "/api/languages".to_owned()),

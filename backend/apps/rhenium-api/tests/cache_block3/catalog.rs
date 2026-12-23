@@ -37,7 +37,7 @@ impl Catalog {
             )
             .await?;
         }
-        assert_negative(fixture, &format!("prob_st:{problem}:")).await?;
+        assert_negative(fixture, &format!("prob_st_v2:{problem}:")).await?;
         assert_negative(fixture, &format!("c_info:{contest}:")).await?;
         let language: i64 = sqlx::query_scalar("SELECT MIN(id) FROM language WHERE is_enabled")
             .fetch_one(&db)
@@ -122,7 +122,7 @@ impl Catalog {
         let (pid, cid) = (self.problem, self.contest);
         [
             ("/api/tags".into(), "tags_en:".into()),
-            (format!("/api/problems/{pid}"), format!("prob_st:{pid}:")),
+            (format!("/api/problems/{pid}"), format!("prob_st_v2:{pid}:")),
             (format!("/api/contests/{cid}"), format!("c_info:{cid}:")),
             (
                 format!("/api/contests/{cid}/announcements"),
@@ -134,7 +134,7 @@ impl Catalog {
             ),
             (
                 format!("/api/contests/{cid}/problems/0"),
-                format!("c_pdet:{cid}:0:"),
+                format!("c_pdet_v2:{cid}:0:"),
             ),
         ]
     }
@@ -406,7 +406,7 @@ pub(super) async fn run(fixture: &mut Fixture) -> TestResult {
         "PROBLEM_NOT_FOUND",
     )
     .await?;
-    assert_negative(fixture, &format!("c_pdet:{}:1:", data.contest)).await?;
+    assert_negative(fixture, &format!("c_pdet_v2:{}:1:", data.contest)).await?;
     let mut edited_contest = data.contest_body.clone();
     edited_contest["problems"][0]["time_limit_ms"] = json!(2400);
     send(

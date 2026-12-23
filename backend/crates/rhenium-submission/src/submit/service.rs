@@ -216,6 +216,7 @@ fn pending_status(id: SubmissionId, version: i64, case_count: usize) -> JudgeSta
         submit_id: id,
         submission_judge_version: version,
         status: JudgeStatus::Pending,
+        completed_cases: Some(0),
         passed_cases: Some(0),
         total_cases: i32::try_from(case_count).ok(),
         time_ms: None,

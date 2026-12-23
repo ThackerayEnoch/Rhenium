@@ -16,6 +16,7 @@ use crate::shared::{auth_required, can_view_all, decode_status, load_contest_acc
 pub(super) struct SubmissionRow {
     id: SubmissionId,
     pub problem_id: ProblemId,
+    problem_display_id: Option<String>,
     pub problem_title: String,
     pub user_id: UserId,
     pub username: String,
@@ -35,6 +36,7 @@ impl SubmissionRow {
         Ok(SubmissionListItemDto {
             submit_id: self.id,
             problem_id: self.problem_id,
+            problem_display_id: self.problem_display_id,
             problem_title: self.problem_title,
             user_id: self.user_id,
             username: self.username,
@@ -95,7 +97,7 @@ pub(super) async fn list(
             .check_content(actor)?;
     }
     let rows: Vec<SubmissionRow> = sqlx::query_as(
-        "SELECT s.id, s.problem_id, COALESCE(p.title, '') AS problem_title,
+        "SELECT s.id, s.problem_id, p.display_id AS problem_display_id, COALESCE(p.title, '') AS problem_title,
                 s.user_id, COALESCE(u.username, '') AS username, COALESCE(u.nickname, '') AS nickname,
                 s.contest_id, s.language_id, COALESCE(l.name, s.language_id::text) AS language_name, s.status,
                 s.code_bytes, s.time_ms, s.memory_kb, s.created_at

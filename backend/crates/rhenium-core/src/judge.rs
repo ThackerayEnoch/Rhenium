@@ -204,6 +204,8 @@ pub struct InternalJudgeResult {
     pub submission_judge_version: i64,
     pub state: JudgeResultState,
     pub status: JudgeStatus,
+    #[serde(default)]
+    pub completed_cases: Option<i32>,
     pub passed_cases: Option<i32>,
     pub total_cases: Option<i32>,
     pub time_ms: Option<i32>,
@@ -234,6 +236,7 @@ mod internal_contract_tests {
             submission_judge_version: 9,
             state: JudgeResultState::Finished,
             status: JudgeStatus::SystemError,
+            completed_cases: Some(5),
             passed_cases: Some(5),
             total_cases: Some(5),
             time_ms: Some(12),
@@ -290,6 +293,7 @@ mod internal_contract_tests {
         }))
         .unwrap();
         assert!(result.cases.is_empty());
+        assert_eq!(result.completed_cases, None);
     }
 
     #[test]
@@ -311,6 +315,7 @@ mod internal_contract_tests {
             submission_judge_version: 4,
             state: JudgeResultState::Progress,
             status: JudgeStatus::Compiling,
+            completed_cases: None,
             passed_cases: None,
             total_cases: None,
             time_ms: None,

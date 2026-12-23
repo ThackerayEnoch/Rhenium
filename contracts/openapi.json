@@ -4258,6 +4258,53 @@
         ]
       }
     },
+    "/api/contests/{id}/problems/statistics": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "contest_problem_statistics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ContestProblemStatisticsItemDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Contest content unavailable"
+          },
+          "404": {
+            "description": "Contest not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/contests/{id}/problems/{seq}": {
       "get": {
         "tags": [
@@ -4939,6 +4986,53 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/problems/{id}/statistics": {
+      "get": {
+        "tags": [
+          "problem"
+        ],
+        "operationId": "problem_statistics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProblemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProblemStatisticsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Problem hidden"
+          },
+          "404": {
+            "description": "Problem not found"
           }
         },
         "security": [
@@ -7191,9 +7285,22 @@
               "time_limit_ms",
               "memory_limit_mb",
               "stack_limit_mb",
+              "judge_mode",
               "languages"
             ],
             "properties": {
+              "creator_nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "creator_username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "description": {
                 "type": [
                   "string",
@@ -7221,6 +7328,9 @@
                   "string",
                   "null"
                 ]
+              },
+              "judge_mode": {
+                "type": "string"
               },
               "languages": {
                 "type": "array",
@@ -7768,6 +7878,12 @@
                     },
                     "nickname": {
                       "type": "string"
+                    },
+                    "problem_display_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "problem_id": {
                       "$ref": "#/components/schemas/ProblemId"
@@ -9209,7 +9325,6 @@
                     "id",
                     "username",
                     "nickname",
-                    "roles",
                     "solved_count",
                     "submission_count",
                     "ac_count"
@@ -9245,12 +9360,6 @@
                       "type": "integer",
                       "format": "int64",
                       "minimum": 0
-                    },
-                    "roles": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/RoleBadgeDto"
-                      }
                     },
                     "solved_count": {
                       "type": "integer",
@@ -9339,6 +9448,18 @@
               },
               "code_share": {
                 "type": "boolean"
+              },
+              "creator_nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "creator_username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "description": {
                 "type": [
@@ -9662,6 +9783,71 @@
               "total": {
                 "type": "integer",
                 "format": "int64"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_ProblemStatisticsDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "problem_id",
+              "submission_count",
+              "ac_count",
+              "wa_count",
+              "tle_count",
+              "mle_count",
+              "re_count",
+              "ce_count"
+            ],
+            "properties": {
+              "ac_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "ce_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "mle_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "problem_id": {
+                "$ref": "#/components/schemas/ProblemId"
+              },
+              "re_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "submission_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "tle_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "wa_count": {
+                "type": "integer",
+                "format": "int32"
               }
             }
           },
@@ -10013,6 +10199,13 @@
               "updated_at"
             ],
             "properties": {
+              "completed_cases": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
               "judger_node": {
                 "type": [
                   "string",
@@ -10753,6 +10946,83 @@
                       "$ref": "#/components/schemas/ProblemUserStatus"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_Vec_ContestProblemStatisticsItemDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "problem_id",
+                "display_seq",
+                "title",
+                "submission_count",
+                "ac_count",
+                "wa_count",
+                "tle_count",
+                "mle_count",
+                "re_count",
+                "ce_count"
+              ],
+              "properties": {
+                "ac_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "ce_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "display_seq": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "mle_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "problem_id": {
+                  "$ref": "#/components/schemas/ProblemId"
+                },
+                "re_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "submission_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "tle_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "wa_count": {
+                  "type": "integer",
+                  "format": "int64"
                 }
               }
             }
@@ -12207,9 +12477,22 @@
           "time_limit_ms",
           "memory_limit_mb",
           "stack_limit_mb",
+          "judge_mode",
           "languages"
         ],
         "properties": {
+          "creator_nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creator_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -12237,6 +12520,9 @@
               "string",
               "null"
             ]
+          },
+          "judge_mode": {
+            "type": "string"
           },
           "languages": {
             "type": "array",
@@ -12395,6 +12681,61 @@
             "format": "int64"
           },
           "other_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "re_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tle_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "wa_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ContestProblemStatisticsItemDto": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "display_seq",
+          "title",
+          "submission_count",
+          "ac_count",
+          "wa_count",
+          "tle_count",
+          "mle_count",
+          "re_count",
+          "ce_count"
+        ],
+        "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ce_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "display_seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mle_count": {
             "type": "integer",
             "format": "int64"
           },
@@ -12893,6 +13234,12 @@
                 },
                 "nickname": {
                   "type": "string"
+                },
+                "problem_display_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "problem_id": {
                   "$ref": "#/components/schemas/ProblemId"
@@ -14404,6 +14751,18 @@
           "code_share": {
             "type": "boolean"
           },
+          "creator_nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creator_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "type": [
               "string",
@@ -14701,6 +15060,52 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ProblemStatisticsDto": {
+        "type": "object",
+        "required": [
+          "problem_id",
+          "submission_count",
+          "ac_count",
+          "wa_count",
+          "tle_count",
+          "mle_count",
+          "re_count",
+          "ce_count"
+        ],
+        "properties": {
+          "ac_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ce_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mle_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "problem_id": {
+            "$ref": "#/components/schemas/ProblemId"
+          },
+          "re_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submission_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tle_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "wa_count": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -15869,6 +16274,12 @@
           "nickname": {
             "type": "string"
           },
+          "problem_display_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "problem_id": {
             "$ref": "#/components/schemas/ProblemId"
           },
@@ -15901,6 +16312,13 @@
           "updated_at"
         ],
         "properties": {
+          "completed_cases": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "judger_node": {
             "type": [
               "string",
@@ -16731,7 +17149,6 @@
           "id",
           "username",
           "nickname",
-          "roles",
           "solved_count",
           "submission_count",
           "ac_count"
@@ -16767,12 +17184,6 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RoleBadgeDto"
-            }
           },
           "solved_count": {
             "type": "integer",

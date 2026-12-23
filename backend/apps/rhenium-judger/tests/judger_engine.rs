@@ -1360,38 +1360,44 @@ async fn large_file_cache_reuses_evicts_and_repairs_file_error_once() {
 }
 
 #[tokio::test]
-async fn interpreted_execution_starts_judging_and_fail_fast_short_circuits() {
+async fn interpreted_execution_starts_judging_and_fail_fast_short_circuits(
+) -> Result<(), Box<dyn std::error::Error>> {
     let root = std::env::temp_dir().join(format!("rhenium-judger-{}", uuid::Uuid::new_v4()));
     let config = config(Some(root.to_string_lossy().into_owned()));
-    let problem_dir = rhenium_infra::storage::StoragePaths::with_config(&config.storage)
-        .unwrap()
-        .problem_testcase_dir(ProblemId::new(7).unwrap());
-    std::fs::create_dir_all(&problem_dir).unwrap();
+    let problem_dir = rhenium_infra::storage::StoragePaths::with_config(&config.storage)?
+        .problem_testcase_dir(ProblemId::new(7).ok_or("missing problem ID")?);
+    std::fs::create_dir_all(&problem_dir)?;
     for index in 0..2 {
-        std::fs::write(problem_dir.join(format!("{index}.in")), b"").unwrap();
-        std::fs::write(problem_dir.join(format!("{index}.out")), b"ok").unwrap();
+        std::fs::write(problem_dir.join(format!("{index}.in")), b"")?;
+        std::fs::write(problem_dir.join(format!("{index}.out")), b"ok")?;
     }
     std::fs::write(
         problem_dir.join("0.out"),
         vec![b'x'; testcase::INLINE_LIMIT + 1],
-    )
-    .unwrap();
+    )?;
     let mock = Arc::new(MockSandbox::default());
     mock.respond(vec![result("Accepted", 0, Some("wrong"), Some("run-1"))])
         .await;
     let client: Arc<dyn SandboxClient> = mock.clone();
-    let executor = JudgeExecutor::new(&config, client, registry(&config)).unwrap();
+    let executor = JudgeExecutor::new(&config, client, registry(&config))?;
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
     let finished = executor
         .execute(task("default", JudgeCaseMode::FailFast, 2), "node", tx)
         .await;
     assert_eq!(finished.status, JudgeStatus::WrongAnswer);
     assert_eq!(finished.cases.len(), 1);
+    assert_eq!(finished.completed_cases, Some(1));
+    assert_eq!(finished.passed_cases, Some(0));
+    assert_eq!(finished.total_cases, Some(2));
     assert_eq!(finished.state, JudgeResultState::Finished);
     assert_eq!(mock.requests().await.len(), 1);
     assert!(mock.uploads.lock().await.is_empty());
-    assert_eq!(rx.recv().await.unwrap().status, JudgeStatus::Judging);
+    let started = rx.recv().await.ok_or("missing judging start")?;
+    assert_eq!(started.status, JudgeStatus::Judging);
+    assert_eq!(started.state, JudgeResultState::Started);
+    assert_eq!(started.completed_cases, Some(0));
     let all_mock = Arc::new(MockSandbox::default());
+    all_mock.set_run_delay(510);
     all_mock
         .respond(vec![result("Accepted", 0, Some("bad"), Some("run-2"))])
         .await;
@@ -1399,18 +1405,24 @@ async fn interpreted_execution_starts_judging_and_fail_fast_short_circuits() {
         .respond(vec![result("Accepted", 0, Some("o  k"), Some("run-3"))])
         .await;
     let all_client: Arc<dyn SandboxClient> = all_mock.clone();
-    let all_executor = JudgeExecutor::new(&config, all_client, registry(&config)).unwrap();
-    std::fs::write(problem_dir.join("0.out"), b"ok").unwrap();
-    std::fs::write(problem_dir.join("1.out"), b"o k").unwrap();
+    let all_executor = JudgeExecutor::new(&config, all_client, registry(&config))?;
+    std::fs::write(problem_dir.join("0.out"), b"ok")?;
+    std::fs::write(problem_dir.join("1.out"), b"o k")?;
+    let (tx, mut all_events) = tokio::sync::mpsc::channel(8);
     let all_result = all_executor
-        .execute(
-            task("default", JudgeCaseMode::AllCases, 2),
-            "node",
-            tokio::sync::mpsc::channel(8).0,
-        )
+        .execute(task("default", JudgeCaseMode::AllCases, 2), "node", tx)
         .await;
     assert_eq!(all_result.status, JudgeStatus::WrongAnswer);
     assert_eq!(all_result.cases.len(), 2);
+    assert_eq!(all_result.completed_cases, Some(2));
+    let mut progress_counts = Vec::new();
+    while let Some(event) = all_events.recv().await {
+        if event.state == JudgeResultState::Progress {
+            assert_eq!(event.completed_cases, Some(event.cases.len() as i32));
+            progress_counts.push(event.completed_cases);
+        }
+    }
+    assert_eq!(progress_counts.first(), Some(&Some(1)));
     assert_eq!(all_mock.requests().await.len(), 2);
     let compile_mock = Arc::new(MockSandbox::default());
     let mut compile_result = result("Accepted", 1, Some("compiler failed"), None);
@@ -1419,14 +1431,15 @@ async fn interpreted_execution_starts_judging_and_fail_fast_short_circuits() {
         .insert("main".to_owned(), "never-used".to_owned());
     compile_mock.respond(vec![compile_result]).await;
     let compile_client: Arc<dyn SandboxClient> = compile_mock;
-    let compile_executor = JudgeExecutor::new(&config, compile_client, registry(&config)).unwrap();
+    let compile_executor = JudgeExecutor::new(&config, compile_client, registry(&config))?;
     let mut compiled_task = task("default", JudgeCaseMode::FailFast, 1);
     compiled_task.language_name = "Rust".to_owned();
     let compile_result = compile_executor
         .execute(compiled_task, "node", tokio::sync::mpsc::channel(8).0)
         .await;
     assert_eq!(compile_result.status, JudgeStatus::CompileError);
-    let _ = std::fs::remove_dir_all(root);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -1468,20 +1481,28 @@ async fn compiled_execution_orders_lifecycle_and_cleans_compiled_file_guard() {
         events.push((
             event.state,
             event.status,
+            event.completed_cases,
             event.passed_cases,
             event.total_cases,
         ));
     }
     assert_eq!(events.len(), 2);
     assert_eq!(
-        (events[0].0.clone(), events[0].1),
-        (JudgeResultState::Started, JudgeStatus::Compiling)
+        (events[0].0.clone(), events[0].1, events[0].2),
+        (JudgeResultState::Started, JudgeStatus::Compiling, Some(0))
     );
     assert_eq!(
-        (events[1].0.clone(), events[1].1, events[1].2, events[1].3),
+        (
+            events[1].0.clone(),
+            events[1].1,
+            events[1].2,
+            events[1].3,
+            events[1].4
+        ),
         (
             JudgeResultState::Progress,
             JudgeStatus::Judging,
+            Some(0),
             Some(0),
             Some(1)
         )

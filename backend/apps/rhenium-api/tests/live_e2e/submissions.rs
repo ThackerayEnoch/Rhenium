@@ -31,6 +31,13 @@ pub(super) async fn run(
     assert_eq!(practice_task.language_id, practice_language);
     assert_eq!(practice_task.submission_judge_version, 1);
     assert!(!practice_task.cases.is_empty());
+    let pending = get(
+        student,
+        f,
+        &format!("/api/submissions/{practice_submit_id}/status"),
+    )
+    .await?;
+    assert_pending_counts(&pending["data"], practice_task.cases.len());
     task_consumer.ack(delivery_tag).await?;
     mq.publish_json(
         topology::JUDGE_RESULT_QUEUE,
@@ -169,6 +176,7 @@ pub(super) async fn run(
         status["data"]["status"], 5,
         "stale callback must leave the current rejudge pending"
     );
+    assert_pending_counts(&status["data"], rejudge_task.cases.len());
     mq.publish_json(
         topology::JUDGE_RESULT_QUEUE,
         &finished_result(&rejudge_task, JudgeStatus::Accepted)?,
@@ -176,6 +184,13 @@ pub(super) async fn run(
     .await?;
     wait_for_accepted(f, student, practice_submit_id).await?;
     Ok(())
+}
+
+fn assert_pending_counts(status: &Value, total: usize) {
+    assert_eq!(status["status"], 5);
+    assert_eq!(status["completed_cases"], 0);
+    assert_eq!(status["passed_cases"], 0);
+    assert_eq!(status["total_cases"], total);
 }
 
 pub(super) async fn submit(
@@ -227,6 +242,7 @@ pub(super) fn finished_result(
         submission_judge_version: task.submission_judge_version,
         state: JudgeResultState::Finished,
         status,
+        completed_cases: None,
         passed_cases: Some(passed_cases),
         total_cases: Some(total_cases),
         time_ms: Some(10),

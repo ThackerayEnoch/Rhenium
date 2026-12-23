@@ -139,17 +139,19 @@ pub enum SharedCacheFamily {
     AuthzDecision,
     AllEnabledTags,
     ProblemStaticDetail,
+    ProblemStatistics,
     ProblemJudgeInfo,
     ProblemTestcaseInfo,
     ContestInfoStatic,
     ContestAnnouncements,
     ContestProblemListStatic,
     ContestProblemDetailStatic,
+    ContestProblemStatistics,
     MonitorOverviewShared,
 }
 
 impl SharedCacheFamily {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::SystemConfigPublic,
         Self::NoticeList,
         Self::NoticeInfo,
@@ -160,12 +162,14 @@ impl SharedCacheFamily {
         Self::AuthzDecision,
         Self::AllEnabledTags,
         Self::ProblemStaticDetail,
+        Self::ProblemStatistics,
         Self::ProblemJudgeInfo,
         Self::ProblemTestcaseInfo,
         Self::ContestInfoStatic,
         Self::ContestAnnouncements,
         Self::ContestProblemListStatic,
         Self::ContestProblemDetailStatic,
+        Self::ContestProblemStatistics,
         Self::MonitorOverviewShared,
     ];
 
@@ -180,13 +184,15 @@ impl SharedCacheFamily {
             Self::ContestRank => Block1CacheFamily::ContestRank.tag_prefix(),
             Self::AuthzDecision => "authz",
             Self::AllEnabledTags => "tags_en",
-            Self::ProblemStaticDetail => "prob_st",
+            Self::ProblemStaticDetail => "prob_st_v2",
+            Self::ProblemStatistics => "prob_stat",
             Self::ProblemJudgeInfo => "prob_judge",
             Self::ProblemTestcaseInfo => "prob_tc",
             Self::ContestInfoStatic => "c_info",
             Self::ContestAnnouncements => "c_ann",
             Self::ContestProblemListStatic => "c_plist",
-            Self::ContestProblemDetailStatic => "c_pdet",
+            Self::ContestProblemDetailStatic => "c_pdet_v2",
+            Self::ContestProblemStatistics => "c_pstat",
             Self::MonitorOverviewShared => "mon_ov",
         }
     }

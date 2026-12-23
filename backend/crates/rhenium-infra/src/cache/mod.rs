@@ -1,3 +1,4 @@
+mod judge_status;
 mod lock;
 mod locked;
 mod locked_authz;

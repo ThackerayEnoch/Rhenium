@@ -77,7 +77,7 @@ async fn load(
         .await
         .map_err(AppError::internal)?;
     let row: Projection = sqlx::query_as(
-        "SELECT s.id, s.problem_id, COALESCE(p.title, '') AS problem_title,
+        "SELECT s.id, s.problem_id, p.display_id AS problem_display_id, COALESCE(p.title, '') AS problem_title,
                 s.user_id, COALESCE(u.username, '') AS username, COALESCE(u.nickname, '') AS nickname,
                 s.contest_id, s.language_id, COALESCE(l.name, s.language_id::text) AS language_name, s.status,
                 s.code_bytes, s.time_ms, s.memory_kb, s.created_at, s.judge_version,
@@ -200,6 +200,7 @@ pub(super) async fn status(
     let mut result = SubmissionStatusDto {
         submit_id: id,
         status,
+        completed_cases: None,
         passed_cases: None,
         total_cases: None,
         time_ms: Some(row.submission.time_ms),
@@ -209,6 +210,7 @@ pub(super) async fn status(
         updated_at: row.updated_at.unix_timestamp(),
     };
     if let Some(cached) = cached {
+        result.completed_cases = cached.completed_cases;
         result.passed_cases = cached.passed_cases;
         result.total_cases = cached.total_cases;
         result.time_ms = cached.time_ms.or(result.time_ms);

@@ -1,13 +1,15 @@
 use moka::future::Cache;
 use redis::aio::ConnectionManager;
 use redis::{AsyncCommands, Script};
-use rhenium_core::{AppError, AppResult, JudgeStatus, SubmissionId, UserId};
+use rhenium_core::{AppError, AppResult, SubmissionId, UserId};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
+pub use super::judge_status::JudgeStatusCache;
+#[cfg(test)]
+use super::judge_status::{cached_version_from_json, decode_cached_judge_status};
 use crate::cache::keys::RedisKey;
 use crate::cache::metrics::CacheMetrics;
 use crate::config::CacheConfig;
@@ -20,117 +22,6 @@ pub struct CacheClient {
     pub(super) metrics: Arc<CacheMetrics>,
     pub(super) singleflight: Arc<super::singleflight::FlightTable>,
     config: CacheConfig,
-}
-
-/// Bounded judge progress metadata. Source code and diagnostics are intentionally absent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
-pub struct JudgeStatusCache {
-    pub submit_id: SubmissionId,
-    pub submission_judge_version: i64,
-    pub status: JudgeStatus,
-    pub passed_cases: Option<i32>,
-    pub total_cases: Option<i32>,
-    pub time_ms: Option<i32>,
-    pub memory_kb: Option<i32>,
-    pub judger_node: Option<String>,
-    pub updated_at: i64,
-}
-
-impl JudgeStatusCache {
-    pub fn validate(&self) -> AppResult<()> {
-        if self
-            .passed_cases
-            .zip(self.total_cases)
-            .is_some_and(|(passed, total)| passed > total)
-            || self.passed_cases.is_some_and(|value| value < 0)
-            || self.total_cases.is_some_and(|value| value < 0)
-            || self.time_ms.is_some_and(|value| value < 0)
-            || self.memory_kb.is_some_and(|value| value < 0)
-            || self
-                .judger_node
-                .as_ref()
-                .is_some_and(|node| node.len() > 128)
-        {
-            return Err(AppError::internal("invalid bounded judge status metadata"));
-        }
-        Ok(())
-    }
-
-    pub fn state_rank(status: JudgeStatus) -> u8 {
-        status.state_rank()
-    }
-
-    #[cfg(test)]
-    fn accepts_update(current: &Self, incoming: &Self) -> bool {
-        if incoming.submission_judge_version > current.submission_judge_version {
-            return true;
-        }
-        if incoming.submission_judge_version < current.submission_judge_version {
-            return false;
-        }
-        (incoming.status == JudgeStatus::Judging
-            && current.status == JudgeStatus::Judging
-            && match (current.passed_cases, incoming.passed_cases) {
-                (None, Some(_)) => true,
-                (Some(old), Some(new)) => new > old,
-                _ => false,
-            })
-            || Self::state_rank(incoming.status) > Self::state_rank(current.status)
-    }
-}
-
-fn decode_cached_judge_status(submission_id: SubmissionId, raw: &str) -> Option<JudgeStatusCache> {
-    match serde_json::from_str::<JudgeStatusCache>(raw) {
-        Ok(status) if status.submit_id == submission_id && status.validate().is_ok() => {
-            Some(status)
-        }
-        Ok(_) => {
-            tracing::warn!(%submission_id, "Ignoring mismatched or invalid cached judge status");
-            None
-        }
-        Err(error) => {
-            tracing::warn!(
-                %submission_id,
-                error = %error,
-                "Ignoring invalid cached judge status"
-            );
-            None
-        }
-    }
-}
-
-fn decode_submission_statuses(
-    ids: &[SubmissionId],
-    raw: Vec<Option<String>>,
-) -> AppResult<HashMap<SubmissionId, JudgeStatusCache>> {
-    if raw.len() != ids.len() {
-        return Err(AppError::internal(
-            "Redis MGET returned an unexpected number of values",
-        ));
-    }
-    Ok(ids
-        .iter()
-        .copied()
-        .zip(raw)
-        .filter_map(|(id, value)| {
-            value
-                .and_then(|json| decode_cached_judge_status(id, &json))
-                .map(|status| (id, status))
-        })
-        .collect())
-}
-
-#[cfg(test)]
-fn cached_version_from_json(raw: &str) -> Option<f64> {
-    let value = serde_json::from_str::<serde_json::Value>(raw).ok()?;
-    let object = value.as_object()?;
-    let version = object.get("submission_judge_version")?;
-    let parsed = match version {
-        serde_json::Value::Number(number) => number.as_f64()?,
-        serde_json::Value::String(value) => value.parse::<f64>().ok()?,
-        _ => return None,
-    };
-    parsed.is_finite().then_some(parsed)
 }
 
 fn queue_ahead_from_zrank(rank: Option<usize>) -> AppResult<Option<u64>> {
@@ -311,121 +202,6 @@ impl CacheClient {
             .collect()
     }
 
-    pub async fn upsert_submission_status_cas(&self, status: &JudgeStatusCache) -> AppResult<bool> {
-        self.update_submission_status(status, "").await
-    }
-
-    pub async fn index_pending_submission(&self, status: &JudgeStatusCache) -> AppResult<bool> {
-        self.update_submission_status(status, "enqueue").await
-    }
-
-    pub async fn finish_pending_submission(&self, status: &JudgeStatusCache) -> AppResult<bool> {
-        self.update_submission_status(status, "remove").await
-    }
-
-    async fn update_submission_status(
-        &self,
-        status: &JudgeStatusCache,
-        queue_action: &str,
-    ) -> AppResult<bool> {
-        status.validate()?;
-        const LUA_STATUS_CAS: &str = r#"
-            local key = KEYS[1]
-            local incoming = cjson.decode(ARGV[1])
-            local ttl = tonumber(ARGV[2])
-            local function store()
-                if ARGV[3] == 'enqueue' then
-                    redis.call('ZADD', KEYS[2], ARGV[4], ARGV[4])
-                elseif ARGV[3] == 'remove' then
-                    redis.call('ZREM', KEYS[2], ARGV[4])
-                end
-                redis.call('SET', key, ARGV[1], 'EX', ttl)
-                return 1
-            end
-            local current_json = redis.call('GET', key)
-            if current_json then
-                local decode_ok, current = pcall(cjson.decode, current_json)
-                if not decode_ok or type(current) ~= 'table' then
-                    return store()
-                end
-                local incoming_version = tonumber(incoming.submission_judge_version)
-                local current_version = tonumber(current.submission_judge_version)
-                if current_version == nil then
-                    return store()
-                end
-                local function rank(status)
-                    if status == 5 then return 1 end
-                    if status == 6 then return 2 end
-                    if status == 7 then return 3 end
-                    return 4
-                end
-                local accepted = incoming_version > current_version
-                if incoming_version == current_version then
-                    accepted = rank(incoming.status) > rank(current.status)
-                    if incoming.status == 7 and current.status == 7 then
-                        accepted = incoming.passed_cases ~= nil and
-                            incoming.passed_cases ~= cjson.null and
-                            (current.passed_cases == nil or current.passed_cases == cjson.null or
-                             tonumber(incoming.passed_cases) > tonumber(current.passed_cases))
-                    end
-                end
-                if not accepted then return 0 end
-            end
-            return store()
-        "#;
-
-        let serialized = serde_json::to_string(status).map_err(AppError::internal)?;
-        let ttl = RedisKey::judge_status_ttl(status.status)
-            .resolve_secs()
-            .ok_or_else(|| AppError::internal("judge status TTL must be finite"))?;
-        let mut conn = self.redis.clone();
-        let accepted: i32 = Script::new(LUA_STATUS_CAS)
-            .key(RedisKey::SubmissionStatus(status.submit_id).as_key())
-            .key(RedisKey::JudgePendingQueue.as_key())
-            .arg(serialized)
-            .arg(ttl)
-            .arg(queue_action)
-            .arg(status.submit_id.get())
-            .invoke_async(&mut conn)
-            .await
-            .map_err(AppError::internal)?;
-        Ok(accepted == 1)
-    }
-
-    pub async fn get_submission_status(
-        &self,
-        submission_id: SubmissionId,
-    ) -> AppResult<Option<JudgeStatusCache>> {
-        let mut conn = self.redis.clone();
-        let value: Option<String> = conn
-            .get(RedisKey::SubmissionStatus(submission_id).as_key())
-            .await
-            .map_err(AppError::internal)?;
-        Ok(value.and_then(|json| decode_cached_judge_status(submission_id, &json)))
-    }
-
-    pub async fn get_submission_statuses(
-        &self,
-        ids: &[SubmissionId],
-    ) -> AppResult<HashMap<SubmissionId, JudgeStatusCache>> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let keys: Vec<String> = ids
-            .iter()
-            .map(|id| RedisKey::SubmissionStatus(*id).as_key())
-            .collect();
-        let mut conn = self.redis.clone();
-        let mut command = redis::cmd("MGET");
-        command.arg(&keys);
-        let raw: Vec<Option<String>> =
-            tokio::time::timeout(Duration::from_secs(3), command.query_async(&mut conn))
-                .await
-                .map_err(AppError::internal)?
-                .map_err(AppError::internal)?;
-        decode_submission_statuses(ids, raw)
-    }
-
     pub async fn redis_info_sections(&self, sections: &[&str]) -> AppResult<String> {
         let mut command = redis::cmd("INFO");
         for section in sections {
@@ -570,18 +346,3 @@ impl CacheClient {
 #[cfg(test)]
 #[path = "client_tests.rs"]
 mod client_tests;
-
-#[cfg(test)]
-mod batch_status_tests {
-    use super::*;
-
-    #[test]
-    fn mismatched_mget_lengths_are_rejected() {
-        let ids = [SubmissionId::new(1).unwrap()];
-        assert!(decode_submission_statuses(&ids, vec![]).is_err());
-        assert!(decode_submission_statuses(&ids, vec![None, None]).is_err());
-        assert!(decode_submission_statuses(&ids, vec![None])
-            .unwrap()
-            .is_empty());
-    }
-}

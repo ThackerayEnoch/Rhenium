@@ -145,6 +145,7 @@ async fn check_epochs() -> TestResult {
                 problem_judge_version: 1,
                 state: JudgeResultState::Finished,
                 status: JudgeStatus::Accepted,
+                completed_cases: None,
                 passed_cases: None,
                 total_cases: None,
                 time_ms: Some(10),

@@ -44,5 +44,22 @@ pub struct ContestProblemDetailDto {
     pub time_limit_ms: i32,
     pub memory_limit_mb: i32,
     pub stack_limit_mb: i32,
+    pub judge_mode: String,
+    pub creator_username: Option<String>,
+    pub creator_nickname: Option<String>,
     pub languages: Vec<ContestLanguageDto>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
+pub struct ContestProblemStatisticsItemDto {
+    pub problem_id: ProblemId,
+    pub display_seq: i32,
+    pub title: String,
+    pub submission_count: i64,
+    pub ac_count: i64,
+    pub wa_count: i64,
+    pub tle_count: i64,
+    pub mle_count: i64,
+    pub re_count: i64,
+    pub ce_count: i64,
 }

@@ -265,6 +265,7 @@ impl JudgeExecutor {
             submission_judge_version: task.submission_judge_version,
             state,
             status,
+            completed_cases: Some(cases.len() as i32),
             passed_cases: Some(
                 cases
                     .iter()
