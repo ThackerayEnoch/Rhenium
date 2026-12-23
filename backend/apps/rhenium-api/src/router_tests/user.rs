@@ -282,13 +282,21 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
     }
     assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
     for (token, uri, status) in [
-        (&online.token, "/api/admin/online-users", StatusCode::OK),
+        (
+            &online.token,
+            "/api/admin/online-users?page=2&page_size=100",
+            StatusCode::OK,
+        ),
         (
             &online.token,
             "/api/admin/monitor/system",
             StatusCode::FORBIDDEN,
         ),
-        (&sysadmin.token, "/api/admin/online-users", StatusCode::OK),
+        (
+            &sysadmin.token,
+            "/api/admin/online-users?page=2&page_size=100",
+            StatusCode::OK,
+        ),
     ] {
         for (bearer, cookie) in [(Some(token.as_str()), None), (None, Some(token.as_str()))] {
             assert_eq!(
@@ -300,7 +308,7 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
             );
         }
     }
-    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 4);
     for (method, uri, expected_status) in [
         (
             "GET",
@@ -323,7 +331,7 @@ async fn user_admin_permissions_and_monitor_protection_remain_independent() {
         let response = response_for(&app, method, uri, Some(&sysadmin.token), None).await;
         assert_eq!(response.status(), expected_status, "{uri}");
     }
-    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 5);
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 9);
     drop(app);
     drop(logger);
     worker.shutdown(Duration::from_secs(1)).await;

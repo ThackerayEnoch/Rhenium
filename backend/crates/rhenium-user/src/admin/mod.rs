@@ -103,7 +103,13 @@ pub async fn import_users(
         .into_response())
 }
 
-#[utoipa::path(put, path = "/api/admin/users/{id}", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)), request_body = dto::AdminUpdateUserRequest, responses((status = 200, body = ApiResponse<dto::AdminUserDto>)))]
+#[utoipa::path(put, path = "/api/admin/users/{id}", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)), request_body = dto::AdminUpdateUserRequest,
+    responses(
+        (status = 200, body = ApiResponse<dto::AdminUserDto>),
+        (status = 400, body = EmptyResponse, description = "Invalid update or INITIAL_PASSWORD_MODE_UNAVAILABLE"),
+        (status = 401, body = EmptyResponse, description = "Authentication required"),
+        (status = 403, body = EmptyResponse, description = "Requires user:update and role hierarchy authorization")
+    ))]
 #[allow(clippy::too_many_arguments)]
 pub async fn update_user(
     State(pool): State<PgPool>,
@@ -113,10 +119,22 @@ pub async fn update_user(
     CurrentUser(actor): CurrentUser,
     context: RequestContext,
     Path(id): Path<UserId>,
+    fixed: Option<Extension<import::FixedInitialPassword>>,
     Json(request): Json<dto::AdminUpdateUserRequest>,
 ) -> AppResult<ApiResponse<dto::AdminUserDto>> {
     PolicyGuard::require_permission(&actor, perm::USER_UPDATE)?;
     Ok(ApiResponse::ok(
-        service::update_user(pool, cache, sessions, policy, actor, context, id, request).await?,
+        service::update_user(
+            pool,
+            cache,
+            sessions,
+            policy,
+            actor,
+            context,
+            id,
+            request,
+            fixed.map(|Extension(value)| value).unwrap_or_default(),
+        )
+        .await?,
     ))
 }

@@ -242,7 +242,7 @@ async fn online_listing_orders_paginates_and_cleans_expired_sessions() {
     assert_eq!(page.total, 3);
     assert_eq!(page.items[0].session.username, "three");
     assert_eq!(page.items[0].ttl_secs, 3600);
-    let tie_first = if first.token < second.token {
+    let tie_first = if first.token > second.token {
         "one"
     } else {
         "two"
@@ -289,4 +289,181 @@ async fn online_listing_orders_paginates_and_cleans_expired_sessions() {
         .unwrap()
         .items
         .is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires dedicated Redis via RHENIUM_SNAPSHOT_HOOK_REDIS_URL"]
+async fn redis_snapshot_handles_concurrent_changes_expiration_and_cancellation(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use super::session_online::{
+        is_privileged_online_session, redis_online_sessions, AfterFirstChunkFuture,
+    };
+    use redis::{aio::ConnectionManager, AsyncCommands};
+    use rhenium_core::AppError;
+    use rhenium_infra::cache::{CacheClient, RedisKey};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    async fn snapshots(conn: &mut ConnectionManager) -> redis::RedisResult<Vec<String>> {
+        let mut cursor = 0;
+        let mut snapshots = Vec::new();
+        loop {
+            let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+                .arg(cursor)
+                .arg("MATCH")
+                .arg(RedisKey::OnlineTokenSnapshot("*").as_key())
+                .query_async(conn)
+                .await?;
+            snapshots.extend(keys);
+            cursor = next;
+            if cursor == 0 {
+                return Ok(snapshots);
+            }
+        }
+    }
+
+    let client = redis::Client::open(std::env::var("RHENIUM_SNAPSHOT_HOOK_REDIS_URL")?)?;
+    let cache = CacheClient::new(ConnectionManager::new(client).await?);
+    let store = SessionStore::new(cache.clone());
+    let mut conn = cache.redis_conn();
+    let index = RedisKey::OnlineTokenIndex.as_key();
+    let now = store.now();
+    let mut tokens = Vec::new();
+    for id in 1..=259 {
+        let mut actor = session(id, "snapshot-fixture");
+        if id == 1 || id == 259 {
+            actor.roles.push("teacher".to_owned());
+        }
+        let issued = store.issue_session(&actor).await?;
+        let _: () = conn.zadd(&index, &issued.token, now + id).await?;
+        tokens.push(issued.token);
+    }
+    let _: () = conn
+        .expire(RedisKey::LoginToken(&tokens[1]).as_key(), 60)
+        .await?;
+    let _: () = conn.del(RedisKey::LoginToken(&tokens[2]).as_key()).await?;
+    let _: () = conn
+        .set_ex(
+            RedisKey::LoginToken(&tokens[249]).as_key(),
+            "invalid-json",
+            600,
+        )
+        .await?;
+
+    let change_store = store.clone();
+    let extra_token = tokens[257].clone();
+    let mutating = move |_| {
+        let store = change_store.clone();
+        let unread_logout = tokens[0].clone();
+        let unread_renew = tokens[1].clone();
+        let read_logout = tokens[258].clone();
+        Box::pin(async move {
+            store.logout(&read_logout).await?;
+            store.logout(&unread_logout).await?;
+            if store.get_and_renew(&unread_renew).await?.is_none() {
+                return Err(AppError::internal("fixture renewal failed"));
+            }
+            Ok(())
+        }) as AfterFirstChunkFuture
+    };
+    let valid = redis_online_sessions(&cache, now, Some(&mutating)).await?;
+    let ids: Vec<_> = valid
+        .iter()
+        .map(|entry| entry.session.user_id.get())
+        .collect();
+    let expected: Vec<_> = (2..=259)
+        .rev()
+        .filter(|id| *id != 3 && *id != 250)
+        .collect();
+    assert_eq!(ids, expected);
+    assert_eq!(valid[0].session.roles, ["user", "teacher"]);
+    assert_eq!(valid[255].ttl_secs, 2);
+    assert!(snapshots(&mut conn).await?.is_empty());
+
+    // Replace fixture sessions so the second chunk has one privileged member.
+    store.logout(&extra_token).await?;
+    for id in 1..=257 {
+        let mut actor = session(id, "retry-fixture");
+        if id == 1 {
+            actor.roles.push("admin".to_owned());
+        }
+        let issued = store.issue_session(&actor).await?;
+        let _: () = conn.zadd(&index, &issued.token, now + id).await?;
+    }
+    let attempts = AtomicUsize::new(0);
+    let delete_once = |key: String| {
+        let first = attempts.fetch_add(1, Ordering::SeqCst) == 0;
+        let mut conn = cache.redis_conn();
+        Box::pin(async move {
+            if first {
+                let _: usize = conn.del(key).await.map_err(AppError::internal)?;
+            }
+            Ok(())
+        }) as AfterFirstChunkFuture
+    };
+    let valid = redis_online_sessions(&cache, now, Some(&delete_once)).await?;
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(valid.len(), 257);
+    assert_eq!(valid[256].session.roles, ["user", "admin"]);
+    assert_eq!(
+        valid
+            .iter()
+            .filter(|e| is_privileged_online_session(&e.session.roles))
+            .count(),
+        1
+    );
+    assert!(snapshots(&mut conn).await?.is_empty());
+
+    let attempts = AtomicUsize::new(0);
+    let delete_always = |key: String| {
+        attempts.fetch_add(1, Ordering::SeqCst);
+        let mut conn = cache.redis_conn();
+        Box::pin(async move {
+            let _: usize = conn.del(key).await.map_err(AppError::internal)?;
+            Ok(())
+        }) as AfterFirstChunkFuture
+    };
+    assert!(redis_online_sessions(&cache, now, Some(&delete_always))
+        .await
+        .is_err());
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert!(snapshots(&mut conn).await?.is_empty());
+
+    let corrupt_snapshot = |key: String| {
+        let mut conn = cache.redis_conn();
+        Box::pin(async move {
+            redis::cmd("SET")
+                .arg(key)
+                .arg("fixture wrong type")
+                .arg("KEEPTTL")
+                .query_async(&mut conn)
+                .await
+                .map_err(AppError::internal)
+        }) as AfterFirstChunkFuture
+    };
+    assert!(redis_online_sessions(&cache, now, Some(&corrupt_snapshot))
+        .await
+        .is_err());
+    assert!(snapshots(&mut conn).await?.is_empty());
+
+    let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+    let cancel_cache = cache.clone();
+    let cancelled = tokio::spawn(async move {
+        let hold = move |key| {
+            let _result = started_tx.send(key);
+            Box::pin(std::future::pending()) as AfterFirstChunkFuture
+        };
+        redis_online_sessions(&cancel_cache, now, Some(&hold)).await
+    });
+    let key: String = tokio::time::timeout(Duration::from_secs(5), started_rx.recv())
+        .await?
+        .ok_or_else(|| std::io::Error::other("snapshot did not start"))?;
+    let ttl: i64 = conn.ttl(&key).await?;
+    assert!((1..=10).contains(&ttl));
+    cancelled.abort();
+    assert!(cancelled.await.is_err_and(|error| error.is_cancelled()));
+    assert_eq!(snapshots(&mut conn).await?, [key]);
+    tokio::time::sleep(Duration::from_secs((ttl + 1) as u64)).await;
+    assert!(snapshots(&mut conn).await?.is_empty());
+    Ok(())
 }

@@ -1627,6 +1627,7 @@ export interface components {
       nickname?: string | null;
       profile?: null | components['schemas']['UserProfileFields'];
       reset_password?: string | null;
+      reset_password_mode?: null | components['schemas']['ResetPasswordMode'];
       student_no?: string | null;
     };
     AdminUserDto: {
@@ -2154,6 +2155,26 @@ export interface components {
       message: string;
       trace_id: string;
     };
+    ApiResponse_OnlineUsersPageDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        items: components['schemas']['OnlineUserDto'][];
+        /** Format: int64 */
+        online_admin_count: number;
+        /** Format: int32 */
+        page: number;
+        /** Format: int32 */
+        page_size: number;
+        /** Format: int64 */
+        token_ttl_secs: number;
+        /** Format: int64 */
+        total: number;
+        /** Format: int32 */
+        total_pages: number;
+      };
+      message: string;
+      trace_id: string;
+    };
     ApiResponse_PageData_AdminUserDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
@@ -2295,29 +2316,6 @@ export interface components {
           pin_priority: number;
           title: string;
           updated_at: components['schemas']['UtcDateTime'];
-        }[];
-        /** Format: int32 */
-        page: number;
-        /** Format: int32 */
-        page_size: number;
-        /** Format: int64 */
-        total: number;
-      };
-      message: string;
-      trace_id: string;
-    };
-    ApiResponse_PageData_OnlineUserDto: {
-      code: components['schemas']['ErrorCode'];
-      data?: {
-        items: {
-          expires_at: components['schemas']['UtcDateTime'];
-          login_at?: null | components['schemas']['UtcDateTime'];
-          login_ip?: string | null;
-          roles: string[];
-          /** Format: int64 */
-          ttl_secs: number;
-          user_id: components['schemas']['UserId'];
-          username: string;
         }[];
         /** Format: int32 */
         page: number;
@@ -3479,7 +3477,11 @@ export interface components {
       file: string;
     };
     /** @enum {string} */
-    InitialPasswordMode: 'OWNER_DEFAULT' | 'CUSTOM_UNIFORM' | 'RANDOM_ALPHANUMERIC_10';
+    InitialPasswordMode:
+      | 'OWNER_DEFAULT'
+      | 'CUSTOM_UNIFORM'
+      | 'RANDOM_ALPHANUMERIC_10'
+      | 'MANUAL_PER_ROW';
     /** @enum {string} */
     IpMode: 'ALLOW_ALL' | 'DENY_ALL' | 'WHITELIST';
     /** @enum {string} */
@@ -3693,11 +3695,27 @@ export interface components {
       expires_at: components['schemas']['UtcDateTime'];
       login_at?: null | components['schemas']['UtcDateTime'];
       login_ip?: string | null;
+      nickname: string;
       roles: string[];
       /** Format: int64 */
       ttl_secs: number;
       user_id: components['schemas']['UserId'];
       username: string;
+    };
+    OnlineUsersPageDto: {
+      items: components['schemas']['OnlineUserDto'][];
+      /** Format: int64 */
+      online_admin_count: number;
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+      /** Format: int64 */
+      token_ttl_secs: number;
+      /** Format: int64 */
+      total: number;
+      /** Format: int32 */
+      total_pages: number;
     };
     OnlineUsersQuery: {
       /** Format: int32 */
@@ -4067,6 +4085,8 @@ export interface components {
     ReplyClarificationRequest: {
       content: string;
     };
+    /** @enum {string} */
+    ResetPasswordMode: 'OWNER_DEFAULT';
     ResolveContestUsersDto: {
       matched: components['schemas']['ContestUserDto'][];
       unmatched_student_nos: string[];
@@ -5374,7 +5394,34 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ApiResponse_PageData_OnlineUserDto'];
+          'application/json': components['schemas']['ApiResponse_OnlineUsersPageDto'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Requires online:view */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Online session snapshot unavailable */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
@@ -6396,6 +6443,33 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_AdminUserDto'];
+        };
+      };
+      /** @description Invalid update or INITIAL_PASSWORD_MODE_UNAVAILABLE */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Requires user:update and role hierarchy authorization */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };

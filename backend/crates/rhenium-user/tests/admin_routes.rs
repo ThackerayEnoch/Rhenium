@@ -297,7 +297,8 @@ async fn role_view_prefix_reaches_the_handler_only_for_matching_permissions() {
 }
 
 #[sqlx::test]
-async fn auth_wrapper_rejects_missing_sessions_and_admits_real_memory_sessions() {
+async fn auth_wrapper_rejects_missing_sessions_and_admits_real_memory_sessions(
+) -> Result<(), Box<dyn std::error::Error>> {
     let state = state().await;
     let router = rhenium_user::admin_routes::<TestState>()
         .route_layer(middleware::from_fn_with_state(
@@ -314,6 +315,7 @@ async fn auth_wrapper_rejects_missing_sessions_and_admits_real_memory_sessions()
         let response = call(router.clone(), request(method, uri, None)).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
     for (permission, expected) in [
         (None, StatusCode::FORBIDDEN),
         (Some(perm::ONLINE_VIEW), StatusCode::OK),
@@ -321,20 +323,27 @@ async fn auth_wrapper_rejects_missing_sessions_and_admits_real_memory_sessions()
         let issued = state
             .sessions
             .issue_session(&actor(permission, false))
-            .await
-            .unwrap();
-        let mut request = request(Method::GET, "/online-users", None);
-        request.headers_mut().insert(
-            "authorization",
-            format!("Bearer {}", issued.token).parse().unwrap(),
-        );
+            .await?;
+        let uri = if expected == StatusCode::OK {
+            "/online-users?page=2&page_size=100"
+        } else {
+            "/online-users"
+        };
+        let mut request = request(Method::GET, uri, None);
+        request
+            .headers_mut()
+            .insert("authorization", format!("Bearer {}", issued.token).parse()?);
         let response = call(router.clone(), request).await;
         assert_eq!(response.status(), expected);
         if expected == StatusCode::OK {
-            let body = to_bytes(response.into_body(), 8192).await.unwrap();
-            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(body["data"]["items"].as_array().unwrap().len(), 1);
+            let body = to_bytes(response.into_body(), 8192).await?;
+            let body: serde_json::Value = serde_json::from_slice(&body)?;
+            assert_eq!(body["data"]["items"], serde_json::json!([]));
+            assert_eq!(body["data"]["total"], 1);
+        } else {
+            assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
         }
     }
-    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 1);
+    Ok(())
 }

@@ -26,7 +26,10 @@ pub use rbac::{
 pub use rhenium_infra::config::{
     AuthConfig, LoginGuardConfig, PasswordPolicyConfig, SessionConfig,
 };
-pub use session::{IssuedSession, OnlineSessionEntry, OnlineSessionPage, SessionStore};
+pub use session::{
+    is_privileged_online_session, IssuedSession, OnlineSessionEntry, OnlineSessionPage,
+    SessionStore,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
 #[ts(export)]

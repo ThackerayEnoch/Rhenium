@@ -64,15 +64,22 @@ where
     ))
 }
 
-#[utoipa::path(get,path="/api/admin/online-users",tag="admin",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query)),responses((status=200,body=ApiResponse<PageData<dto::OnlineUserDto>>)))]
+#[utoipa::path(get,path="/api/admin/online-users",tag="admin",security(("bearer_auth"=[]),("cookie_auth"=[])),params(("page" = Option<u32>, Query), ("page_size" = Option<u32>, Query)),
+    responses(
+        (status = 200, body = ApiResponse<dto::OnlineUsersPageDto>),
+        (status = 401, body = EmptyResponse, description = "Authentication required"),
+        (status = 403, body = EmptyResponse, description = "Requires online:view"),
+        (status = 500, body = EmptyResponse, description = "Online session snapshot unavailable")
+    ))]
 pub async fn list_online_users(
+    State(pool): State<PgPool>,
     State(sessions): State<SessionStore>,
     CurrentUser(actor): CurrentUser,
     Query(query): Query<dto::OnlineUsersQuery>,
-) -> AppResult<ApiResponse<PageData<dto::OnlineUserDto>>> {
+) -> AppResult<ApiResponse<dto::OnlineUsersPageDto>> {
     PolicyGuard::require_permission(&actor, perm::ONLINE_VIEW)?;
     Ok(ApiResponse::ok(
-        service::list_online_users(sessions, query).await?,
+        service::list_online_users(pool, sessions, query).await?,
     ))
 }
 

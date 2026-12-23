@@ -7,11 +7,23 @@ use utoipa::ToSchema;
 pub struct OnlineUserDto {
     pub user_id: UserId,
     pub username: String,
+    pub nickname: String,
     pub roles: Vec<String>,
     pub login_ip: Option<String>,
     pub login_at: Option<UtcDateTime>,
     pub expires_at: UtcDateTime,
     pub ttl_secs: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct OnlineUsersPageDto {
+    pub items: Vec<OnlineUserDto>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+    pub total_pages: u32,
+    pub online_admin_count: i64,
+    pub token_ttl_secs: i64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]

@@ -45,6 +45,7 @@ pub enum RedisKey<'a> {
     LoginUser(UserId),
     UserMinEpoch(UserId),
     OnlineTokenIndex,
+    OnlineTokenSnapshot(&'a str),
     LoginFailCount(&'a str),
     IpLoginSpeed(&'a str),
 
@@ -207,6 +208,7 @@ impl<'a> RedisKey<'a> {
     }
 
     pub const TOKEN_TTL_SECS: u64 = 3600;
+    pub const ONLINE_TOKEN_SNAPSHOT_TTL_SECS: u64 = 10;
     pub const TOKEN_RENEW_THRESHOLD_SECS: i64 = 1800;
     pub const JUDGE_INTERMEDIATE_TTL_SECS: u64 = 30;
     pub const JUDGE_TERMINAL_TTL_SECS: u64 = 1800;
@@ -217,6 +219,7 @@ impl<'a> RedisKey<'a> {
             Self::LoginUser(uid) => format!("rhenium:auth:user:{uid}"),
             Self::UserMinEpoch(uid) => format!("rhenium:auth:user_min_epoch:{uid}"),
             Self::OnlineTokenIndex => "rhenium:auth:online_tokens".to_owned(),
+            Self::OnlineTokenSnapshot(id) => format!("rhenium:auth:online_snapshot:{id}"),
             Self::LoginFailCount(username) => format!("rhenium:auth:fail:{username}"),
             Self::IpLoginSpeed(ip) => format!("rhenium:auth:ip_speed:{ip}"),
 
@@ -268,6 +271,9 @@ impl<'a> RedisKey<'a> {
                 TtlPolicy::Fixed(Duration::from_secs(Self::TOKEN_TTL_SECS))
             }
             Self::OnlineTokenIndex | Self::UserMinEpoch(_) => TtlPolicy::KeepTtl,
+            Self::OnlineTokenSnapshot(_) => {
+                TtlPolicy::Fixed(Duration::from_secs(Self::ONLINE_TOKEN_SNAPSHOT_TTL_SECS))
+            }
             Self::LoginFailCount(_) => TtlPolicy::Fixed(Duration::from_secs(600)),
             Self::IpLoginSpeed(_) => TtlPolicy::Fixed(Duration::from_secs(60)),
 

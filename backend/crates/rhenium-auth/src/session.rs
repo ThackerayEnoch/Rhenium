@@ -4,7 +4,7 @@ use crate::AuthSession;
 use base64::Engine;
 use rand::{rngs::OsRng, RngCore};
 use redis::{AsyncCommands, Script};
-use rhenium_core::{AppError, AppResult, ErrorCode, NormalizedPage, UserId};
+use rhenium_core::{AppError, AppResult, ErrorCode, UserId};
 use rhenium_infra::cache::{CacheClient, RedisKey};
 use rhenium_infra::config::SessionConfig;
 use rhenium_infra::db::PgPool;
@@ -29,6 +29,8 @@ pub struct OnlineSessionEntry {
 pub struct OnlineSessionPage {
     pub items: Vec<OnlineSessionEntry>,
     pub total: u64,
+    pub online_admin_count: u64,
+    pub token_ttl_secs: i64,
 }
 
 #[derive(Clone)]
@@ -710,127 +712,6 @@ impl SessionStore {
             }
         }
     }
-
-    pub async fn list_online_sessions(&self, page: NormalizedPage) -> AppResult<OnlineSessionPage> {
-        let now = self.now();
-        match &self.backend {
-            Backend::Redis(cache) => {
-                let key = RedisKey::OnlineTokenIndex.as_key();
-                let mut conn = cache.redis_conn();
-                let _: usize = conn
-                    .zrembyscore(&key, "-inf", now)
-                    .await
-                    .map_err(|_| session_store_error())?;
-                let total: u64 = conn.zcard(&key).await.map_err(|_| session_store_error())?;
-                let entries: Vec<(String, i64)> = redis::cmd("ZREVRANGE")
-                    .arg(&key)
-                    .arg(page.offset)
-                    .arg(page.offset + page.limit - 1)
-                    .arg("WITHSCORES")
-                    .query_async(&mut conn)
-                    .await
-                    .map_err(|_| session_store_error())?;
-                if entries.is_empty() {
-                    return Ok(OnlineSessionPage {
-                        items: Vec::new(),
-                        total,
-                    });
-                }
-                let keys: Vec<String> = entries
-                    .iter()
-                    .map(|(token, _)| RedisKey::LoginToken(token).as_key())
-                    .collect();
-                let payloads: Vec<Option<String>> = redis::cmd("MGET")
-                    .arg(&keys)
-                    .query_async(&mut conn)
-                    .await
-                    .map_err(|_| session_store_error())?;
-                let items = entries
-                    .into_iter()
-                    .zip(payloads)
-                    .filter_map(|((_, expiry), raw)| {
-                        let Some(raw) = raw else {
-                            tracing::warn!("Skipping vanished online session");
-                            return None;
-                        };
-                        match serde_json::from_str(&raw) {
-                            Ok(session) => Some(OnlineSessionEntry {
-                                session,
-                                expires_at_unix: expiry,
-                                ttl_secs: (expiry - now).max(0),
-                            }),
-                            Err(_) => {
-                                tracing::warn!("Skipping corrupt online session");
-                                None
-                            }
-                        }
-                    })
-                    .collect();
-                Ok(OnlineSessionPage { items, total })
-            }
-            Backend::InMemory(shared) => {
-                let mut memory = shared.lock().map_err(AppError::internal)?;
-                let mut active: Vec<_> = memory
-                    .tokens
-                    .iter()
-                    .filter(|(_, stored)| stored.expires_at_unix > now)
-                    .map(|(token, stored)| {
-                        (
-                            token.clone(),
-                            OnlineSessionEntry {
-                                session: stored.session.session.clone(),
-                                expires_at_unix: stored.expires_at_unix,
-                                ttl_secs: (stored.expires_at_unix - now).max(0),
-                            },
-                        )
-                    })
-                    .collect();
-                let valid: HashSet<_> = active.iter().map(|(token, _)| token.clone()).collect();
-                memory.online.retain(|token| valid.contains(token));
-                active.sort_by(|(a_token, a), (b_token, b)| {
-                    b.expires_at_unix
-                        .cmp(&a.expires_at_unix)
-                        .then_with(|| a_token.cmp(b_token))
-                });
-                let total = active.len() as u64;
-                let items = active
-                    .into_iter()
-                    .skip(page.offset as usize)
-                    .take(page.limit as usize)
-                    .map(|(_, item)| item)
-                    .collect();
-                Ok(OnlineSessionPage { items, total })
-            }
-        }
-    }
-
-    pub async fn count_online_sessions(&self) -> AppResult<usize> {
-        match &self.backend {
-            Backend::Redis(cache) => {
-                let now = self.now();
-                let key = RedisKey::OnlineTokenIndex.as_key();
-                let mut conn = cache.redis_conn();
-                let _: usize = conn
-                    .zrembyscore(&key, "-inf", now)
-                    .await
-                    .map_err(|_| session_store_error())?;
-                let count: usize = conn.zcard(key).await.map_err(|_| session_store_error())?;
-                Ok(count)
-            }
-            Backend::InMemory(shared) => {
-                let now = self.now();
-                let mut memory = shared.lock().map_err(AppError::internal)?;
-                let valid_tokens: HashSet<String> = memory
-                    .tokens
-                    .iter()
-                    .filter(|(_, stored)| stored.expires_at_unix > now)
-                    .map(|(token, _)| token.clone())
-                    .collect();
-                memory.online.retain(|token| valid_tokens.contains(token));
-                Ok(memory.online.len())
-            }
-        }
-    }
 }
 
 impl From<CacheClient> for SessionStore {
@@ -858,6 +739,11 @@ fn login_user_key_prefix() -> AppResult<String> {
         .map(str::to_owned)
         .ok_or_else(|| AppError::internal("could not derive login user key prefix"))
 }
+
+#[path = "session_online.rs"]
+mod session_online;
+
+pub use session_online::is_privileged_online_session;
 
 #[cfg(test)]
 #[path = "session_tests.rs"]

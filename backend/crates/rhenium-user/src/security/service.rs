@@ -7,7 +7,7 @@ use crate::shared::{escape_like_pattern, validation_error};
 use rhenium_auth::authz::tx_check;
 use rhenium_auth::{AuthSession, SessionStore};
 use rhenium_core::{
-    AppError, AppResult, CursorPageData, ErrorCode, PageData, RequestContext, UserId, UtcDateTime,
+    AppError, AppResult, CursorPageData, ErrorCode, RequestContext, UserId, UtcDateTime,
 };
 use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
 use std::collections::HashMap;
@@ -21,16 +21,39 @@ fn validate_remark(value: Option<&str>) -> AppResult<()> {
 }
 
 pub(super) async fn list_online_users(
+    pool: PgPool,
     sessions: SessionStore,
     query: dto::OnlineUsersQuery,
-) -> AppResult<PageData<dto::OnlineUserDto>> {
+) -> AppResult<dto::OnlineUsersPageDto> {
     let page = query.page_query().validate()?;
     let result = sessions.list_online_sessions(page).await?;
+    let mut ids: Vec<_> = result
+        .items
+        .iter()
+        .map(|entry| entry.session.user_id)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let nicknames: HashMap<UserId, String> = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query_as("SELECT id, nickname FROM user_account WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_all(&pool)
+            .await
+            .map_err(AppError::internal)?
+            .into_iter()
+            .collect()
+    };
     let items = result
         .items
         .into_iter()
         .map(|entry| dto::OnlineUserDto {
             user_id: entry.session.user_id,
+            nickname: nicknames
+                .get(&entry.session.user_id)
+                .cloned()
+                .unwrap_or_else(|| entry.session.username.clone()),
             username: entry.session.username,
             roles: entry.session.roles,
             login_ip: entry.session.login_ip,
@@ -43,12 +66,18 @@ pub(super) async fn list_online_users(
             ttl_secs: entry.ttl_secs,
         })
         .collect();
-    Ok(PageData::new(
+    Ok(dto::OnlineUsersPageDto {
         items,
-        result.total as i64,
-        page.page,
-        page.page_size,
-    ))
+        total: result.total as i64,
+        page: page.page,
+        page_size: page.page_size,
+        total_pages: result
+            .total
+            .div_ceil(u64::from(page.page_size))
+            .min(u64::from(u32::MAX)) as u32,
+        online_admin_count: result.online_admin_count as i64,
+        token_ttl_secs: result.token_ttl_secs,
+    })
 }
 
 pub(super) async fn kick_online_user(

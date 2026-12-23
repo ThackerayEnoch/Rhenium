@@ -70,6 +70,7 @@ pub enum InitialPasswordMode {
     CustomUniform,
     #[serde(rename = "RANDOM_ALPHANUMERIC_10")]
     RandomAlphanumeric10,
+    ManualPerRow,
 }
 
 #[derive(Clone, Deserialize, ToSchema)]
@@ -98,7 +99,13 @@ pub struct BatchImportUsersResponse {
     pub items: Vec<BatchImportedUserItemDto>,
 }
 
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ResetPasswordMode {
+    OwnerDefault,
+}
+
+#[derive(Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdminUpdateUserRequest {
     pub nickname: Option<String>,
@@ -108,5 +115,7 @@ pub struct AdminUpdateUserRequest {
     pub is_disabled: Option<bool>,
     pub expire_at: Option<UtcDateTime>,
     pub clear_expire_at: Option<bool>,
+    #[schema(write_only)]
     pub reset_password: Option<String>,
+    pub reset_password_mode: Option<ResetPasswordMode>,
 }

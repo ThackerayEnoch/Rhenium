@@ -19,6 +19,17 @@ impl FixedInitialPassword {
                 .map(Arc::from),
         )
     }
+
+    pub(super) fn resolve(self, policy: PasswordPolicyConfig) -> AppResult<Arc<str>> {
+        self.0
+            .filter(|password| validate_password(password, policy).is_ok())
+            .ok_or_else(|| {
+                AppError::biz(
+                    ErrorCode::InitialPasswordModeUnavailable,
+                    "固定初始密码模式不可用",
+                )
+            })
+    }
 }
 
 pub(super) enum BatchPasswords {
@@ -26,6 +37,7 @@ pub(super) enum BatchPasswords {
     Fixed(Arc<str>),
     Custom(String),
     Random,
+    Manual,
 }
 
 impl BatchPasswords {
@@ -50,16 +62,7 @@ impl BatchPasswords {
                 {
                     return Err(validation_error("固定初始密码必须在首次登录后更换"));
                 }
-                let value = fixed
-                    .0
-                    .filter(|password| validate_password(password, policy).is_ok())
-                    .ok_or_else(|| {
-                        AppError::biz(
-                            ErrorCode::InitialPasswordModeUnavailable,
-                            "固定初始密码模式不可用",
-                        )
-                    })?;
-                Ok(Self::Fixed(value))
+                Ok(Self::Fixed(fixed.resolve(policy)?))
             }
             Some(InitialPasswordMode::CustomUniform) if !any_item_password => {
                 let value = batch_password.ok_or_else(invalid_fields)?;
@@ -79,6 +82,18 @@ impl BatchPasswords {
                     validate_password(value, policy)?;
                 }
                 Ok(Self::Random)
+            }
+            Some(InitialPasswordMode::ManualPerRow) if batch_password.is_none() => {
+                for item in &request.items {
+                    let value = item
+                        .password
+                        .as_deref()
+                        .filter(|value| !value.trim().is_empty())
+                        .ok_or_else(|| validation_error("手动初始密码缺失"))?;
+                    validate_password(value, policy)
+                        .map_err(|_| validation_error("手动初始密码不符合密码策略"))?;
+                }
+                Ok(Self::Manual)
             }
             _ => Err(invalid_fields()),
         }
@@ -104,8 +119,9 @@ impl BatchPasswords {
             }
             (Self::Fixed(value), _) => Ok((value.to_string(), None)),
             (Self::Custom(value), _) => Ok((value.clone(), None)),
-            (Self::Random, Some(value)) => Ok((value, None)),
+            (Self::Random | Self::Manual, Some(value)) => Ok((value, None)),
             (Self::Random, None) => Err(validation_error("随机初始密码缺失")),
+            (Self::Manual, None) => Err(validation_error("手动初始密码缺失")),
         }
     }
 }

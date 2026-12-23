@@ -165,6 +165,7 @@ pub(super) async fn update_user(
     context: RequestContext,
     id: UserId,
     request: dto::AdminUpdateUserRequest,
+    fixed: super::import::FixedInitialPassword,
 ) -> AppResult<dto::AdminUserDto> {
     if request.clear_expire_at == Some(true) && request.expire_at.is_some() {
         return Err(crate::shared::validation_error(
@@ -193,15 +194,29 @@ pub(super) async fn update_user(
     if let Some(profile) = &request.profile {
         profile.validate()?;
     }
-    if let Some(password) = request.reset_password.as_deref() {
-        crate::shared::reject_reserved_password(password)?;
-        rhenium_auth::validate_strong_password_with_policy(password, policy)?;
-    }
-    let reset_password = request.reset_password.is_some();
-    let password_hash = match request.reset_password {
-        Some(password) => Some(rhenium_auth::hash_password(password).await?),
-        None => None,
-    };
+    let (password_hash, must_change_initial_password) =
+        match (request.reset_password, request.reset_password_mode) {
+            (Some(_), Some(_)) => {
+                return Err(crate::shared::validation_error(
+                    "不能同时指定自定义密码和固定初始密码模式",
+                ));
+            }
+            (None, Some(dto::ResetPasswordMode::OwnerDefault)) => {
+                let password = fixed.resolve(policy)?;
+                (
+                    Some(rhenium_auth::hash_password(password.to_string()).await?),
+                    true,
+                )
+            }
+            (Some(password), None) => {
+                crate::shared::reject_reserved_password(&password)
+                    .map_err(|_| crate::shared::validation_error("密码不能使用保留值"))?;
+                rhenium_auth::validate_strong_password_with_policy(&password, policy)?;
+                (Some(rhenium_auth::hash_password(password).await?), false)
+            }
+            (None, None) => (None, false),
+        };
+    let reset_password = password_hash.is_some();
     let actor_id = actor.user_id;
     let ip = context.client_ip.map(|value| value.to_string());
     let (row, revocation_epoch, contests) = in_transaction(&pool, move |transaction| Box::pin(async move {
@@ -235,8 +250,8 @@ pub(super) async fn update_user(
 
         let mut profile = current.profile;
         if let Some(patch) = request.profile { patch.merge_into(&mut profile)?; }
-        let updated: AdminUserRow = sqlx::query_as("UPDATE user_account SET nickname=COALESCE($2,nickname),email=CASE WHEN $3 THEN $4 ELSE email END,student_no=CASE WHEN $5 THEN $6 ELSE student_no END,profile=$7,is_disabled=COALESCE($8,is_disabled),expire_at=CASE WHEN $9 THEN NULL WHEN $10 THEN $11 ELSE expire_at END,password_hash=COALESCE($12,password_hash),password_initialized=CASE WHEN $12 IS NULL THEN password_initialized ELSE FALSE END WHERE id=$1 RETURNING id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at")
-            .bind(id).bind(nickname).bind(email_present).bind(email).bind(student_no_present).bind(student_no).bind(profile).bind(request.is_disabled).bind(request.clear_expire_at.unwrap_or(false)).bind(request.expire_at.is_some()).bind(request.expire_at).bind(password_hash)
+        let updated: AdminUserRow = sqlx::query_as("UPDATE user_account SET nickname=COALESCE($2,nickname),email=CASE WHEN $3 THEN $4 ELSE email END,student_no=CASE WHEN $5 THEN $6 ELSE student_no END,profile=$7,is_disabled=COALESCE($8,is_disabled),expire_at=CASE WHEN $9 THEN NULL WHEN $10 THEN $11 ELSE expire_at END,password_hash=COALESCE($12,password_hash),password_initialized=CASE WHEN $12 IS NULL THEN password_initialized ELSE FALSE END,must_change_initial_password=CASE WHEN $12 IS NULL THEN must_change_initial_password ELSE $13 END WHERE id=$1 RETURNING id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at")
+            .bind(id).bind(nickname).bind(email_present).bind(email).bind(student_no_present).bind(student_no).bind(profile).bind(request.is_disabled).bind(request.clear_expire_at.unwrap_or(false)).bind(request.expire_at.is_some()).bind(request.expire_at).bind(password_hash).bind(must_change_initial_password)
             .fetch_one(&mut **transaction).await.map_err(map_user_write_error)?;
         record_operation_log(transaction, OperationLog { user_id: actor_id, op_type: "UPDATE", target_type: Some("user"), target_id: Some(id.get()), summary: Some("更新用户"), detail: None, ip_address: ip.as_deref(), is_success: true }).await?;
         let should_revoke = crate::shared::should_revoke_admin_sessions(
