@@ -47,6 +47,8 @@ pub struct PublicUserProfileDto {
     pub id: UserId,
     pub username: String,
     pub nickname: String,
+    #[serde(default)]
+    pub email: Option<String>,
     pub avatar_url: Option<String>,
     pub profile: UserProfileFields,
     pub roles: Vec<RoleBadgeDto>,
@@ -58,7 +60,6 @@ pub struct PublicUserProfileDto {
 pub struct UserRankItemDto {
     pub rank: u64,
     pub id: UserId,
-    pub username: String,
     pub nickname: String,
     pub avatar_url: Option<String>,
     pub solved_count: i32,

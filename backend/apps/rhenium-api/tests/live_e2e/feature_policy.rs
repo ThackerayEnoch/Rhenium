@@ -281,6 +281,14 @@ async fn profile_policy(
     assert_eq!(data, json!({"feature":"profile_update"}));
     assert_eq!(account_snapshot(db, id).await?, before);
 
+    envelope(
+        admin.put(format!("{base}/api/users/me")).json(&json!({
+            "profile": {"signature": "privileged self-service"}
+        })),
+        StatusCode::OK,
+    )
+    .await?;
+
     update_policy(f, admin, "site.features", feature_flags(false, true)).await?;
     let before = account_snapshot(db, id).await?;
     let files = avatar_files(f).await?;

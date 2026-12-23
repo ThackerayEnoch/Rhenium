@@ -1,10 +1,10 @@
 use super::dto::UploadMediaDto;
-use crate::config::{require_feature, Feature};
+use crate::config::{is_profile_policy_exempt, require_feature, Feature};
 use crate::shared::{validation_error, AdminOperationContext};
 use axum::extract::{FromRef, FromRequest, Multipart, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use rhenium_auth::AuthSession;
+use rhenium_auth::{authz::tx_check, AuthSession};
 use rhenium_core::{AppError, AppResult, ErrorCode};
 use rhenium_infra::cache::CacheClient;
 use rhenium_infra::db::{bump_cache_epoch, in_transaction, PgPool};
@@ -248,7 +248,13 @@ pub(super) async fn upload_avatar(
     actor: AuthSession,
     upload: ImageUpload,
 ) -> AppResult<UploadMediaDto> {
-    require_feature(&pool, Feature::AvatarUpload).await?;
+    {
+        let mut connection = pool.acquire().await.map_err(AppError::internal)?;
+        let committed = tx_check::actor(&mut connection, &actor).await?;
+        if !is_profile_policy_exempt(&committed.roles) {
+            require_feature(&mut *connection, Feature::AvatarUpload).await?;
+        }
+    }
     let storage = upload.storage.clone();
     let result = upload.store(UploadCategory::Avatar).await?;
     let url = result.url.clone();
@@ -263,7 +269,10 @@ pub(super) async fn upload_avatar(
                     .map_err(AppError::internal)?;
             let prior =
                 prior.ok_or_else(|| AppError::biz(ErrorCode::UserNotFound, "用户不存在"))?;
-            rhenium_auth::authz::tx_check::actor(transaction, &actor).await?;
+            let fresh = tx_check::actor(transaction, &actor).await?;
+            if !is_profile_policy_exempt(&fresh.roles) {
+                require_feature(&mut **transaction, Feature::AvatarUpload).await?;
+            }
             sqlx::query("UPDATE user_account SET avatar_url = $2 WHERE id = $1")
                 .bind(user_id)
                 .bind(url)

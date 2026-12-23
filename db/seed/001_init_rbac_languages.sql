@@ -54,7 +54,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        10
+        90
     ),
     (
         'C++ 20',
@@ -63,7 +63,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        15
+        110
     ),
     (
         'C 11',
@@ -72,7 +72,7 @@ VALUES
         E'#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n',
         FALSE,
         TRUE,
-        20
+        10
     ),
     (
         'Python 3',
@@ -117,7 +117,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        5
+        20
     ),
     (
         'C++ 11 With O2',
@@ -126,7 +126,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        8
+        80
     ),
     (
         'C++ 17 With O2',
@@ -135,7 +135,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        12
+        100
     ),
     (
         'C++ 20 With O2',
@@ -144,7 +144,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        17
+        120
     ),
     (
         'C 11 With O2',
@@ -153,7 +153,7 @@ VALUES
         E'#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n',
         FALSE,
         TRUE,
-        22
+        70
     )
 ON CONFLICT (name) DO NOTHING;
 

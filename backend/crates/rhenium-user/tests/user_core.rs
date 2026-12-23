@@ -308,6 +308,7 @@ fn public_dtos_and_login_dto_serialize_without_private_fields_or_tokens() {
         id: UserId::new(1).unwrap(),
         username: "user".to_owned(),
         nickname: "昵称".to_owned(),
+        email: Some("profile@example.test".to_owned()),
         avatar_url: None,
         profile: UserProfileFields::default(),
         roles: vec![RoleBadgeDto {
@@ -323,9 +324,9 @@ fn public_dtos_and_login_dto_serialize_without_private_fields_or_tokens() {
         },
         created_at: now(),
     };
-    let value = serde_json::to_value(public).unwrap();
+    let mut value = serde_json::to_value(public).unwrap();
+    assert_eq!(value["email"], "profile@example.test");
     for field in [
-        "email",
         "student_no",
         "is_disabled",
         "expire_at",
@@ -334,6 +335,9 @@ fn public_dtos_and_login_dto_serialize_without_private_fields_or_tokens() {
     ] {
         assert!(value.get(field).is_none());
     }
+    value.as_object_mut().unwrap().remove("email");
+    let old_profile: PublicUserProfileDto = serde_json::from_value(value).unwrap();
+    assert!(old_profile.email.is_none());
     let login = LoginUserDto {
         id: UserId::new(1).unwrap(),
         username: "user".to_owned(),

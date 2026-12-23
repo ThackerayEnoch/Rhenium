@@ -9468,7 +9468,6 @@
                   "required": [
                     "rank",
                     "id",
-                    "username",
                     "nickname",
                     "solved_count",
                     "submission_count",
@@ -9513,9 +9512,6 @@
                     "submission_count": {
                       "type": "integer",
                       "format": "int32"
-                    },
-                    "username": {
-                      "type": "string"
                     }
                   }
                 }
@@ -10035,6 +10031,12 @@
               },
               "created_at": {
                 "$ref": "#/components/schemas/UtcDateTime"
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "id": {
                 "$ref": "#/components/schemas/UserId"
@@ -15479,6 +15481,12 @@
           "created_at": {
             "$ref": "#/components/schemas/UtcDateTime"
           },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "$ref": "#/components/schemas/UserId"
           },
@@ -17366,7 +17374,6 @@
         "required": [
           "rank",
           "id",
-          "username",
           "nickname",
           "solved_count",
           "submission_count",
@@ -17411,9 +17418,6 @@
           "submission_count": {
             "type": "integer",
             "format": "int32"
-          },
-          "username": {
-            "type": "string"
           }
         }
       },

@@ -2364,7 +2364,6 @@ export interface components {
           solved_count: number;
           /** Format: int32 */
           submission_count: number;
-          username: string;
         }[];
         /** Format: int32 */
         page: number;
@@ -2516,6 +2515,7 @@ export interface components {
       data?: {
         avatar_url?: string | null;
         created_at: components['schemas']['UtcDateTime'];
+        email?: string | null;
         id: components['schemas']['UserId'];
         nickname: string;
         profile: components['schemas']['UserProfileFields'];
@@ -3976,6 +3976,7 @@ export interface components {
     PublicUserProfileDto: {
       avatar_url?: string | null;
       created_at: components['schemas']['UtcDateTime'];
+      email?: string | null;
       id: components['schemas']['UserId'];
       nickname: string;
       profile: components['schemas']['UserProfileFields'];
@@ -4466,7 +4467,6 @@ export interface components {
       solved_count: number;
       /** Format: int32 */
       submission_count: number;
-      username: string;
     };
     UserStatsDto: {
       /** Format: int32 */

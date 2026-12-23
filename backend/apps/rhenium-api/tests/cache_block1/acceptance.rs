@@ -83,9 +83,9 @@ async fn run_seven_cache_family_concurrency(fixture: &mut Fixture) -> TestResult
             "/api/notices?page=1&page_size=20".to_owned(),
         ),
         ("notice_info_", format!("/api/notices/{notice_id}")),
-        ("user_profile_", format!("/api/users/{user_id}")),
+        ("user_profile_v2_", format!("/api/users/{user_id}")),
         (
-            "user_rank_page_1_v2_",
+            "user_rank_page_1_v3_",
             "/api/users/rank?page=1&page_size=20".to_owned(),
         ),
         ("languages_global", "/api/languages".to_owned()),
@@ -394,6 +394,7 @@ fn role_replacement_commits_target_epochs_and_preserves_rollback_and_unrelated_u
 }
 
 async fn check_role_epochs(f: &mut Fixture) -> TestResult {
+    use redis::AsyncCommands;
     use review_regressions::{admin, create_user, database};
     use rhenium_infra::{cache::RedisKey, db::load_cache_epochs};
     f.start_api(false)?;
@@ -422,7 +423,9 @@ async fn check_role_epochs(f: &mut Fixture) -> TestResult {
         })
         .collect();
     let before_create = load_cache_epochs(&db, &[("user_create", 0)]).await?[0];
-    let profile_tag = format!("user_profile_{target}_e{before_create}_5");
+    let profile_path = format!("/api/users/{target}");
+    get(&admin, f, &profile_path).await?;
+    let profile_tag = format!("user_profile_v2_{target}_e{before_create}_5");
     let profile_key = RedisKey::CacheV2Data(&profile_tag).as_key();
     let cid: i64 = sqlx::query_scalar(
         "INSERT INTO contest(creator_id,title,start_time,end_time)
@@ -439,10 +442,6 @@ async fn check_role_epochs(f: &mut Fixture) -> TestResult {
         .arg(RedisKey::LoginUser(target).as_key())
         .arg("fixture")
         .arg("wrong-type")
-        .ignore()
-        .cmd("SET")
-        .arg(&profile_key)
-        .arg("old")
         .ignore()
         .cmd("SET")
         .arg(&rank_key)
@@ -470,17 +469,8 @@ async fn check_role_epochs(f: &mut Fixture) -> TestResult {
         )
     };
     assert!(rows().await?.is_empty());
-    let exists = |first: &str, second: &str| {
-        let mut command = redis::cmd("EXISTS");
-        command.arg(first).arg(second);
-        command
-    };
-    assert_eq!(
-        exists(&profile_key, &rank_key)
-            .query_async::<i64>(&mut redis)
-            .await?,
-        2
-    );
+    let keys = [&profile_key, &rank_key];
+    assert_eq!(redis.exists::<_, i64>(&keys).await?, 2);
     sqlx::raw_sql("ALTER TABLE session_revocation_outbox DROP CONSTRAINT fixture_reject_epoch")
         .execute(&db)
         .await?;
@@ -490,11 +480,13 @@ async fn check_role_epochs(f: &mut Fixture) -> TestResult {
         [8, 4, 6, 7, 3, 5]
     );
     assert_eq!(rows().await?, [(target.get(), 8)]);
-    assert_eq!(
-        exists(&profile_key, &rank_key)
-            .query_async::<i64>(&mut redis)
-            .await?,
-        0
+    assert_eq!(redis.exists::<_, i64>(&keys).await?, 0);
+    get(&admin, f, &profile_path).await?;
+    let new_tag = format!("user_profile_v2_{target}_e{before_create}_6");
+    assert!(
+        redis
+            .exists::<_, bool>(RedisKey::CacheV2Data(&new_tag).as_key())
+            .await?
     );
     Ok(())
 }

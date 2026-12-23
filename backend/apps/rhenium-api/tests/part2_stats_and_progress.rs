@@ -354,27 +354,35 @@ async fn ranking(f: &Fixture) -> TestResult {
     redis
         .set_ex::<_, _, ()>(&legacy_key, legacy.to_string(), 60)
         .await?;
+    let v2_key = RedisKey::CacheV2Data("user_rank_page_1_v2_e0").as_key();
+    let mut v2 = legacy.clone();
+    v2["epoch_tuple"] = json!("v2_e0");
+    redis
+        .set_ex::<_, _, ()>(&v2_key, v2.to_string(), 60)
+        .await?;
     for size in [20, 10] {
         let path = format!("/api/users/rank?page=1&page_size={size}");
         let result = get(&f.authoritative, Some(&f.student), &path, 200).await?;
         let items = result["data"]["items"]
             .as_array()
             .ok_or("missing rank items")?;
-        assert!(items.iter().any(|item| item["username"] == "part2_admin"));
+        assert!(items.iter().any(|item| item["nickname"] == "part2_admin"));
         for item in items {
-            assert!(item.get("roles").is_none());
-            assert!(item.get("is_admin").is_none());
+            for field in ["username", "email", "student_no", "roles", "is_admin"] {
+                assert!(item.get(field).is_none(), "{field}");
+            }
         }
     }
-    assert_eq!(
-        redis.get::<_, String>(&legacy_key).await?,
-        legacy.to_string()
-    );
-    assert!(
-        redis
-            .exists::<_, bool>(RedisKey::CacheV2Data("user_rank_page_1_v2_e0").as_key())
-            .await?
-    );
+    let unversioned: String = redis.get(legacy_key).await?;
+    assert_eq!(unversioned, legacy.to_string());
+    assert_eq!(redis.get::<_, String>(&v2_key).await?, v2.to_string());
+    let cached: String = redis
+        .get(RedisKey::CacheV2Data("user_rank_page_1_v3_e0").as_key())
+        .await?;
+    let cached: Value = serde_json::from_str(&cached)?;
+    assert!(cached["entry"]["value"]["items"][0]
+        .get("username")
+        .is_none());
     let profile = format!("/api/users/{}", f.student_id);
     let detail = get(&f.authoritative, Some(&f.student), &profile, 200).await?;
     assert_eq!(detail["data"]["roles"][0]["code"], "user");

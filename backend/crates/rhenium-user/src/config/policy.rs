@@ -33,6 +33,15 @@ impl Feature {
     }
 }
 
+pub fn is_profile_policy_exempt(roles: &[String]) -> bool {
+    roles.iter().any(|role| {
+        matches!(
+            role.as_str(),
+            "sysadmin" | "admin" | "problem_editor" | "teacher"
+        )
+    })
+}
+
 /// Read the requested flag from committed settings before the first business side effect.
 pub async fn require_feature<'e>(db: impl PgExecutor<'e>, feature: Feature) -> AppResult<()> {
     let value = load_policy(db, FEATURES).await?;
@@ -87,4 +96,21 @@ fn flag(fields: &Map<String, Value>, name: &str, default: bool) -> AppResult<boo
 
 fn unavailable() -> AppError {
     AppError::biz(ErrorCode::ServiceUnavailable, "系统策略暂不可用")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_profile_policy_exempt;
+
+    #[test]
+    fn profile_exemptions_require_an_explicit_privileged_role() {
+        for role in ["sysadmin", "admin", "problem_editor", "teacher"] {
+            assert!(is_profile_policy_exempt(&[role.to_owned()]));
+        }
+        assert!(is_profile_policy_exempt(&["user".into(), "teacher".into()]));
+        for role in ["collaborator", "user", "unknown", "Teacher", ""] {
+            assert!(!is_profile_policy_exempt(&[role.to_owned()]));
+        }
+        assert!(!is_profile_policy_exempt(&[]));
+    }
 }

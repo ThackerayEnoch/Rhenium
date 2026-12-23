@@ -5,7 +5,7 @@ pub use password::{__path_change_password, __path_first_password};
 pub use password::{change_password, first_password};
 
 use crate::auth::{load_permissions, load_role_badges, map_user_write_error};
-use crate::config::{require_feature, Feature, FeatureDisabledDetails};
+use crate::config::{is_profile_policy_exempt, require_feature, Feature, FeatureDisabledDetails};
 use crate::profile::dto::{
     CurrentUserDto, PublicUserProfileDto, UpdateMyProfileRequest, UserRankItemDto,
 };
@@ -175,7 +175,9 @@ async fn update_profile(
             if nickname_changed {
                 PolicyGuard::require_permission(&session, perm::USER_UPDATE_NICKNAME)?;
             }
-            require_feature(&mut **transaction, Feature::ProfileUpdate).await?;
+            if !is_profile_policy_exempt(&session.roles) {
+                require_feature(&mut **transaction, Feature::ProfileUpdate).await?;
+            }
             if let Some(patch) = request.profile {
                 patch.merge_into(&mut profile)?;
             }
@@ -247,6 +249,7 @@ async fn load_public_profile(
         id: row.id,
         username: row.username,
         nickname: row.nickname,
+        email: row.email,
         avatar_url: row.avatar_url,
         profile: UserProfileFields::from_stored(&row.profile),
         roles,
@@ -258,7 +261,6 @@ async fn load_public_profile(
 #[derive(sqlx::FromRow)]
 struct RankRow {
     id: UserId,
-    username: String,
     nickname: String,
     avatar_url: Option<String>,
     solved_count: i32,
@@ -276,7 +278,7 @@ pub async fn rank(
 ) -> AppResult<ApiResponse<PageData<UserRankItemDto>>> {
     let page = query.validate()?;
     let data = if page.page_size == PageQuery::default().page_size {
-        let epoch_tuple = "v2_e0";
+        let epoch_tuple = "v3_e0";
         let tag = format!(
             "{}_{}_{}",
             Block1CacheFamily::UserRankPage.tag_prefix(),
@@ -311,7 +313,7 @@ async fn load_rank_page(
             .fetch_one(&mut *tx)
             .await
             .map_err(AppError::internal)?;
-    let rows: Vec<RankRow> = sqlx::query_as("SELECT ua.id, ua.username, ua.nickname, ua.avatar_url,
+    let rows: Vec<RankRow> = sqlx::query_as("SELECT ua.id, ua.nickname, ua.avatar_url,
         COALESCE(us.solved_count,0) AS solved_count, COALESCE(us.submission_count,0) AS submission_count,
         COALESCE(us.ac_count,0) AS ac_count, us.last_solved_at FROM user_account ua
         LEFT JOIN user_statistics us ON us.user_id = ua.id WHERE ua.is_disabled = FALSE
@@ -325,7 +327,6 @@ async fn load_rank_page(
         .map(|(index, row)| UserRankItemDto {
             rank: page.offset as u64 + index as u64 + 1,
             id: row.id,
-            username: row.username,
             nickname: row.nickname,
             avatar_url: row.avatar_url,
             solved_count: row.solved_count,
@@ -337,6 +338,17 @@ async fn load_rank_page(
     Ok(PageData::new(items, total, page.page, page.page_size))
 }
 
+pub(crate) fn user_profile_cache_tag(id: UserId) -> String {
+    format!("{}_v2_{id}", Block1CacheFamily::UserProfile.tag_prefix())
+}
+
+pub(crate) fn user_profile_epoch_key(id: UserId, user_create: i64, user_profile: i64) -> String {
+    format!(
+        "{}_e{user_create}_{user_profile}",
+        user_profile_cache_tag(id)
+    )
+}
+
 #[utoipa::path(get, path = "/api/users/{id}", tag = "user", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)),
     responses((status = 200, body = ApiResponse<PublicUserProfileDto>), (status = 404, description = "User not found")))]
 pub async fn get_public_profile(
@@ -344,11 +356,7 @@ pub async fn get_public_profile(
     State(cache): State<CacheClient>,
     Path(id): Path<UserId>,
 ) -> AppResult<ApiResponse<PublicUserProfileDto>> {
-    let tag = format!(
-        "{}_{}",
-        Block1CacheFamily::UserProfile.tag_prefix(),
-        id.get()
-    );
+    let tag = user_profile_cache_tag(id);
     let profile = cache
         .get_or_load_versioned(
             &pool,

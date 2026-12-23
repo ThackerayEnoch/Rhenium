@@ -3,6 +3,7 @@ mod policy;
 mod service;
 mod validation;
 
+pub(crate) use policy::is_profile_policy_exempt;
 pub use policy::{
     read_feature_policy, read_registration_policy, require_feature, Feature, FeatureDisabledDetails,
 };

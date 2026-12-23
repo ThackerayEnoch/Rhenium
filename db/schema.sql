@@ -1,5 +1,5 @@
 -- ============================================================================
--- Rhenium PostgreSQL 16+ Consolidated Schema DDL (Migrations 0001 - 0011)
+-- Rhenium PostgreSQL 16+ Consolidated Schema DDL (Migrations 0001 - 0012)
 --
 -- Consolidated from:
 --   - db/migrations/0001_init.sql
@@ -13,14 +13,15 @@
 --   - db/migrations/0009_system_config_revisions.sql
 --   - db/migrations/0010_expand_language_catalog.sql
 --   - db/migrations/0011_normalize_problem_visibility.sql
+--   - db/migrations/0012_reorder_language_catalog.sql
 --
 -- Notes:
 --   * Contains only the consolidated DDL, constraints, indexes, sequence
 --     defaults, comments, and migration-owned default rows (cache_epoch &
---     system_config) from db/migrations/0001..0011.
+--     system_config) from db/migrations/0001..0012.
 --   * For new databases that will receive incremental upgrades, initialize
 --     with db/DB_init.sql or run scripts/rhenium.sh db-init on an empty database.
---     Both record versions 1..11 in public.schema_migrations. The migration
+--     Both record versions 1..12 in public.schema_migrations. The migration
 --     runner in scripts/lib/db-migrate.sh also records those versions.
 --   * schema.sql plus db/seed/001_init_rbac_languages.sql is a standalone
 --     schema reference without a migration ledger. Do not run rhenium.sh db-init

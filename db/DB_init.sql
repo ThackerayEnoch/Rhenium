@@ -1355,6 +1355,41 @@ $$;
 
 INSERT INTO public.schema_migrations (version, filename) VALUES (11, '0011_normalize_problem_visibility.sql');
 
+-- 0012_reorder_language_catalog.sql
+DO $$
+BEGIN
+    LOCK TABLE public.language IN SHARE ROW EXCLUSIVE MODE;
+
+    WITH updated AS (
+        UPDATE public.language AS l
+        SET sort_order = v.sort_order
+        FROM (VALUES
+            ('C 11', 10),
+            ('C++ 11', 20),
+            ('Python 3', 30),
+            ('Java 17', 40),
+            ('Rust', 50),
+            ('Go', 60),
+            ('C 11 With O2', 70),
+            ('C++ 11 With O2', 80),
+            ('C++ 17', 90),
+            ('C++ 17 With O2', 100),
+            ('C++ 20', 110),
+            ('C++ 20 With O2', 120)
+        ) AS v(name, sort_order)
+        WHERE l.name = v.name AND l.sort_order IS DISTINCT FROM v.sort_order
+        RETURNING 1
+    )
+    INSERT INTO public.cache_epoch (scope, entity_id)
+    SELECT 'languages_global', 0
+    WHERE EXISTS (SELECT 1 FROM updated)
+    ON CONFLICT (scope, entity_id) DO UPDATE
+    SET version = cache_epoch.version + 1, updated_at = NOW();
+END;
+$$;
+
+INSERT INTO public.schema_migrations (version, filename) VALUES (12, '0012_reorder_language_catalog.sql');
+
 -- 001_init_rbac_languages.sql
 -- Rhenium Idempotent Seed Script (PostgreSQL 16+)
 -- Safe to re-run repeatedly via `ON CONFLICT DO NOTHING`.
@@ -1412,7 +1447,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        10
+        90
     ),
     (
         'C++ 20',
@@ -1421,7 +1456,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        15
+        110
     ),
     (
         'C 11',
@@ -1430,7 +1465,7 @@ VALUES
         E'#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n',
         FALSE,
         TRUE,
-        20
+        10
     ),
     (
         'Python 3',
@@ -1475,7 +1510,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        5
+        20
     ),
     (
         'C++ 11 With O2',
@@ -1484,7 +1519,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        8
+        80
     ),
     (
         'C++ 17 With O2',
@@ -1493,7 +1528,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        12
+        100
     ),
     (
         'C++ 20 With O2',
@@ -1502,7 +1537,7 @@ VALUES
         E'#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n',
         TRUE,
         TRUE,
-        17
+        120
     ),
     (
         'C 11 With O2',
@@ -1511,7 +1546,7 @@ VALUES
         E'#include <stdio.h>\n\nint main(void) {\n    return 0;\n}\n',
         FALSE,
         TRUE,
-        22
+        70
     )
 ON CONFLICT (name) DO NOTHING;
 

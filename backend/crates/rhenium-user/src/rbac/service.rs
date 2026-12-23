@@ -1,5 +1,6 @@
 use super::{can_manage_role_set, dto};
 use crate::audit::{record_operation_log, OperationLog};
+use crate::profile::user_profile_epoch_key;
 use crate::shared::RoleBadgeDto;
 use rhenium_auth::{authz::tx_check, perm, role, AuthSession, PolicyGuard, SessionStore};
 use rhenium_core::{AppError, AppResult, ErrorCode, PageData, PageQuery, RequestContext, UserId};
@@ -190,7 +191,7 @@ pub(super) async fn update_user_roles(
         bump_cache_epoch(tx, "user_authz", id.get()).await?;
         let profile = bump_cache_epoch(tx, "user_profile", id.get()).await? - 1;
         let user_create = load_cache_epochs(&mut **tx, &[("user_create", 0)]).await?[0];
-        let mut old_tags = vec![format!("{}_{}_e{user_create}_{profile}", Block1CacheFamily::UserProfile.tag_prefix(), id.get())];
+        let mut old_tags = vec![user_profile_epoch_key(id, user_create, profile)];
         enqueue_session_revocations(tx, &[(id.get(), epoch)]).await?;
         let mut contests = Vec::new();
         if current.iter().any(|code| code == role::SYSADMIN)
