@@ -59,7 +59,7 @@ async function mountUserList() {
     nickname: '管理员',
     password_initialized: true,
     roles: [],
-    perms: ['user:view:all', 'role:view', 'role:assign'],
+    perms: ['user:view:all', 'role:view', 'role:assign', 'user:update'],
   };
   const page = document.createElement('div');
   root = page;
@@ -104,6 +104,7 @@ it('retries the failed second page with the submitted search and shows empty onl
   const { page, toast } = await mountUserList();
   const search = page.querySelector<HTMLInputElement>('input[aria-label="用户关键词"]');
   if (!search) throw new Error('Missing user keyword filter');
+  expect(search.closest('.p-inputgroup')?.querySelector('button[type="submit"]')).toBeTruthy();
   search.value = '  student  ';
   search.dispatchEvent(new Event('input'));
   control(page, '[aria-label="搜索用户"]').click();
@@ -189,5 +190,74 @@ it.each([false, true])(
     expect(save.disabled).toBe(true);
     const selector = dialog.querySelector('[role="combobox"][aria-label="角色"]');
     expect(selector?.getAttribute('tabindex')).toBe('-1');
+  },
+);
+
+it.each([false, true])(
+  'requires a second action for server-default reset and handles unavailability safely (%s)',
+  async (fail) => {
+    const bodies: unknown[] = [];
+    fetchResponse.mockImplementation(async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/api/admin/users' && request.method === 'GET') {
+        return response({
+          items: [row, { ...row, id: 10, username: 'another_student' }],
+          total: 2,
+        });
+      }
+      if (pathname !== '/api/admin/users/9' || request.method !== 'PUT')
+        throw new Error('Unexpected request');
+      bodies.push(await request.json());
+      return fail
+        ? Response.json(
+            { code: 'INITIAL_PASSWORD_MODE_UNAVAILABLE', message: '未批准的服务端说明' },
+            { status: 400 },
+          )
+        : response({ ...row, password_initialized: false });
+    });
+    const { page, toast } = await mountUserList();
+    const button = (label: string) => control(document, `button[aria-label="${label}"]`);
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const password = () => dialog()?.querySelector<HTMLInputElement>('input[type="password"]');
+    control(page, '[aria-label="重设密码"]').click();
+    await vi.waitFor(() => expect(password()).toBeTruthy());
+    const initialInput = password();
+    if (!initialInput) throw new Error('Missing password input');
+    initialInput.value = 'SyntheticOnly8!';
+    initialInput.dispatchEvent(new Event('input'));
+    button('设置为初始密码').click();
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('用户首次登录须强制修改密码'));
+    expect(password()).toBeNull();
+    expect(bodies).toEqual([]);
+    button('取消').click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    const other = page.querySelectorAll<HTMLButtonElement>('[aria-label="重设密码"]')[1];
+    if (!other) throw new Error('Missing alternate target');
+    other.click();
+    await vi.waitFor(() => expect(password()?.value).toBe(''));
+    expect(button('确认修改').disabled).toBe(true);
+    button('取消').click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+
+    control(page, '[aria-label="重设密码"]').click();
+    await vi.waitFor(() => expect(password()?.value).toBe(''));
+    button('设置为初始密码').click();
+    await vi.waitFor(() => expect(button('确认修改').disabled).toBe(false));
+    button('确认修改').click();
+    button('确认修改').click();
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(bodies).toEqual([{ reset_password_mode: 'OWNER_DEFAULT' }]);
+    if (fail) {
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'error',
+          summary: '固定初始密码模式不可用，请选择其他方式。',
+        }),
+      );
+      expect(dialog()?.textContent).toContain('用户首次登录须强制修改密码');
+      expect(password()).toBeNull();
+    } else {
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+    }
   },
 );

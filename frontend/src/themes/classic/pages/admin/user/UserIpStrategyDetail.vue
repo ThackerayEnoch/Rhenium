@@ -26,165 +26,97 @@ defineProps<{
 }>();
 const showDetailDialog = defineModel<boolean>({ required: true });
 const isExpired = (value: string) => Date.parse(value) <= Date.now();
+const families = [
+  { name: 'IPv4', mode: 'ipv4Mode', ipv6: false, icon: 'pi pi-desktop' },
+  { name: 'IPv6', mode: 'ipv6Mode', ipv6: true, icon: 'pi pi-globe' },
+] as const;
 </script>
 
 <template>
   <Dialog
     v-model:visible="showDetailDialog"
     header="规则详情"
-    :style="{ width: 'min(700px, 94vw)' }"
+    :style="{ width: 'min(42rem, 94vw)' }"
+    :draggable="false"
     modal
   >
-    <div v-if="selectedDetail" class="space-y-6">
-      <!-- 基本信息 -->
-      <div class="bg-gray-50 p-4 rounded-lg">
-        <h3 class="text-lg font-semibold text-gray-800 mb-4">基本信息</h3>
-        <p v-if="selectedDetail?.remark" class="break-all">备注：{{ selectedDetail.remark }}</p>
-        <div class="grid grid-cols-2 gap-4">
-          <div class="space-y-2">
-            <div class="flex justify-between">
-              <span class="text-gray-600 font-medium">用户:</span>
-              <span class="text-gray-900">{{ selectedDetail.username }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600 font-medium">昵称:</span>
-              <span class="text-gray-900">{{ selectedDetail.nickname }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600 font-medium">过期时间:</span>
-              <span
+    <div v-if="selectedDetail" class="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
+      <section class="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
+        <h3 class="mb-2 font-semibold">基本信息</h3>
+        <dl class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div>
+            <dt class="font-medium">用户</dt>
+            <dd>{{ selectedDetail.username }}</dd>
+          </div>
+          <div>
+            <dt class="font-medium">昵称</dt>
+            <dd>{{ selectedDetail.nickname || '未填写' }}</dd>
+          </div>
+          <div>
+            <dt class="font-medium">过期时间</dt>
+            <dd>
+              <time
                 v-if="selectedDetail.expireTime"
-                class="text-gray-900"
+                :datetime="selectedDetail.expireTime"
                 :class="{ 'text-red-500': isExpired(selectedDetail.expireTime) }"
+                >{{ formatDate(selectedDetail.expireTime) }}</time
               >
-                {{ formatDate(selectedDetail.expireTime) }}
-              </span>
-              <span v-else class="text-gray-400"> 永不过期 </span>
-            </div>
+              <span v-else>永不过期</span>
+            </dd>
           </div>
-          <div class="space-y-2">
-            <div class="flex justify-between">
-              <span class="text-gray-600 font-medium">登录区域:</span>
-              <Tag :severity="getAreaSeverity(selectedDetail.ipScope)" class="!text-xs">
-                {{ getIpScopeLabel(selectedDetail.ipScope) }}
-              </Tag>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600 font-medium">创建人:</span>
-              <Tag severity="info" class="!text-xs">
-                {{ '' }}
-              </Tag>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-gray-600 font-medium">状态:</span>
-              <Tag :severity="selectedDetail.isEnabled ? 'success' : 'danger'" class="!text-xs">
-                {{ selectedDetail.isEnabled ? '启用' : '禁用' }}
-              </Tag>
-            </div>
+          <div>
+            <dt class="font-medium">登录区域</dt>
+            <dd>
+              <Tag
+                :severity="getAreaSeverity(selectedDetail.ipScope)"
+                :value="getIpScopeLabel(selectedDetail.ipScope)"
+              />
+            </dd>
           </div>
-        </div>
-      </div>
-
-      <!-- IP策略设置 -->
-      <div class="grid grid-cols-2 gap-6">
-        <!-- IPv4设置 -->
-        <div class="bg-blue-50 p-4 rounded-lg border-l-4 border-blue-400">
-          <div class="flex items-center gap-2 mb-3">
-            <i class="pi pi-desktop text-blue-500"></i>
-            <h4 class="font-semibold text-blue-700">IPv4策略设置</h4>
+          <div>
+            <dt class="font-medium">状态</dt>
+            <dd>
+              <Tag
+                :severity="selectedDetail.isEnabled ? 'success' : 'secondary'"
+                :value="selectedDetail.isEnabled ? '启用' : '禁用'"
+              />
+            </dd>
           </div>
-          <div class="space-y-3">
-            <div class="flex justify-between items-center">
-              <span class="text-gray-600 font-medium">策略类型:</span>
-              <Tag :severity="getPolicySeverity(selectedDetail.ipv4Mode)" class="policy-tag">
-                {{ getIpModeLabel(selectedDetail.ipv4Mode) }}
-              </Tag>
-            </div>
-            <div
-              v-if="
-                selectedDetail.ipv4Mode === 'WHITELIST' ||
-                splitAddresses(selectedDetail.whitelist, false).length
-              "
-              class="mt-3"
-            >
-              <span class="text-gray-600 font-medium block mb-2">白名单IP:</span>
-              <div class="bg-white p-3 rounded border text-sm">
-                <div
-                  v-if="
-                    selectedDetail.whitelist &&
-                    Array.isArray(selectedDetail.whitelist) &&
-                    splitAddresses(selectedDetail.whitelist, false).length > 0
-                  "
-                  class="space-y-1"
-                >
-                  <div
-                    v-for="item in splitAddresses(selectedDetail.whitelist, false)"
-                    :key="item"
-                    class="inline-block bg-gray-100 px-2 py-1 rounded mr-2 mb-1"
-                  >
-                    {{ item }}
-                  </div>
-                </div>
-                <div v-else class="text-gray-400 italic">未设置白名单IP</div>
-              </div>
-            </div>
+          <div v-if="selectedDetail.remark">
+            <dt class="font-medium">备注</dt>
+            <dd>{{ selectedDetail.remark }}</dd>
           </div>
-        </div>
-
-        <!-- IPv6设置 -->
-        <div class="bg-green-50 p-4 rounded-lg border-l-4 border-green-400">
-          <div class="flex items-center gap-2 mb-3">
-            <i class="pi pi-globe text-green-500"></i>
-            <h4 class="font-semibold text-green-700">IPv6策略设置</h4>
-          </div>
-          <div class="space-y-3">
-            <div class="flex justify-between items-center">
-              <span class="text-gray-600 font-medium">策略类型:</span>
-              <Tag :severity="getPolicySeverity(selectedDetail.ipv6Mode)" class="policy-tag">
-                {{ getIpModeLabel(selectedDetail.ipv6Mode) }}
-              </Tag>
-            </div>
-            <div
-              v-if="
-                selectedDetail.ipv6Mode === 'WHITELIST' ||
-                splitAddresses(selectedDetail.whitelist, true).length
-              "
-              class="mt-3"
-            >
-              <span class="text-gray-600 font-medium block mb-2">白名单IP:</span>
-              <div class="bg-white p-3 rounded border text-sm">
-                <div
-                  v-if="
-                    selectedDetail.whitelist &&
-                    Array.isArray(selectedDetail.whitelist) &&
-                    splitAddresses(selectedDetail.whitelist, true).length > 0
-                  "
-                  class="space-y-1"
-                >
-                  <div
-                    v-for="item in splitAddresses(selectedDetail.whitelist, true)"
-                    :key="item"
-                    class="inline-block bg-gray-100 px-2 py-1 rounded mr-2 mb-1"
-                  >
-                    {{ item }}
-                  </div>
-                </div>
-                <div v-else class="text-gray-400 italic">未设置白名单IP</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 关闭按钮 -->
-      <div class="flex justify-end pt-4 border-t border-gray-200">
-        <Button
-          label="关闭"
-          icon="pi pi-times"
-          class="p-button-secondary"
-          @click="showDetailDialog = false"
-        />
+        </dl>
+      </section>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <section
+          v-for="family in families"
+          :key="family.name"
+          class="min-w-0 rounded-lg border border-surface-200 p-3 dark:border-surface-700"
+        >
+          <h3 class="mb-2 flex items-center gap-2 font-semibold">
+            <i :class="family.icon" aria-hidden="true" />{{ family.name }} 策略
+          </h3>
+          <Tag
+            :severity="getPolicySeverity(selectedDetail[family.mode])"
+            :value="getIpModeLabel(selectedDetail[family.mode])"
+          />
+          <ul
+            v-if="splitAddresses(selectedDetail.whitelist, family.ipv6).length"
+            class="mt-2 grid gap-1"
+          >
+            <li v-for="value in splitAddresses(selectedDetail.whitelist, family.ipv6)" :key="value">
+              {{ value }}
+            </li>
+          </ul>
+          <p v-else-if="selectedDetail[family.mode] === 'WHITELIST'" class="mt-2">
+            未设置白名单 IP
+          </p>
+        </section>
       </div>
     </div>
+    <template #footer>
+      <Button label="关闭" severity="secondary" @click="showDetailDialog = false" />
+    </template>
   </Dialog>
 </template>

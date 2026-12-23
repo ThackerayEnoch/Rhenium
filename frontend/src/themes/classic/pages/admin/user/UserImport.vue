@@ -8,7 +8,6 @@ import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import FileUpload from 'primevue/fileupload';
 import InputText from 'primevue/inputtext';
-import vTooltip from 'primevue/tooltip';
 import type { UserImport } from '@/features/admin/api';
 import { bulkModeLabels, expiryLabel, type BulkMode } from '@/features/admin/bulkUserSettings';
 import { useNotify } from '@/shared/notify';
@@ -30,7 +29,9 @@ const {
   unknownOutcome,
   busy: isloading,
   batchError,
-  startPreview,
+  manualReady,
+  previewGenerator,
+  removePreviewRow,
   parseFiles,
   save,
   closePreview,
@@ -47,20 +48,35 @@ const expiryInvalid = ref(false);
 const { user, permits } = useAdminActor();
 const blocked = computed(
   () =>
+    !permits('user:create') ||
     expiryInvalid.value ||
     isloading.value ||
     (mode.value === 'OWNER_DEFAULT' && unavailable.value) ||
     (mode.value === 'CUSTOM_UNIFORM' && !custom.value),
 );
-watch(entry, () => {
-  clear();
-  custom.value = '';
-  firstChange.value = true;
-});
 watch(
-  [() => user.value?.id, () => permits('user:create')],
+  entry,
+  () => {
+    clear();
+    mode.value = 'RANDOM_ALPHANUMERIC_10';
+    custom.value = '';
+    firstChange.value = true;
+  },
+  { flush: 'sync' },
+);
+watch(
+  [user, () => permits('user:create')],
   () => {
     custom.value = '';
+  },
+  { flush: 'sync' },
+);
+watch(
+  mode,
+  (value) => {
+    clear();
+    custom.value = '';
+    if (value === 'OWNER_DEFAULT') firstChange.value = true;
   },
   { flush: 'sync' },
 );
@@ -77,8 +93,8 @@ function options() {
     firstChange: mode.value === 'OWNER_DEFAULT' || !generating.value || firstChange.value,
   };
 }
-function previewGenerated(items: UserImport['items']) {
-  if (!blocked.value) startPreview(items, options());
+function previewGenerated(columns: { names: string; nicknames: string; passwords: string }) {
+  return !blocked.value && previewGenerator(columns, options());
 }
 function previewFiles() {
   if (!blocked.value) void parseFiles(options());
@@ -127,7 +143,8 @@ function onCellEditComplete(event: {
   newValue: unknown;
 }) {
   if (isloading.value || typeof event.newValue !== 'string') return;
-  if (event.field === 'username') event.data.username = event.newValue.trim();
+  if (event.field === 'username' && preview.value?.mode !== 'MANUAL_PER_ROW')
+    event.data.username = event.newValue.trim();
   if (event.field === 'nickname') event.data.nickname = event.newValue.trim();
 }
 watch(
@@ -139,7 +156,16 @@ watch(
 </script>
 
 <template>
-  <div class="bg-white px-4 pt-4">
+  <UserGenerate
+    v-if="generating"
+    v-model:mode="mode"
+    v-model:custom="custom"
+    :blocked="blocked"
+    :busy="isloading || displayDialog"
+    :unavailable="unavailable"
+    :result="result"
+    :prepare="previewGenerated"
+  >
     <BulkUserSettings
       :key="entry"
       :entry="entry"
@@ -151,10 +177,9 @@ watch(
       v-model:expiry="expiry"
       v-model:expiry-invalid="expiryInvalid"
     />
-  </div>
-  <UserGenerate v-if="generating" :blocked="blocked" @preview="previewGenerated" />
-  <div v-else class="p-4 bg-white">
-    <label class="block font-bold text-xl mb-2">导入用户</label>
+  </UserGenerate>
+  <div v-else class="min-w-0 bg-surface-0 p-4 dark:bg-surface-900">
+    <h1 class="mb-2 text-xl font-bold">导入用户</h1>
     <FileUpload
       ref="fileUpload"
       :key="fileUploadKey"
@@ -167,8 +192,19 @@ watch(
       accept=".xls,.xlsx"
     >
       <template #header="{ chooseCallback }">
-        <div class="flex flex-wrap justify-between items-center flex-1 gap-4">
-          <div class="flex gap-2">
+        <div class="grid w-full min-w-0 gap-4">
+          <BulkUserSettings
+            :key="entry"
+            :entry="entry"
+            :unavailable="unavailable"
+            :busy="isloading || isUploading || displayDialog"
+            v-model:mode="mode"
+            v-model:custom="custom"
+            v-model:first-change="firstChange"
+            v-model:expiry="expiry"
+            v-model:expiry-invalid="expiryInvalid"
+          />
+          <div class="flex flex-wrap gap-2">
             <Button
               @click="chooseCallback()"
               label="选择文件"
@@ -268,19 +304,23 @@ watch(
   </div>
   <Dialog
     :visible="displayDialog"
-    :style="{ width: '60vw' }"
+    :style="{ width: 'min(56rem, 94vw)' }"
+    :draggable="false"
     :modal="true"
     :closable="!isloading"
     :closeOnEscape="!isloading"
     @update:visible="!$event && cancelPreview()"
   >
     <template #header>
-      <div class="flex justify-between items-center w-full">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <h3 class="font-bold text-lg">用户信息</h3>
-        <span class="text-gray-400 text-base">可编辑用户名或昵称。遇到重复账号时整批拒绝。</span>
+        <span class="text-sm">
+          {{ preview?.mode === 'MANUAL_PER_ROW' ? '可编辑昵称。' : '可编辑用户名或昵称。' }}
+          遇到重复账号时整批拒绝。
+        </span>
       </div>
     </template>
-    <div class="p-4">
+    <div class="min-w-0">
       <dl v-if="preview" class="mb-3">
         <dt>初始化方式</dt>
         <dd>{{ bulkModeLabels[preview.mode] }}</dd>
@@ -297,13 +337,14 @@ watch(
         @cell-edit-complete="onCellEditComplete"
         :paginator="true"
         :rows="10"
-        :rowsPerPageOptions="[5, 10, 20]"
+        :pt="{ tableContainer: { class: 'overflow-auto' } }"
       >
         <Column header="序号" style="width: 15%" exportable>
           <template #body="{ index }">{{ index + 1 }}</template>
         </Column>
 
-        <Column field="username" header="用户名">
+        <Column v-if="preview?.mode === 'MANUAL_PER_ROW'" field="username" header="用户名" />
+        <Column v-else field="username" header="用户名">
           <template #editor="{ data, field }">
             <InputText v-model="data[field]" class="w-full" />
           </template>
@@ -316,45 +357,38 @@ watch(
         </Column>
         <Column id="操作" header="操作">
           <template #body="{ data }">
-            <button
-              @click="users = users.filter((item) => item.id !== data.id)"
-              :disabled="isloading"
-              class="bg-red-500 text-white p-2 rounded flex items-center justify-center w-12 h-8 hover:bg-red-600"
+            <Button
+              icon="pi pi-trash"
+              text
+              severity="danger"
               aria-label="移除预览行"
-              v-tooltip.top="'移除预览行'"
-            >
-              <i class="fas fa-trash"></i>
-            </button>
+              :disabled="isloading"
+              @click="removePreviewRow(data.id)"
+            />
           </template>
         </Column>
       </DataTable>
     </div>
     <template #footer>
-      <div class="flex justify-end items-center gap-4 pt-4 border-t border-gray-100">
-        <Button
-          @click="cancelPreview"
-          :disabled="isloading"
-          label="取消"
-          severity="secondary"
-          class="px-6 py-3 text-gray-600 hover:bg-gray-50 rounded-xl transition-all duration-200 font-semibold text-base border border-gray-200 hover:border-gray-300 w-32 justify-center"
-        />
+      <div class="flex flex-wrap items-center gap-2">
+        <Button @click="cancelPreview" :disabled="isloading" label="取消" severity="secondary" />
         <Button
           @click="confirmPreview"
           :disabled="
             !!batchError ||
             isloading ||
             unknownOutcome ||
+            (preview?.mode === 'MANUAL_PER_ROW' && !manualReady) ||
             (preview?.mode === 'OWNER_DEFAULT' && unavailable) ||
             (preview?.mode === 'CUSTOM_UNIFORM' && !custom)
           "
           :loading="isloading"
           label="确认导入"
           severity="primary"
-          class="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-700 hover:to-blue-600 text-white rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 font-semibold text-base w-32 justify-center transform hover:scale-[1.02] active:scale-95"
         >
         </Button>
       </div>
     </template>
   </Dialog>
-  <BulkUserResult :result="result" />
+  <BulkUserResult :result="result" :inline="generating" />
 </template>

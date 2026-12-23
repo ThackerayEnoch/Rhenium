@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import Button from 'primevue/button';
+import InputText from 'primevue/inputtext';
+import Select from 'primevue/select';
+import ToggleButton from 'primevue/togglebutton';
 import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import {
-  bulkModeLabels,
+  workbookModeOptions,
   defaultBulkExpiry,
   expiryLabel,
   manualBulkExpiry,
@@ -46,10 +50,12 @@ function resetExpiry() {
   expiryInvalid.value = false;
 }
 
-function changeMode() {
-  custom.value = '';
-  if (mode.value === 'OWNER_DEFAULT') firstChange.value = true;
-}
+const modes = computed(() =>
+  workbookModeOptions.map((option) => ({
+    ...option,
+    disabled: option.value === 'OWNER_DEFAULT' && props.unavailable,
+  })),
+);
 const notify = useNotify();
 watch(
   () => props.unavailable,
@@ -64,43 +70,55 @@ watch(expiryInvalid, (value) => {
 </script>
 
 <template>
-  <fieldset :disabled="busy" class="flex flex-wrap items-start gap-3 border-0 p-0">
-    <label class="grid gap-1">
-      初始化方式
-      <select v-model="mode" class="rounded border bg-surface-0 p-2" @change="changeMode">
-        <option
-          v-for="(label, value) in bulkModeLabels"
-          :key="value"
-          :value="value"
-          :disabled="value === 'OWNER_DEFAULT' && unavailable"
-        >
-          {{ label }}
-        </option>
-      </select>
-    </label>
-    <label v-if="mode === 'CUSTOM_UNIFORM'" class="grid gap-1">
-      统一初始密码
-      <input
+  <fieldset :disabled="busy" class="flex min-w-0 flex-wrap items-end gap-3 border-0 p-0">
+    <div v-if="entry === 'import'" class="grid min-w-0 gap-1">
+      <span id="import-user-mode-label">初始化方式</span>
+      <Select
+        v-model="mode"
+        inputId="import-user-mode"
+        ariaLabelledby="import-user-mode-label"
+        :options="modes"
+        optionLabel="label"
+        optionValue="value"
+        optionDisabled="disabled"
+        :disabled="busy"
+      />
+    </div>
+    <div v-if="entry === 'import' && mode === 'CUSTOM_UNIFORM'" class="grid min-w-0 gap-1">
+      <label for="import-uniform-password">统一初始密码</label>
+      <InputText
+        id="import-uniform-password"
         v-model="custom"
         type="password"
         autocomplete="new-password"
-        class="rounded border p-2"
+        :disabled="busy"
+        class="min-w-0"
       />
-    </label>
-    <label class="grid gap-1">
-      过期时间
-      <input
+    </div>
+    <div class="grid min-w-0 gap-1">
+      <label for="bulk-user-expiry">过期时间</label>
+      <InputText
+        id="bulk-user-expiry"
+        name="bulk-expiry"
         v-model="input"
         :type="entry === 'import' ? 'date' : 'datetime-local'"
-        class="rounded border p-2"
+        :disabled="busy"
+        :invalid="expiryInvalid"
+        class="max-w-full"
         @input="readExpiry"
       />
-    </label>
-    <button type="button" class="self-center underline" @click="resetExpiry">恢复默认到期</button>
-    <label v-if="entry === 'generate'" class="self-center">
-      <input v-model="firstChange" type="checkbox" :disabled="mode === 'OWNER_DEFAULT'" />
-      首次登录需要修改密码
-    </label>
-    <p v-else class="w-full">{{ summary }}{{ adjusted ? '（已顺延至首个有效分钟）' : '' }}</p>
+    </div>
+    <Button type="button" label="恢复默认到期" severity="secondary" text @click="resetExpiry" />
+    <ToggleButton
+      v-if="entry === 'generate'"
+      v-model="firstChange"
+      onLabel="首次登录需要修改密码"
+      offLabel="首次登录无需修改密码"
+      aria-label="首次登录需要修改密码"
+      :disabled="busy || mode === 'OWNER_DEFAULT'"
+    />
+    <p class="w-full text-sm text-surface-600 dark:text-surface-300">
+      {{ summary }}{{ adjusted ? '（已顺延至首个有效分钟）' : '' }}
+    </p>
   </fieldset>
 </template>

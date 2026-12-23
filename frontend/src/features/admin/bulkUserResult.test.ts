@@ -1,6 +1,22 @@
-import { expect, it } from 'vite-plus/test';
+import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
 import type { AdminUser } from './api';
-import { bulkResultAccounts } from './bulkUserResult';
+import {
+  bulkResultAccounts,
+  excelAccountText,
+  randomResultLifetime,
+  useBulkUserResult,
+} from './bulkUserResult';
+
+const fetchResponse = vi.hoisted(() => {
+  const mock = vi.fn<(request: Request) => Promise<Response>>();
+  vi.stubGlobal('fetch', mock);
+  return mock;
+});
+afterEach(() => {
+  fetchResponse.mockReset();
+  vi.useRealTimers();
+});
+afterAll(() => vi.unstubAllGlobals());
 
 const user: AdminUser = {
   id: 1,
@@ -51,4 +67,48 @@ it('rejects unequal counts, duplicate IDs and usernames outside the submitted id
       items: [{ user }, { user: { ...second, username: 'fixture_unknown' } }],
     }),
   ).toBeNull();
+});
+
+it.each(['=1+1', ' +1', '-3', '@SUM(A1)', '\tplain', '\rplain', '\nplain'])(
+  'escapes formula prefixes and spreadsheet control characters (%#)',
+  (value) => expect(excelAccountText(value)).toBe(`'${value}`),
+);
+
+const actor = {
+  id: 19,
+  username: 'operator',
+  nickname: '操作员',
+  roles: [],
+  perms: ['user:create'],
+  password_initialized: true,
+};
+
+it('expires random delivery after five minutes without discarding confirmed account metadata', () => {
+  vi.useFakeTimers();
+  const result = useBulkUserResult(() => actor);
+  result.rememberRandom(user.username, 'Synthetic2A');
+  result.rememberRandom(second.username, 'Synthetic3B');
+  expect(result.complete(usernames, payload)).toBe(true);
+  expect(result.randomAvailable.value).toBe(true);
+  vi.advanceTimersByTime(randomResultLifetime - 1);
+  expect(result.randomAvailable.value).toBe(true);
+  vi.advanceTimersByTime(1);
+  expect(result.randomAvailable.value).toBe(false);
+  expect(result.accounts.value).toEqual(bulkResultAccounts(usernames, payload));
+  expect(fetchResponse).not.toHaveBeenCalled();
+});
+
+it('rechecks authorizations on ordinary delivery and clears both kinds of result on revocation', async () => {
+  const result = useBulkUserResult(() => actor);
+  result.rememberRandom(user.username, 'Synthetic2A');
+  result.rememberRandom(second.username, 'Synthetic3B');
+  expect(result.complete(usernames, payload)).toBe(true);
+  fetchResponse.mockResolvedValueOnce(Response.json({ code: 'OK', data: { ...actor, perms: [] } }));
+  await result.deliver('json');
+  const request = fetchResponse.mock.calls[0]?.[0];
+  expect(request && new URL(request.url).pathname).toBe('/api/users/me');
+  expect(request?.cache).toBe('no-store');
+  expect(result.accounts.value).toBeUndefined();
+  expect(result.randomAvailable.value).toBe(false);
+  expect(result.error.value).toBe('当前会话没有权限交付此批次。');
 });

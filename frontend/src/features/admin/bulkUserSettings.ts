@@ -1,13 +1,32 @@
 import type { components } from '@/api/generated/schema';
 
 export type BulkMode = components['schemas']['InitialPasswordMode'];
+export type WorkbookMode = Exclude<BulkMode, 'MANUAL_PER_ROW'>;
 export type BulkEntry = 'import' | 'generate';
 
-export const bulkModeLabels = {
+const workbookModeLabels = {
   OWNER_DEFAULT: '固定初始密码',
   CUSTOM_UNIFORM: '自定义统一密码',
   RANDOM_ALPHANUMERIC_10: '逐人随机密码',
+} satisfies Record<WorkbookMode, string>;
+
+export const bulkModeLabels = {
+  ...workbookModeLabels,
+  MANUAL_PER_ROW: '手动输入',
 } satisfies Record<BulkMode, string>;
+
+export const generatorModeOptions = [
+  { value: 'RANDOM_ALPHANUMERIC_10', label: '随机生成' },
+  { value: 'OWNER_DEFAULT', label: '默认密码' },
+  { value: 'CUSTOM_UNIFORM', label: '统一自定义' },
+  { value: 'MANUAL_PER_ROW', label: bulkModeLabels.MANUAL_PER_ROW },
+] satisfies { value: BulkMode; label: string }[];
+
+export const workbookModeOptions = [
+  { value: 'RANDOM_ALPHANUMERIC_10', label: workbookModeLabels.RANDOM_ALPHANUMERIC_10 },
+  { value: 'OWNER_DEFAULT', label: workbookModeLabels.OWNER_DEFAULT },
+  { value: 'CUSTOM_UNIFORM', label: workbookModeLabels.CUSTOM_UNIFORM },
+] satisfies { value: WorkbookMode; label: string }[];
 
 const randomAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
 

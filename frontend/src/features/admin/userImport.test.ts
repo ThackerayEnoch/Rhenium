@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test';
 import { utils, write } from 'xlsx';
-import { parseUserWorkbook, spreadsheetLimit, userGenerationDraft } from './userImport';
+import { parseUserWorkbook, spreadsheetLimit, parseGeneratorLines } from './userImport';
 
 for (const bookType of ['xls', 'xlsx'] as const) {
   it(`reads the legacy ${bookType} user columns and preserves leading zeros`, async () => {
@@ -19,10 +19,20 @@ for (const bookType of ['xls', 'xlsx'] as const) {
 }
 
 it('keeps line alignment and excludes password material from the draft', () => {
-  const draft = userGenerationDraft('alice\n\nbob', '甲\n\n乙');
+  const passwords = new Map<number, string>();
+  const draft = parseGeneratorLines(
+    'alice\r\n\r\nbravo\r\n',
+    '甲\r\n\r\n乙\r\n',
+    'Row-A7!\r\n\r\nRow-B8!\r\n',
+    (id, value) => passwords.set(id, value),
+  );
   expect(draft).toEqual([
-    { username: 'alice', nickname: '甲' },
-    { username: 'bob', nickname: '乙' },
+    { id: 1, username: 'alice', nickname: '甲' },
+    { id: 3, username: 'bravo', nickname: '乙' },
+  ]);
+  expect([...passwords]).toEqual([
+    [1, 'Row-A7!'],
+    [3, 'Row-B8!'],
   ]);
 });
 
@@ -78,4 +88,34 @@ it('imports all 500 data rows and rejects a workbook with a 501st row', async ()
   expect(users).toHaveLength(500);
   expect(users[499]?.student_no).toBe('s1499');
   await expect(parseUserWorkbook(file(501))).rejects.toThrow('单个工作表最多导入 500 行');
+});
+
+it.each([
+  ['alice\n\nbravo', '', 'Row-A7!\nOrphan!\nRow-B8!', '第 2 行缺少用户名'],
+  ['alice', '\n额外昵称', undefined, '第 2 行缺少用户名'],
+  ['alice', '', 'Row-A7!\nOrphan!', '第 2 行缺少用户名'],
+  ['alice\nbravo', '', 'Row-A7!', '第 2 行缺少密码'],
+  ['', '', '', '第 1 行缺少用户名'],
+  [
+    Array.from({ length: 501 }, (_, index) => `user${index}`).join('\n'),
+    '',
+    undefined,
+    '第 501 行超过',
+  ],
+])(
+  'rejects invalid generator alignment at the original line (%#)',
+  (names, nicknames, passwords, error) => {
+    expect(() => parseGeneratorLines(names, nicknames, passwords)).toThrow(error);
+  },
+);
+
+it('rejects a workbook row with a missing student number or name at its original position', async () => {
+  const book = utils.book_new();
+  utils.book_append_sheet(
+    book,
+    utils.aoa_to_sheet([['旧模板'], [], [], [], [], [], ['', '12', '', '分组']]),
+    'Sheet1',
+  );
+  const file = new File([write(book, { bookType: 'xlsx', type: 'array' })], 'missing.xlsx');
+  await expect(parseUserWorkbook(file)).rejects.toThrow('第 7 行需要学号和姓名');
 });

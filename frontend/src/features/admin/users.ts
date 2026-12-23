@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/errors';
 import { useNotify } from '@/shared/notify';
 import { computed, reactive, ref, watch } from 'vue';
 import { canOpenAdminPage, isSysadmin } from './access';
@@ -24,12 +25,13 @@ export function useAdminUsers() {
   const selectedRoleIds = ref<number[]>([]);
   const nickname = ref('');
   const newPassword = ref('');
+  const resetMode = ref<'custom' | 'owner_default'>('custom');
   const expireTime = ref<Date | null>(null);
   const form = reactive({ username: '', password: '', nickname: '', email: '', major: '' });
   const query = useAdminQuery(() => listUsers(page.value, pageSize, keyword.value || undefined));
   const roles = useAdminQuery(listRoles);
   let roleLoad: Promise<void> | undefined;
-  const { busy, error, run } = useAdminAction();
+  const { busy, error, run, clear } = useAdminAction();
   const notify = useNotify();
 
   const actorId = computed(() => user.value?.id);
@@ -39,6 +41,7 @@ export function useAdminUsers() {
     () => {
       query.clear();
       roles.clear();
+      clear();
       close();
     },
     { flush: 'sync' },
@@ -94,16 +97,22 @@ export function useAdminUsers() {
     keyword.value = next;
   }
 
+  function setResetMode(mode: typeof resetMode.value) {
+    newPassword.value = '';
+    resetMode.value = mode;
+  }
+
   function close() {
     if (busy.value) return;
     dialog.value = undefined;
     selectedUser.value = undefined;
     form.password = '';
-    newPassword.value = '';
+    setResetMode('custom');
     error.value = '';
   }
 
   async function open(action: UserAction, row?: AdminUser) {
+    if (busy.value) return;
     close();
     selectedUser.value = row;
     dialog.value = action;
@@ -155,15 +164,29 @@ export function useAdminUsers() {
       if (!canAssign(row) || !roleSelectionComplete.value || !selectedRoleIds.value.length) return;
       if (!(await run(() => replaceUserRoles(row.id, selectedRoleIds.value)))) return;
     } else if (row && canUpdate(row)) {
-      if (action === 'password' && !newPassword.value) return;
+      const resetToDefault = action === 'password' && resetMode.value === 'owner_default';
+      if (action === 'password' && !resetToDefault && !newPassword.value) return;
       const changes = {
         nickname: action === 'nickname' ? nickname.value.trim() : undefined,
-        reset_password: action === 'password' ? newPassword.value : undefined,
+        reset_password: action === 'password' && !resetToDefault ? newPassword.value : undefined,
+        reset_password_mode: resetToDefault ? ('OWNER_DEFAULT' as const) : undefined,
         is_disabled: action === 'status' ? !row.is_disabled : undefined,
         expire_at: action === 'expire' ? expireTime.value?.toISOString() : undefined,
         clear_expire_at: action === 'expire' && expireTime.value === null ? true : undefined,
       };
-      if (!(await run(() => updateUser(row.id, changes)))) return;
+      const ok = await run(async () => {
+        try {
+          await updateUser(row.id, changes);
+        } catch (reason) {
+          if (action === 'password' && reason instanceof ApiError) {
+            if (reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE')
+              throw new ApiError(reason.status, reason.code, reason.traceId, reason.message);
+            throw new ApiError(reason.status, reason.code, reason.traceId);
+          }
+          throw reason;
+        }
+      });
+      if (!ok) return;
     } else {
       return;
     }
@@ -192,6 +215,8 @@ export function useAdminUsers() {
     selectedRoleIds,
     nickname,
     newPassword,
+    resetMode,
+    setResetMode,
     expireTime,
     form,
     open,

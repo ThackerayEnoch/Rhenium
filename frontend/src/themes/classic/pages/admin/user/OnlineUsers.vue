@@ -5,12 +5,22 @@ import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import ConfirmDialog from 'primevue/confirmdialog';
 import { useConfirm } from 'primevue/useconfirm';
+import ProgressBar from 'primevue/progressbar';
 import Tag from 'primevue/tag';
 import vTooltip from 'primevue/tooltip';
+import type { OnlineUser } from '@/features/admin/api';
 import { useOnlineUsers } from '@/features/admin/security';
 import { formatAuditDate as formatDate } from '../presentation';
 
-const { permits, page: currentPage, pageSize, query, action, disconnect } = useOnlineUsers();
+const {
+  permits,
+  canView,
+  page: currentPage,
+  pageSize,
+  query,
+  action,
+  disconnect,
+} = useOnlineUsers();
 const { data, loading, error, load: loadData } = query;
 const { busy } = action;
 const users = computed(() => data.value?.items ?? []);
@@ -23,7 +33,7 @@ function onPage(event: { page: number; rows: number }) {
 
 const confirm = useConfirm();
 
-function confirmDisconnect(user: { user_id: number; username: string }) {
+function confirmDisconnect(user: OnlineUser) {
   confirm.require({
     group: 'admin-online',
     header: '确认操作',
@@ -41,6 +51,19 @@ function formatDuration(seconds: number) {
   return hours > 0 ? `${hours}小时 ${minutes}分` : `${minutes}分钟`;
 }
 
+function calculateProgress(seconds: number) {
+  return Math.max(
+    0,
+    Math.min(100, Math.round((seconds / Math.max(1, data.value?.token_ttl_secs ?? 1)) * 100)),
+  );
+}
+
+function getTokenProgressClass(seconds: number) {
+  if (seconds < 300) return 'bg-red-500 !bg-red-500';
+  if (seconds < 900) return 'bg-orange-500 !bg-orange-500';
+  return 'bg-green-500 !bg-green-500';
+}
+
 function getTokenTimeClass(seconds: number) {
   if (seconds < 300) return 'text-red-500 font-bold';
   if (seconds < 900) return 'text-orange-500';
@@ -49,7 +72,7 @@ function getTokenTimeClass(seconds: number) {
 </script>
 
 <template>
-  <div class="p-4">
+  <div v-if="canView" class="w-full min-w-0 p-4">
     <ConfirmDialog group="admin-online" />
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
       <div
@@ -59,7 +82,9 @@ function getTokenTimeClass(seconds: number) {
           <span class="block text-gray-500 dark:text-gray-400 text-sm font-medium mb-1"
             >当前在线人数</span
           >
-          <span class="text-2xl font-bold text-gray-800 dark:text-white">{{ data?.total }}</span>
+          <span class="text-2xl font-bold text-gray-800 dark:text-white">{{
+            data?.total ?? '—'
+          }}</span>
         </div>
         <div
           class="w-12 h-12 rounded-full bg-blue-100 dark:bg-blue-900 flex items-center justify-center text-blue-500 dark:text-blue-300"
@@ -74,9 +99,9 @@ function getTokenTimeClass(seconds: number) {
           <span class="block text-gray-500 dark:text-gray-400 text-sm font-medium mb-1"
             >在线管理员</span
           >
-          <span class="text-2xl font-bold text-gray-800 dark:text-white" aria-hidden="true"
-            >&nbsp;</span
-          >
+          <span class="text-2xl font-bold text-gray-800 dark:text-white">
+            {{ data?.online_admin_count ?? '—' }}
+          </span>
         </div>
         <div
           class="w-12 h-12 rounded-full bg-red-100 dark:bg-red-900 flex items-center justify-center text-red-500 dark:text-red-300"
@@ -88,7 +113,7 @@ function getTokenTimeClass(seconds: number) {
 
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow">
       <div
-        class="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center"
+        class="p-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap justify-between items-center gap-2"
       >
         <h2 class="text-lg font-semibold text-gray-800 dark:text-white">在线用户列表</h2>
         <Button
@@ -101,7 +126,9 @@ function getTokenTimeClass(seconds: number) {
         />
       </div>
 
+      <Button v-if="error" label="重试" text @click="loadData" />
       <DataTable
+        v-else
         :value="users"
         :loading="loading"
         stripedRows
@@ -111,11 +138,19 @@ function getTokenTimeClass(seconds: number) {
         :first="(currentPage - 1) * pageSize"
         :totalRecords="total"
         :rowsPerPageOptions="[10, 20, 50]"
-        tableStyle="min-width: 50rem"
+        tableStyle="min-width: 42rem"
+        :pt="{
+          tableContainer: {
+            class: 'overflow-x-auto',
+            tabindex: 0,
+            role: 'region',
+            'aria-label': '在线用户表格',
+          },
+        }"
         @page="onPage"
       >
         <template #empty>
-          <div class="text-center p-4">暂无在线用户</div>
+          <div v-if="!loading" class="text-center p-4">暂无在线用户</div>
         </template>
 
         <Column field="user_id" header="ID" style="width: 6%"></Column>
@@ -135,7 +170,12 @@ function getTokenTimeClass(seconds: number) {
           </template>
         </Column>
 
-        <Column field="nickname" header="昵称" style="width: 15%"></Column>
+        <Column
+          field="nickname"
+          header="昵称"
+          class="min-w-24 [overflow-wrap:anywhere]"
+          style="width: 15%"
+        />
 
         <Column field="login_at" header="登录时间" style="width: 16%">
           <template #body="slotProps">
@@ -152,13 +192,19 @@ function getTokenTimeClass(seconds: number) {
           </template>
         </Column>
 
-        <Column field="ttl_secs" header="Token剩余时间" style="width: 20%">
+        <Column field="ttl_secs" header="Token剩余时间" class="min-w-28" style="width: 20%">
           <template #body="slotProps">
             <div class="flex flex-col gap-1">
               <span :class="getTokenTimeClass(slotProps.data.ttl_secs)">
                 {{ formatDuration(slotProps.data.ttl_secs) }}
               </span>
-              <div style="height: 4px" aria-hidden="true"></div>
+              <ProgressBar
+                :value="calculateProgress(slotProps.data.ttl_secs)"
+                :showValue="false"
+                style="height: 4px"
+                aria-label="Token 剩余时间比例"
+                :pt="{ value: { class: getTokenProgressClass(slotProps.data.ttl_secs) } }"
+              />
             </div>
           </template>
         </Column>
@@ -182,7 +228,3 @@ function getTokenTimeClass(seconds: number) {
     </div>
   </div>
 </template>
-
-<style scoped>
-/* Add any specific overrides here if Tailwind is not enough */
-</style>

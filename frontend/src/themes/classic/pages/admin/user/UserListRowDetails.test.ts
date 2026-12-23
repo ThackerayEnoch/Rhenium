@@ -67,3 +67,52 @@ it('falls back on a failed approved avatar and renders a different account’s a
     '/api/uploads/avatar/different.webp',
   );
 });
+
+it('shows styled account status, all profile fields, semantic times and role labels', async () => {
+  const { dialog } = renderUser({
+    ...fixture,
+    username: 'synthetic_long_field',
+    email: 'fixture@example.invalid',
+    student_no: '0012',
+    is_disabled: true,
+    password_initialized: false,
+    profile: {
+      school: '示例学校',
+      major: '示例专业',
+      real_name: '示例姓名',
+      signature: '示例签名',
+    },
+    expire_at: '2025-05-09T12:00:00Z',
+    last_login_at: '2025-04-01T12:00:00Z',
+    roles: [{ code: 'user', name: '用户角色' }],
+  });
+  await nextTick();
+  expect(dialog().querySelector('[data-pc-name="avatar"]')).toBeTruthy();
+  expect(dialog().querySelector('[data-pc-name="divider"]')).toBeTruthy();
+  expect(dialog().querySelectorAll('[data-pc-name="tag"]')).toHaveLength(4);
+  expect(Array.from(dialog().querySelectorAll('time'), (time) => time.dateTime)).toEqual([
+    '2025-05-09T12:00:00Z',
+    fixture.created_at,
+    fixture.updated_at,
+    '2025-04-01T12:00:00Z',
+  ]);
+  for (const value of [
+    'ID 7',
+    '@synthetic_long_field',
+    '测试用户',
+    'fixture@example.invalid',
+    '0012',
+    '无头像',
+    '示例学校',
+    '示例专业',
+    '示例姓名',
+    '示例签名',
+    '禁用',
+    '待初始化',
+    '已过期',
+    '用户角色（user）',
+    '显示时区',
+  ]) {
+    expect(dialog().textContent).toContain(value);
+  }
+});

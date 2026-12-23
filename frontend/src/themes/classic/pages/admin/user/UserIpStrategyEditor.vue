@@ -1,24 +1,38 @@
 <script setup lang="ts">
-import { reactive, watch } from 'vue';
+import { reactive, ref, watch } from 'vue';
+import AutoComplete from 'primevue/autocomplete';
 import Button from 'primevue/button';
 import Checkbox from 'primevue/checkbox';
 import DatePicker from 'primevue/datepicker';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
+import type { AdminUser } from '@/features/admin/api';
 import { mergeIpEntries, type useIpStrategy } from '@/features/admin/ip';
 import { accessAreaOptions, policyOptions } from './ipPresentation';
 
 const props = defineProps<{
   editData: ReturnType<typeof useIpStrategy>['form'];
-  saved: boolean;
+  choosing: boolean;
+  canSearch: boolean;
+  suggestions: AdminUser[];
+  ready: boolean;
+  targetError: boolean;
+  loading: boolean;
   target: string;
   busy: boolean;
 }>();
 const editing = defineModel<boolean>('editing', { required: true });
 const neverExpire = defineModel<boolean>('neverExpire', { required: true });
 const expire = defineModel<Date | null>('expire', { required: true });
-const emit = defineEmits<{ save: [] }>();
+const emit = defineEmits<{
+  save: [];
+  search: [keyword: string];
+  choose: [target: string | AdminUser];
+  clearTarget: [];
+}>();
+const userChoice = ref<AdminUser | string>();
+const idInput = ref('');
 const families = [
   {
     key: 'ipv4',
@@ -41,11 +55,24 @@ const pending = reactive({ ipv4: '', ipv6: '' });
 watch(
   editing,
   () => {
+    userChoice.value = undefined;
+    idInput.value = '';
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  [editing, () => props.target, () => props.ready],
+  () => {
     pending.ipv4 = '';
     pending.ipv6 = '';
   },
   { flush: 'sync' },
 );
+
+function userLabel(user: AdminUser) {
+  return `${user.nickname} · ${user.username}`;
+}
 
 function commit(family: Family) {
   if (!editing.value || props.busy || !pending[family]) return;
@@ -74,7 +101,7 @@ function removeEntry(family: Family, entry: string) {
 }
 
 function save() {
-  if (props.busy) return;
+  if (props.busy || !props.ready) return;
   commit('ipv4');
   commit('ipv6');
   emit('save');
@@ -84,38 +111,65 @@ function save() {
 <template>
   <Dialog
     v-model:visible="editing"
-    :header="saved ? 'IP规则编辑' : '新增IP规则'"
+    :header="choosing ? '新增IP规则' : 'IP规则编辑'"
+    :draggable="false"
     :closable="!busy"
     :closeOnEscape="!busy"
     :style="{ width: 'min(600px, 94vw)' }"
     modal
   >
-    <div class="grid gap-4 p-4">
-      <div class="col-12 bg-blue-50 p-3 rounded-lg border-l-4 border-blue-400">
-        <div class="flex items-center gap-2">
-          <i class="pi pi-info-circle text-blue-500"></i>
-          <span class="text-sm text-blue-700 font-medium">
-            配置用户的IP访问策略，支持IPv4和IPv6策略独立设置
-          </span>
-        </div>
+    <form
+      v-if="choosing"
+      class="mb-4 grid min-w-0 gap-2"
+      @submit.prevent="!canSearch && emit('choose', idInput)"
+    >
+      <label for="ip-strategy-target">{{ canSearch ? '选择用户' : '用户 ID' }}</label>
+      <AutoComplete
+        v-if="canSearch"
+        v-model="userChoice"
+        inputId="ip-strategy-target"
+        :suggestions="suggestions"
+        :optionLabel="userLabel"
+        placeholder="搜索用户名或昵称"
+        :disabled="busy"
+        fluid
+        @complete="emit('search', $event.query)"
+        @update:model-value="(!$event || typeof $event === 'string') && emit('clearTarget')"
+        @item-select="emit('choose', $event.value)"
+      />
+      <div v-else class="flex flex-wrap gap-2">
+        <InputText
+          id="ip-strategy-target"
+          v-model="idInput"
+          inputmode="numeric"
+          class="min-w-0 flex-1"
+          :disabled="busy"
+          @input="emit('clearTarget')"
+        />
+        <Button type="submit" label="查询用户" :disabled="busy" />
       </div>
-      <div class="col-12">
-        <label class="block mb-2 font-medium text-gray-700">
-          <i class="pi pi-user text-indigo-500 mr-1"></i>
-          选择用户
-        </label>
-        <InputText :model-value="target" class="w-full" disabled />
-        <small class="text-gray-500 mt-1 block">编辑模式下不能更改用户</small>
-      </div>
-
+      <p v-if="ready" class="[overflow-wrap:anywhere]">目标用户 {{ target }}</p>
+    </form>
+    <p v-else class="mb-4 [overflow-wrap:anywhere]">目标用户 {{ target }}</p>
+    <p v-if="loading" role="status">正在加载规则…</p>
+    <Button
+      v-else-if="targetError && choosing"
+      label="重试查询"
+      text
+      @click="emit('choose', canSearch ? (userChoice ?? '') : idInput)"
+    />
+    <fieldset v-if="ready" :disabled="busy" class="grid min-w-0 gap-4 border-0 p-0">
       <template v-for="family in families" :key="family.key">
         <div class="col-12">
-          <label :for="'ip-strategy-' + family.key" class="block mb-2 font-medium text-gray-700">
+          <span
+            :id="'ip-strategy-label-' + family.key"
+            class="block mb-2 font-medium text-surface-700 dark:text-surface-200"
+          >
             {{ family.label }}策略
-          </label>
+          </span>
           <Select
             v-model="editData[family.mode]"
-            :input-id="'ip-strategy-' + family.key"
+            :ariaLabelledby="'ip-strategy-label-' + family.key"
             :options="policyOptions"
             optionLabel="label"
             optionValue="value"
@@ -124,14 +178,17 @@ function save() {
         </div>
 
         <div v-if="editData[family.mode] === 'WHITELIST'" class="col-12 min-w-0">
-          <label :for="'ip-whitelist-' + family.key" class="block mb-2 font-medium text-gray-700">
+          <label
+            :for="'ip-whitelist-' + family.key"
+            class="block mb-2 font-medium text-surface-700 dark:text-surface-200"
+          >
             {{ family.label }}白名单
           </label>
           <ul v-if="editData[family.key].length" class="mb-2 flex flex-wrap gap-2">
             <li
               v-for="entry in editData[family.key]"
               :key="entry"
-              class="flex max-w-full items-center gap-1 rounded bg-surface-100 px-2 py-1"
+              class="flex max-w-full items-center gap-1 rounded bg-surface-100 dark:bg-surface-700 px-2 py-1"
             >
               <span class="min-w-0 break-all">{{ entry }}</span>
               <Button
@@ -163,12 +220,13 @@ function save() {
       </template>
 
       <div class="col-12">
-        <label class="block mb-2 font-medium text-gray-700">
-          <i class="pi pi-map-marker text-orange-500 mr-1"></i>
+        <span id="ip-strategy-scope-label" class="block mb-2 font-medium">
+          <i class="pi pi-map-marker mr-1"></i>
           访问区域
-        </label>
+        </span>
         <Select
           v-model="editData.ipScope"
+          ariaLabelledby="ip-strategy-scope-label"
           :options="accessAreaOptions"
           optionLabel="label"
           optionValue="value"
@@ -177,18 +235,19 @@ function save() {
       </div>
 
       <div class="col-12">
-        <label class="block mb-2 font-medium text-gray-700">
+        <label class="block mb-2 font-medium text-surface-700 dark:text-surface-200">
           <i class="pi pi-calendar text-purple-500 mr-1"></i>
           过期时间
         </label>
         <div class="flex flex-col gap-2">
           <div class="flex items-center gap-2">
-            <Checkbox v-model="neverExpire" binary />
+            <Checkbox v-model="neverExpire" inputId="neverExpire" binary />
             <label for="neverExpire" class="text-sm">永不过期</label>
           </div>
           <DatePicker
             v-if="!neverExpire"
             v-model="expire"
+            aria-label="选择过期时间"
             showTime
             hourFormat="24"
             class="w-full"
@@ -202,22 +261,23 @@ function save() {
         备注
         <InputText v-model="editData.remark" class="w-full" />
       </label>
-      <div class="col-12 flex justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
-        <Button
-          label="取消"
-          icon="pi pi-times"
-          class="p-button-text p-button-secondary"
-          @click="editing = false"
-          :disabled="busy"
-        />
-        <Button
-          label="保存"
-          icon="pi pi-check"
-          class="p-button-success"
-          @click="save"
-          :loading="busy"
-        />
-      </div>
-    </div>
+    </fieldset>
+    <template #footer>
+      <Button
+        label="取消"
+        icon="pi pi-times"
+        class="p-button-text p-button-secondary"
+        @click="editing = false"
+        :disabled="busy"
+      />
+      <Button
+        label="保存"
+        icon="pi pi-check"
+        class="p-button-success"
+        @click="save"
+        :loading="busy"
+        :disabled="!ready"
+      />
+    </template>
   </Dialog>
 </template>

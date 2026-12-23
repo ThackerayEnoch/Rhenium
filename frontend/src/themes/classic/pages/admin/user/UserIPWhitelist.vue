@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import AutoComplete from 'primevue/autocomplete';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
+import InputGroup from 'primevue/inputgroup';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
-import vTooltip from 'primevue/tooltip';
+import ToggleButton from 'primevue/togglebutton';
 import { useIpStrategy } from '@/features/admin/ip';
+import { useAdminActor } from '@/features/admin/requests';
+import type { IpStrategyQuery } from '@/features/admin/api';
 import { formatDate } from '../presentation';
 import UserIPImportBatch from './UserIPImportBatch.vue';
 import UserIpStrategyEditor from './UserIpStrategyEditor.vue';
 import UserIpStrategyDetail from './UserIpStrategyDetail.vue';
-import { useAdminActor } from '@/features/admin/requests';
-import type { IpStrategyQuery } from '@/features/admin/api';
 import {
   getIpModeLabel,
   getIpScopeLabel,
@@ -32,9 +32,7 @@ const canSearch = computed(() => permits('user:view:all'));
 const batch = computed(() => mayWrite.value && (route.query.mode === 'batch' || !canView.value));
 const listActive = computed(() => canView.value && !batch.value);
 const {
-  searchText,
-  userId,
-  userChoice,
+  targetUserId,
   selected,
   userSearch,
   strategy,
@@ -42,31 +40,44 @@ const {
   form: editData,
   neverExpire,
   expire,
+  choosing,
   editing,
+  viewing,
   pendingAction,
   list,
   page,
   filterList,
   goToPage,
-  openUser,
-  queryByInput,
+  openCreate,
+  openRow,
+  clearTarget,
+  chooseTarget,
   searchUsers,
-  edit,
   save,
   confirmAction,
 } = useIpStrategy(() => listActive.value);
-const { loading, error, load: loadData } = strategy;
+
 const { busy } = action;
+const { data: policy, loading: detailLoading, error: detailError } = strategy;
 const suggestions = computed(() => userSearch.data.value?.items ?? []);
-const showDetailDialog = ref(false);
 const keyword = ref('');
-const status = ref<IpStrategyQuery['status']>();
+const status = ref<NonNullable<IpStrategyQuery['status']> | 'all'>('all');
 const statusLabels = { enabled: '启用', disabled: '禁用', expired: '已过期' };
+const statuses = [
+  { value: 'all', label: '全部' },
+  ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
+];
+const families = [
+  { mode: 'ipv4_mode', count: 'ipv4_cidr_count', title: 'IPv4策略', icon: 'pi pi-desktop' },
+  { mode: 'ipv6_mode', count: 'ipv6_cidr_count', title: 'IPv6策略', icon: 'pi pi-globe' },
+] as const;
+
+const target = computed(() => selected.value?.username ?? String(targetUserId.value ?? ''));
 const selectedDetail = computed(() => {
-  const data = strategy.data.value;
+  const data = policy.value;
   if (!data?.updated_at) return;
   return {
-    username: selected.value?.username ?? String(userId.value),
+    username: target.value,
     nickname: selected.value?.nickname,
     ipv4Mode: data.ipv4_mode,
     ipv6Mode: data.ipv6_mode,
@@ -77,202 +88,205 @@ const selectedDetail = computed(() => {
     whitelist: data.whitelist,
   };
 });
-watch(selectedDetail, (detail) => {
-  if (!detail) showDetailDialog.value = false;
-});
-watch(status, () => filterList(keyword.value, status.value));
+
+function search() {
+  filterList(keyword.value, status.value === 'all' ? undefined : status.value);
+}
+watch(status, search);
 </script>
 
 <template>
   <UserIPImportBatch v-if="batch" />
-  <div v-else class="container mx-auto p-4">
-    <!-- 搜索区域 -->
-    <div class="flex flex-wrap gap-4 mb-6 items-center">
-      <div v-if="canView" class="flex gap-2 flex-1 min-w-[200px]">
-        <AutoComplete
-          v-if="canSearch"
-          v-model="userChoice"
-          :suggestions="suggestions"
-          optionLabel="nickname"
-          placeholder="搜索用户名/昵称"
-          class="flex-1"
-          aria-label="搜索用户"
-          @complete="searchUsers($event.query)"
-          @item-select="openUser($event.value.id, $event.value)"
-        />
+  <div v-else-if="listActive" class="w-full min-w-0 p-4">
+    <form
+      class="mb-4 flex min-w-0 flex-wrap items-center gap-2"
+      aria-label="IP 规则工具栏"
+      @submit.prevent="search"
+    >
+      <InputGroup class="w-full sm:w-72">
         <InputText
-          v-else
-          v-model="searchText"
-          placeholder="输入用户 ID"
-          class="flex-1"
-          aria-label="用户 ID"
-          @keydown.enter.prevent="queryByInput"
+          v-model="keyword"
+          maxlength="100"
+          class="min-w-0"
+          placeholder="输入学号或昵称"
+          aria-label="IP 规则关键词"
         />
-        <Button
-          icon="pi pi-search"
-          aria-label="搜索"
-          @click="queryByInput"
-          v-tooltip.top="'搜索'"
-        />
-      </div>
+        <Button type="submit" icon="pi pi-search" aria-label="搜索 IP 规则" />
+      </InputGroup>
+      <Select
+        v-model="status"
+        :options="statuses"
+        optionLabel="label"
+        optionValue="value"
+        aria-label="策略状态"
+        class="w-28"
+      />
       <Button
-        v-if="canView && mayWrite && userId && !strategy.data.value?.updated_at"
+        v-if="mayWrite"
+        type="button"
         label="新增IP规则"
         icon="pi pi-plus"
-        @click="edit"
-        :disabled="loading || !!error"
+        @click="openCreate"
       />
       <Button
-        v-if="canView && userId"
+        type="button"
         label="刷新"
         icon="pi pi-refresh"
-        class="p-button-secondary"
-        @click="loadData"
+        severity="secondary"
+        @click="list.load()"
       />
-    </div>
-
-    <template v-if="listActive">
-      <form
-        class="mb-3 flex flex-wrap items-end gap-3"
-        @submit.prevent="filterList(keyword, status)"
-      >
-        <label class="grid gap-1"
-          >用户名或昵称前缀
-          <InputText v-model="keyword" maxlength="100" />
-        </label>
-        <label class="grid gap-1"
-          >策略状态
-          <select v-model="status" class="rounded border bg-surface-0 p-2">
-            <option :value="undefined">全部</option>
-            <option v-for="(label, value) in statusLabels" :key="value" :value="value">
-              {{ label }}
-            </option>
-          </select>
-        </label>
-        <Button type="submit" label="筛选" />
-      </form>
-      <Button v-if="list.error.value" label="重试列表" text @click="list.load()" />
-      <DataTable
-        :value="list.data.value?.items ?? []"
-        :loading="list.loading.value"
-        paginator
-        lazy
-        :rows="10"
-        :first="(page - 1) * 10"
-        :totalRecords="list.data.value?.total ?? 0"
-        dataKey="user_id"
-        @page="goToPage($event.page + 1)"
-      >
-        <template #empty>没有已保存的 IP 策略。</template>
-        <Column field="user_id" header="用户 ID" />
-        <Column field="username" header="用户名" />
-        <Column field="nickname" header="昵称" />
-        <Column header="IPv4"
-          ><template #body="{ data }">
-            <Tag :severity="getPolicySeverity(data.ipv4_mode)">{{
-              getIpModeLabel(data.ipv4_mode)
-            }}</Tag>
-            <span v-if="data.ipv4_cidr_count"> {{ data.ipv4_cidr_count }} 个 IP</span>
-          </template></Column
-        >
-        <Column header="IPv6"
-          ><template #body="{ data }">
-            <Tag :severity="getPolicySeverity(data.ipv6_mode)">{{
-              getIpModeLabel(data.ipv6_mode)
-            }}</Tag>
-            <span v-if="data.ipv6_cidr_count"> {{ data.ipv6_cidr_count }} 个 IP</span>
-          </template></Column
-        >
-        <Column header="访问区域"
-          ><template #body="{ data }">
-            <Tag :severity="getAreaSeverity(data.ip_scope)">{{
-              getIpScopeLabel(data.ip_scope)
-            }}</Tag>
-          </template></Column
-        >
-        <Column header="状态"
-          ><template #body="{ data }">{{
-            statusLabels[data.status as keyof typeof statusLabels]
-          }}</template></Column
-        >
-        <Column field="remark" header="备注" />
-        <Column header="过期时间"
-          ><template #body="{ data }">{{
-            formatDate(data.expire_at) || '永不过期'
-          }}</template></Column
-        >
-        <Column header="更新时间"
-          ><template #body="{ data }">{{ formatDate(data.updated_at) }}</template></Column
-        >
-        <Column header="操作"
-          ><template #body="{ data }">
-            <Button
-              label="选择规则"
-              :aria-label="'选择规则 ' + data.username"
-              text
-              @click="openUser(data.user_id, data)"
-            /> </template
-        ></Column>
-      </DataTable>
-      <section v-if="userId" class="mt-4 border-t pt-3" aria-label="选定的用户规则">
-        <h2 class="mb-2 font-semibold">{{ selected?.username ?? userId }} 的登录 IP 策略</h2>
-        <p v-if="loading" role="status">正在加载规则…</p>
-        <p v-else-if="!error && !selectedDetail">尚未配置 IP 规则。</p>
-        <div v-if="selectedDetail" class="flex flex-wrap items-center gap-2">
-          <span>{{ selectedDetail.isEnabled ? '启用' : '禁用' }}</span>
-          <span
-            v-if="
-              selectedDetail.isEnabled &&
-              selectedDetail.expireTime &&
-              Date.parse(selectedDetail.expireTime) <= Date.now()
-            "
-            >已过期</span
+    </form>
+    <Button v-if="list.error.value" label="重试列表" text @click="list.load()" />
+    <DataTable
+      v-else
+      :value="list.data.value?.items ?? []"
+      :loading="list.loading.value"
+      paginator
+      lazy
+      size="small"
+      stripedRows
+      :rows="10"
+      :first="(page - 1) * 10"
+      :totalRecords="list.data.value?.total ?? 0"
+      :pt="{
+        tableContainer: {
+          class: 'overflow-x-auto',
+          tabindex: 0,
+          role: 'region',
+          'aria-label': 'IP 规则表格',
+        },
+      }"
+      dataKey="user_id"
+      @page="goToPage($event.page + 1)"
+    >
+      <template #empty>
+        <span v-if="!list.loading.value">没有已保存的 IP 策略。</span>
+      </template>
+      <Column field="username" header="学号" class="min-w-24 [overflow-wrap:anywhere]" />
+      <Column field="nickname" header="昵称" class="min-w-20 [overflow-wrap:anywhere]" />
+      <Column v-for="family in families" :key="family.mode" :header="family.title">
+        <template #body="{ data }">
+          <div class="flex items-center gap-1.5 whitespace-nowrap">
+            <i :class="family.icon" aria-hidden="true" />
+            <Tag
+              :severity="getPolicySeverity(data[family.mode])"
+              :value="getIpModeLabel(data[family.mode])"
+            />
+            <small v-if="data[family.count] || data[family.mode] === 'WHITELIST'"
+              >{{ data[family.count] }} 个 IP</small
+            >
+          </div>
+        </template>
+      </Column>
+      <Column header="登录区域" class="whitespace-nowrap">
+        <template #body="{ data }">
+          <Tag :severity="getAreaSeverity(data.ip_scope)" :value="getIpScopeLabel(data.ip_scope)" />
+        </template>
+      </Column>
+      <Column header="过期时间" class="min-w-24">
+        <template #body="{ data }">
+          <time
+            v-if="data.expire_at"
+            :datetime="data.expire_at"
+            :class="{ 'text-red-500': data.status === 'expired' }"
           >
-          <Button label="查看详情" text @click="showDetailDialog = true" />
-          <Button v-if="mayWrite" label="编辑规则" text @click="edit" />
-          <Button
-            v-if="mayWrite"
-            :label="selectedDetail.isEnabled ? '禁用策略' : '启用策略'"
-            text
-            @click="pendingAction = 'toggle'"
-          />
-          <Button
-            v-if="mayWrite"
-            label="重置为放行"
-            severity="warn"
-            text
-            @click="pendingAction = 'reset'"
-          />
-        </div>
-      </section>
-    </template>
+            {{ formatDate(data.expire_at) }}
+          </time>
+          <span v-else>永不过期</span>
+        </template>
+      </Column>
+      <Column header="状态">
+        <template #body="{ data }">
+          <div class="flex items-center gap-1 whitespace-nowrap">
+            <ToggleButton
+              v-if="mayWrite"
+              :modelValue="data.is_enabled"
+              :disabled="busy"
+              readonly
+              onLabel="启用"
+              offLabel="禁用"
+              size="small"
+              :aria-label="'切换策略状态 · ' + data.username"
+              @click="openRow(data, 'toggle')"
+            />
+            <Tag
+              v-if="!mayWrite || data.status === 'expired'"
+              :severity="
+                data.status === 'enabled'
+                  ? 'success'
+                  : data.status === 'disabled'
+                    ? 'secondary'
+                    : 'warn'
+              "
+              :value="statusLabels[data.status as keyof typeof statusLabels]"
+            />
+          </div>
+        </template>
+      </Column>
+      <Column header="操作">
+        <template #body="{ data }">
+          <div class="flex gap-1">
+            <Button
+              icon="pi pi-eye"
+              :aria-label="'查看详情 · ' + data.username"
+              text
+              size="small"
+              @click="openRow(data, 'view')"
+            />
+            <Button
+              v-if="mayWrite"
+              icon="pi pi-pencil"
+              :aria-label="'编辑规则 · ' + data.username"
+              text
+              size="small"
+              :disabled="busy"
+              @click="openRow(data, 'edit')"
+            />
+            <Button
+              v-if="mayWrite"
+              icon="pi pi-replay"
+              :aria-label="'重置为放行 · ' + data.username"
+              text
+              severity="warn"
+              size="small"
+              :disabled="busy"
+              @click="openRow(data, 'reset')"
+            />
+          </div>
+        </template>
+      </Column>
+    </DataTable>
     <UserIpStrategyEditor
       v-model:editing="editing"
       v-model:never-expire="neverExpire"
       v-model:expire="expire"
       :edit-data="editData"
-      :saved="!!selectedDetail"
-      :target="selected?.username ?? String(userId ?? '')"
+      :choosing="choosing"
+      :can-search="canSearch"
+      :suggestions="suggestions"
+      :target="target"
+      :ready="!!policy && !detailLoading"
+      :target-error="!!detailError"
+      :loading="detailLoading"
       :busy="busy"
+      @search="searchUsers"
+      @choose="chooseTarget"
+      @clear-target="clearTarget"
       @save="save"
     />
-    <UserIpStrategyDetail v-model="showDetailDialog" :selected-detail="selectedDetail" />
+    <UserIpStrategyDetail v-model="viewing" :selected-detail="selectedDetail" />
   </div>
   <Dialog
     :visible="!!pendingAction"
     modal
     header="确认策略状态"
+    :style="{ width: 'min(32rem, 94vw)' }"
     :closable="!busy"
     :closeOnEscape="!busy"
     @update:visible="!$event && (pendingAction = undefined)"
   >
-    <p v-if="pendingAction === 'reset'">
-      重置 {{ selected?.username ?? userId }} 的策略为放行并禁用，保留备注和白名单？
-    </p>
-    <p v-else>
-      {{ selectedDetail?.isEnabled ? '禁用' : '启用' }} {{ selected?.username ?? userId }} 的登录 IP
-      策略？
-    </p>
+    <p v-if="pendingAction === 'reset'">重置 {{ target }} 的策略为放行并禁用，保留备注和白名单？</p>
+    <p v-else>{{ selectedDetail?.isEnabled ? '禁用' : '启用' }} {{ target }} 的登录 IP 策略？</p>
     <template #footer>
       <Button
         label="取消"
@@ -284,67 +298,3 @@ watch(status, () => filterList(keyword.value, status.value));
     </template>
   </Dialog>
 </template>
-
-<style>
-/* 详情项样式 */
-.detail-item {
-  @apply flex items-start gap-2 py-2 border-b border-gray-100 last:border-0;
-}
-
-.detail-label {
-  @apply w-24 text-gray-500 font-medium flex-shrink-0;
-}
-
-.detail-value {
-  @apply flex-1 text-gray-800 break-all;
-}
-
-/* Tag颜色增强 */
-.p-tag-success {
-  @apply bg-green-100 text-green-800 border border-green-300;
-  font-weight: 500;
-}
-
-.p-tag-danger {
-  @apply bg-red-100 text-red-800 border border-red-300;
-  font-weight: 500;
-}
-
-.p-tag-info {
-  @apply bg-blue-100 text-blue-800 border border-blue-300;
-  font-weight: 500;
-}
-
-.p-tag-warning {
-  @apply bg-amber-100 text-amber-800 border border-amber-300;
-  font-weight: 500;
-}
-
-/* IPv4/IPv6 策略列样式 */
-.policy-column {
-  min-width: 140px;
-}
-
-.policy-tag {
-  border-radius: 6px;
-  font-size: 11px;
-  padding: 4px 8px;
-  font-weight: 600;
-  letter-spacing: 0.025em;
-}
-
-/* 自定义DataTable样式 */
-.p-datatable .p-datatable-thead > tr > th {
-  font-weight: 600;
-  color: #374151;
-  background-color: #f9fafb;
-}
-
-.p-datatable .p-datatable-tbody > tr > td {
-  padding: 12px 8px;
-}
-
-.p-datatable .p-datatable-tbody > tr:hover {
-  background-color: #f8fafc;
-}
-</style>

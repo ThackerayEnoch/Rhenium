@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { defaultBulkExpiry, manualBulkExpiry, randomInitialPassword } from './bulkUserSettings';
+import {
+  defaultBulkExpiry,
+  generatorModeOptions,
+  manualBulkExpiry,
+  randomInitialPassword,
+  workbookModeOptions,
+} from './bulkUserSettings';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,4 +38,18 @@ it('supplies exactly ten permitted random characters with both categories', () =
 it('refuses to generate when the secure source is missing', () => {
   vi.stubGlobal('crypto', undefined);
   expect(() => randomInitialPassword()).toThrow('安全生成');
+});
+
+it('reserves the per-row password mode for the account generator', () => {
+  expect(generatorModeOptions.map(({ value }) => value)).toEqual([
+    'RANDOM_ALPHANUMERIC_10',
+    'OWNER_DEFAULT',
+    'CUSTOM_UNIFORM',
+    'MANUAL_PER_ROW',
+  ]);
+  expect(workbookModeOptions.map(({ value }) => value)).toEqual([
+    'RANDOM_ALPHANUMERIC_10',
+    'OWNER_DEFAULT',
+    'CUSTOM_UNIFORM',
+  ]);
 });

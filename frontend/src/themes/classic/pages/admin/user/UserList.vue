@@ -14,6 +14,7 @@ import vTooltip from 'primevue/tooltip';
 import { useAdminUsers } from '@/features/admin/users';
 import CustomToggleButton from './CustomToggleButton.vue';
 import UserCreateDialog from './UserCreateDialog.vue';
+import UserResetPasswordDialog from './UserResetPasswordDialog.vue';
 import UserListRowDetails from './UserListRowDetails.vue';
 import { formatDate } from '../presentation';
 
@@ -37,6 +38,8 @@ const {
   selectedRoleIds,
   nickname,
   newPassword,
+  resetMode,
+  setResetMode,
   expireTime,
   form,
   open,
@@ -54,6 +57,11 @@ const detailUser = computed(() =>
 watch(detailUser, (row) => {
   if (!row) detailId.value = undefined;
 });
+
+function openDetails(id: number, event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+  detailId.value = id;
+}
 
 function onPage(event: { page: number }) {
   page.value = event.page + 1;
@@ -77,15 +85,15 @@ function onPage(event: { page: number }) {
         >
           + 创建
         </button>
-        <span class="flex w-full min-w-0 gap-1 sm:w-64">
+        <InputGroup class="w-full sm:w-72">
           <InputText
             placeholder="输入关键词"
             v-model="content"
             aria-label="用户关键词"
-            class="p-2 w-full min-w-0 rounded-md border border-gray-300"
+            class="min-w-0"
           />
-          <Button type="submit" icon="pi pi-search" aria-label="搜索用户" text />
-        </span>
+          <Button type="submit" icon="pi pi-search" aria-label="搜索用户" />
+        </InputGroup>
       </form>
     </div>
     <div v-if="canView" id="DataTableArea" class="min-w-0">
@@ -204,7 +212,7 @@ function onPage(event: { page: number }) {
                 :aria-label="`查看 ${slotProps.data.username} 的详情`"
                 aria-haspopup="dialog"
                 text
-                @click="detailId = slotProps.data.id"
+                @click="openDetails(slotProps.data.id, $event)"
               />
               <button
                 aria-label="编辑昵称"
@@ -300,56 +308,15 @@ function onPage(event: { page: number }) {
       </div>
     </template>
   </Dialog>
-  <Dialog
-    id="password"
+  <UserResetPasswordDialog
+    v-model:password="newPassword"
     :visible="dialog === 'password'"
-    @update:visible="!$event && close()"
-    header="重设密码"
-    :modal="true"
-    :closable="false"
-    :style="{ width: '90vw', maxWidth: '28rem' }"
-    :breakpoints="{ '640px': '95vw' }"
-    :draggable="false"
-    headerClass="font-bold text-xl border-b-2 border-primary-100 pb-2"
-    class="rounded-lg shadow-xl"
-  >
-    <div class="px-6 py-4">
-      <InputGroup class="flex items-center">
-        <InputGroupAddon class="!bg-primary-400 !border-primary-100">
-          <i class="pi pi-lock text-white"></i>
-        </InputGroupAddon>
-        <InputText
-          v-model="newPassword"
-          placeholder="请输入符合站点要求的新密码"
-          type="password"
-          class="!border-l-0 focus:!ring-primary-100 focus:!border-primary-100 flex-1"
-          autocomplete="new-password"
-        />
-      </InputGroup>
-      <div class="text-gray-500 text-sm mt-3 ml-1">
-        <i class="pi pi-info-circle mr-1"></i>建议包含字母、数字和特殊字符
-      </div>
-    </div>
-    <template #footer>
-      <div class="flex justify-between w-full px-4 pb-4">
-        <Button
-          label="取消"
-          icon="pi pi-times"
-          class="p-button-text text-gray-500 hover:bg-gray-100 px-5"
-          @click="close()"
-          :disabled="busy"
-        />
-        <Button
-          label="确认修改"
-          :loading="busy"
-          :disabled="!newPassword"
-          icon="pi pi-check"
-          class="px-5 bg-primary-500 hover:bg-primary-600 border-none"
-          @click="save"
-        />
-      </div>
-    </template>
-  </Dialog>
+    :mode="resetMode"
+    :busy="busy"
+    @change-mode="setResetMode"
+    @close="close"
+    @save="save"
+  />
   <Dialog
     :visible="dialog === 'roles'"
     @update:visible="!$event && close()"

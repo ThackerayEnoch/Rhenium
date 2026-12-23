@@ -54,6 +54,10 @@ export function bulkResultAccounts(
   return usernames.flatMap((name) => accounts.get(name) ?? []);
 }
 
+export function excelAccountText(value: string) {
+  return /^(?:\s*[=+@-]|[\t\r\n])/.test(value) ? `'${value}` : value;
+}
+
 function downloadExcel(bytes: ArrayBuffer, name: string) {
   const url = URL.createObjectURL(
     new Blob([bytes], {
@@ -176,7 +180,7 @@ export function useBulkUserResult(currentActor: () => AuthUser | null) {
           ...confirmed.map((row) => [
             String(row.id),
             row.username,
-            row.nickname,
+            excelAccountText(row.nickname),
             row.expire_at ?? '',
             row.need_change_password ? '需要' : '无需',
           ]),

@@ -12,6 +12,7 @@ import {
   type AdminUser,
   type IpImport,
   type IpStrategyWrite,
+  type IpStrategyListItem,
   type IpStrategyQuery,
 } from './api';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
@@ -42,8 +43,7 @@ function validId(value: string) {
 export function useIpStrategy(listActive: () => boolean) {
   const { user, permits } = useAdminActor();
   const searchText = ref('');
-  const userId = ref<number>();
-  const userChoice = ref<AdminUser | string>();
+  const targetUserId = ref<number>();
   const selected = ref<Pick<AdminUser, 'username' | 'nickname'>>();
   const page = ref(1);
   const filter = reactive<{ keyword: string; status?: IpStrategyQuery['status'] }>({ keyword: '' });
@@ -57,8 +57,8 @@ export function useIpStrategy(listActive: () => boolean) {
   );
   const userSearch = useAdminQuery(() => listUsers(1, 15, searchText.value.trim()));
   const strategy = useAdminQuery(() => {
-    if (!listActive() || !userId.value) return Promise.resolve(undefined);
-    return getIpStrategy(userId.value);
+    if (!listActive() || !targetUserId.value) return Promise.resolve(undefined);
+    return getIpStrategy(targetUserId.value);
   });
   const action = useAdminAction();
   const form = reactive<{
@@ -81,23 +81,29 @@ export function useIpStrategy(listActive: () => boolean) {
   const expire = ref<Date | null>(null);
   const editing = ref(false);
   const pendingAction = ref<'toggle' | 'reset'>();
-  const validation = ref('');
-  const feedback = ref('');
+  const viewing = ref(false);
+  const choosing = ref(false);
   const notify = useNotify();
-  let requestGeneration = 0;
+  let detailGen = 0;
+
+  function clearTarget() {
+    detailGen += 1;
+    strategy.clear();
+    targetUserId.value = undefined;
+    selected.value = undefined;
+  }
+
   watch(
     [user, listActive, () => permits('whitelist:manage'), () => permits('user:view:all')],
     () => {
-      requestGeneration += 1;
+      action.clear();
+      clearTarget();
       list.clear();
-      strategy.clear();
       userSearch.clear();
-      userId.value = undefined;
-      selected.value = undefined;
-      userChoice.value = undefined;
       editing.value = false;
+      choosing.value = false;
+      viewing.value = false;
       pendingAction.value = undefined;
-      feedback.value = '';
       if (listActive()) void list.load();
     },
     { immediate: true, flush: 'sync' },
@@ -115,95 +121,126 @@ export function useIpStrategy(listActive: () => boolean) {
     if (listActive()) void list.load();
   }
 
-  function openUser(id: number, identity?: Pick<AdminUser, 'username' | 'nickname'>) {
-    if (!listActive() || editing.value || pendingAction.value || action.busy.value) return;
-    userId.value = id;
-    selected.value = identity;
-    feedback.value = '';
-    strategy.clear();
-    void strategy.load();
-  }
-
-  function queryByInput() {
-    validation.value = '';
-    const id = validId(searchText.value);
-    if (userChoice.value && typeof userChoice.value === 'object') {
-      openUser(userChoice.value.id, userChoice.value);
-    } else if (id) {
-      openUser(id);
-    } else {
-      validation.value = '请选择用户或输入有效的用户 ID。';
-      notify.error(validation.value);
-    }
-  }
-
   function searchUsers(value: string) {
     searchText.value = value;
-    if (listActive() && permits('user:view:all')) void userSearch.load();
+    if (listActive() && choosing.value && editing.value && permits('user:view:all'))
+      void userSearch.load();
   }
 
-  function edit() {
-    if (
-      !listActive() ||
-      !permits('whitelist:manage') ||
-      !userId.value ||
-      strategy.loading.value ||
-      strategy.error.value
-    )
+  async function loadTarget(id: number, identity?: Pick<AdminUser, 'username' | 'nickname'>) {
+    const request = ++detailGen;
+    targetUserId.value = id;
+    selected.value = identity;
+    strategy.clear();
+    const loaded = await strategy.loadLatest();
+    return loaded && request === detailGen && targetUserId.value === id && listActive();
+  }
+
+  function openCreate() {
+    if (!listActive() || !permits('whitelist:manage') || action.busy.value) return;
+    clearTarget();
+    choosing.value = true;
+    editing.value = true;
+    viewing.value = false;
+  }
+
+  async function chooseTarget(value: string | AdminUser) {
+    if (!editing.value || !choosing.value || !permits('whitelist:manage') || action.busy.value)
       return;
+    const identity = typeof value === 'string' ? undefined : value;
+    const id = typeof value === 'string' ? validId(value) : value.id;
+    if (!id) {
+      notify.error('请输入有效的用户 ID。');
+      return;
+    }
+    if (await loadTarget(id, identity)) populateForm();
+  }
+
+  async function openRow(row: IpStrategyListItem, intent: 'view' | 'edit' | 'toggle' | 'reset') {
+    if (!listActive() || editing.value || pendingAction.value || action.busy.value) return;
+    if (intent !== 'view' && !permits('whitelist:manage')) return;
+    viewing.value = false;
+    if (!(await loadTarget(row.user_id, row))) return;
+    if (!strategy.data.value?.updated_at) {
+      notify.warn('该用户尚未配置 IP 规则。');
+      void list.load();
+      return;
+    }
+    if (intent === 'view') viewing.value = true;
+    else if (intent === 'edit') {
+      choosing.value = false;
+      populateForm();
+      editing.value = true;
+    } else pendingAction.value = intent;
+  }
+
+  function populateForm() {
     const data = strategy.data.value;
     if (!data) return;
-    form.ipv4Mode = data?.ipv4_mode ?? 'ALLOW_ALL';
-    form.ipv6Mode = data?.ipv6_mode ?? 'ALLOW_ALL';
-    form.ipScope = data?.ip_scope ?? 'ALL';
-    form.ipv4 = splitAddresses(data?.whitelist ?? [], false);
-    form.ipv6 = splitAddresses(data?.whitelist ?? [], true);
-    form.remark = data?.remark;
-    form.enabled = data?.updated_at ? data.is_enabled : true;
-    neverExpire.value = !data?.expire_at;
-    expire.value = data?.expire_at ? new Date(data.expire_at) : null;
+    form.ipv4Mode = data.ipv4_mode;
+    form.ipv6Mode = data.ipv6_mode;
+    form.ipScope = data.ip_scope;
+    form.ipv4 = splitAddresses(data.whitelist, false);
+    form.ipv6 = splitAddresses(data.whitelist, true);
+    form.remark = data.remark;
+    form.enabled = data.updated_at ? data.is_enabled : true;
+    neverExpire.value = !data.expire_at;
+    expire.value = data.expire_at ? new Date(data.expire_at) : null;
     action.error.value = '';
-    editing.value = true;
   }
 
   async function write(body: IpStrategyWrite) {
-    const id = userId.value;
+    const id = targetUserId.value;
     const current = strategy.data.value;
     if (!id || !current || !listActive() || !permits('whitelist:manage') || action.busy.value)
       return;
-    const generation = requestGeneration;
+    const generation = detailGen;
+    const identity = selected.value;
     const condition = current.updated_at
       ? { expected_updated_at: current.updated_at }
       : { create_only: true };
-    let refresh = false;
-    feedback.value = '';
+    let feedback = '';
     const applied = await action.run(async () => {
       try {
         await saveIpStrategy(id, { ...body, ...condition });
-        refresh = true;
       } catch (error) {
-        if (generation !== requestGeneration) return;
-        if (error instanceof ApiError && error.code === 'IP_STRATEGY_VERSION_CONFLICT') {
-          feedback.value = 'IP 策略已变更，已请求刷新；请查看当前规则后重新确认。';
+        if (error instanceof ApiError && error.status === 409) {
+          feedback = 'IP 策略已变更，请核对最新规则后重新确认。';
         } else if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) {
-          feedback.value = '提交结果未知，已请求刷新；请核对当前规则后重新确认。';
-        } else {
-          throw error;
-        }
-        refresh = true;
+          feedback = '提交结果未知，请核对最新规则后重新确认。';
+        } else throw error;
       }
     });
-    if (applied && refresh && generation === requestGeneration && listActive()) {
-      if (feedback.value) notify.warn(feedback.value);
-      else notify.success('IP 策略已保存。');
+    if (!applied || generation !== detailGen || !listActive()) return;
+    pendingAction.value = undefined;
+    void list.load();
+    if (feedback) {
+      const keepEditor = editing.value;
+      notify.warn(feedback);
+      if (await loadTarget(id, identity)) {
+        if (keepEditor && editing.value) populateForm();
+      }
+    } else {
       editing.value = false;
-      pendingAction.value = undefined;
-      strategy.clear();
-      await Promise.all([strategy.load(), list.load()]);
+      clearTarget();
+      notify.success('IP 策略已保存。');
     }
   }
 
+  watch(
+    editing,
+    (isEditing) => {
+      if (!isEditing) {
+        choosing.value = false;
+        clearTarget();
+        userSearch.clear();
+      }
+    },
+    { flush: 'sync' },
+  );
+
   async function save() {
+    if (!editing.value || strategy.loading.value || strategy.error.value) return;
     if (!neverExpire.value && !expire.value) {
       action.error.value = '请选择过期时间。';
       notify.error(action.error.value);
@@ -237,10 +274,7 @@ export function useIpStrategy(listActive: () => boolean) {
   }
 
   return {
-    permits,
-    searchText,
-    userId,
-    userChoice,
+    targetUserId,
     selected,
     userSearch,
     strategy,
@@ -248,18 +282,19 @@ export function useIpStrategy(listActive: () => boolean) {
     form,
     neverExpire,
     expire,
+    choosing,
     editing,
+    viewing,
     pendingAction,
-    feedback,
     list,
     page,
     filterList,
     goToPage,
-    validation,
-    openUser,
-    queryByInput,
+    openCreate,
+    openRow,
+    clearTarget,
+    chooseTarget,
     searchUsers,
-    edit,
     save,
     confirmAction,
   };

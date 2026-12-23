@@ -70,6 +70,8 @@ export function useUserImport() {
     expiryText: string;
     firstChange: boolean;
   }>();
+  const manualPasswords = new Map<number, string>();
+  const manualReady = ref(false);
   const unavailable = ref(false);
   const unknownOutcome = ref(false);
   const notify = useNotify();
@@ -80,11 +82,14 @@ export function useUserImport() {
 
   function clear() {
     revision += 1;
+    manualPasswords.clear();
+    manualReady.value = false;
     result.clear();
     users.value = [];
     visible.value = false;
     preview.value = undefined;
     unknownOutcome.value = false;
+    validation.value = '';
     error.value = '';
   }
 
@@ -104,17 +109,51 @@ export function useUserImport() {
     return '';
   });
 
-  function startPreview(drafts: DraftUser[], options: NonNullable<typeof preview.value>) {
-    if (!permits('user:create') || busy.value) return;
-    clear();
-    users.value = drafts.map((row, index) => ({ ...row, id: index + 1 }));
+  function showPreview(rows: PreviewUser[], options: NonNullable<typeof preview.value>) {
+    users.value = rows;
     preview.value = options;
     validation.value = '';
     visible.value = true;
   }
 
+  function previewGenerator(
+    columns: { names: string; nicknames: string; passwords: string },
+    options: NonNullable<typeof preview.value>,
+  ) {
+    if (!permits('user:create') || busy.value) return false;
+    clear();
+    const manual = options.mode === 'MANUAL_PER_ROW';
+    try {
+      const rows = parseGeneratorLines(
+        columns.names,
+        columns.nicknames,
+        manual ? columns.passwords : undefined,
+        (id, password) => manualPasswords.set(id, password),
+      );
+      manualReady.value = manual;
+      showPreview(rows, options);
+      return true;
+    } catch (reason) {
+      manualPasswords.clear();
+      notify.error(reason instanceof Error ? reason.message : '无法生成账号预览。');
+      return false;
+    }
+  }
+
+  function removePreviewRow(id: number) {
+    if (busy.value) return;
+    manualPasswords.delete(id);
+    users.value = users.value.filter((row) => row.id !== id);
+  }
+
   async function parseFiles(options: NonNullable<typeof preview.value>) {
-    if (!selectedFiles.value.length || parsing.value) return;
+    if (
+      !selectedFiles.value.length ||
+      parsing.value ||
+      busy.value ||
+      options.mode === 'MANUAL_PER_ROW'
+    )
+      return;
     parsing.value = true;
     validation.value = '';
     const files = [...selectedFiles.value];
@@ -132,7 +171,11 @@ export function useUserImport() {
         }
       }
       if (attempt !== revision || !permits('user:create')) return;
-      startPreview(drafts, options);
+      clear();
+      showPreview(
+        drafts.map((row, index) => ({ ...row, id: index + 1 })),
+        options,
+      );
       uploadedFiles.value = files;
       selectedFiles.value = [];
     } finally {
@@ -148,6 +191,7 @@ export function useUserImport() {
       batchError.value ||
       busy.value ||
       unknownOutcome.value ||
+      (options.mode === 'MANUAL_PER_ROW' && !manualReady.value) ||
       !permits('user:create')
     )
       return;
@@ -160,15 +204,22 @@ export function useUserImport() {
     let confirmed: Awaited<ReturnType<typeof importUsers>> | undefined;
     const names: string[] = [];
     const ok = await run(async () => {
-      const items = users.value.map(({ id: _id, ...row }) => {
-        const username = row.username.trim().toLowerCase();
-        names.push(username);
-        if (options.mode !== 'RANDOM_ALPHANUMERIC_10') return { ...row, username };
-        const password = randomInitialPassword();
-        result.rememberRandom(username, password);
-        return { ...row, username, password };
-      });
       try {
+        const items = users.value.map(({ id, ...row }) => {
+          const username = row.username.trim().toLowerCase();
+          names.push(username);
+          if (options.mode === 'MANUAL_PER_ROW') {
+            const password = manualPasswords.get(id);
+            if (!password) throw new Error('手动密码已清空。');
+            return { ...row, username, password };
+          }
+          if (options.mode !== 'RANDOM_ALPHANUMERIC_10') return { ...row, username };
+          const password = randomInitialPassword();
+          result.rememberRandom(username, password);
+          return { ...row, username, password };
+        });
+        manualPasswords.clear();
+        manualReady.value = false;
         confirmed = await importUsers({
           items,
           default_expire_at: options.expiry?.toISOString(),
@@ -184,7 +235,14 @@ export function useUserImport() {
             unknownOutcome.value = true;
           }
         }
+        if (reason instanceof ApiError)
+          throw new ApiError(reason.status, reason.code, reason.traceId);
         throw reason;
+      } finally {
+        if (attempt === revision) {
+          manualPasswords.clear();
+          manualReady.value = false;
+        }
       }
     });
     if (ok && attempt === revision && permits('user:create') && confirmed) {
@@ -227,7 +285,9 @@ export function useUserImport() {
     batchError,
     unavailable,
     unknownOutcome,
-    startPreview,
+    manualReady,
+    previewGenerator,
+    removePreviewRow,
     parseFiles,
     save,
     closePreview,
@@ -235,10 +295,35 @@ export function useUserImport() {
   };
 }
 
-export function userGenerationDraft(names: string, nicknames: string): DraftUser[] {
-  const nick = nicknames.split(/\r?\n/);
-  return names.split(/\r?\n/).flatMap((line, index) => {
-    const username = line.trim();
-    return username ? [{ username, nickname: nick[index]?.trim() || undefined }] : [];
-  });
+function splitGeneratorColumn(value: string) {
+  return value.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n');
+}
+
+export function parseGeneratorLines(
+  names: string,
+  nicknames: string,
+  passwords?: string,
+  rememberPassword?: (rowId: number, password: string) => void,
+): PreviewUser[] {
+  const usernames = splitGeneratorColumn(names);
+  const nick = splitGeneratorColumn(nicknames);
+  const manual = passwords === undefined ? [] : splitGeneratorColumn(passwords);
+  const length = Math.max(usernames.length, nick.length, manual.length);
+  const rows: PreviewUser[] = [];
+  for (let index = 0; index < length; index += 1) {
+    const id = index + 1;
+    const username = usernames[index]?.trim();
+    const nickname = nick[index]?.trim() || undefined;
+    const password = manual[index] ?? '';
+    if (!username) {
+      if (nickname || password.trim()) throw new Error(`第 ${id} 行缺少用户名。`);
+      continue;
+    }
+    if (passwords !== undefined && !password.trim()) throw new Error(`第 ${id} 行缺少密码。`);
+    if (rows.length === batchLimit) throw new Error(`第 ${id} 行超过每批 500 个账号的上限。`);
+    rows.push({ id, username, nickname });
+    if (passwords !== undefined) rememberPassword?.(id, password);
+  }
+  if (!rows.length) throw new Error('第 1 行缺少用户名，每批至少需要一个账号。');
+  return rows;
 }

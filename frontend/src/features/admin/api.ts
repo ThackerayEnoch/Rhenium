@@ -14,6 +14,8 @@ export type IpStrategyListItem = Schemas['IpStrategyListItemDto'];
 export type IpStrategyQuery = NonNullable<operations['list_ip_strategies']['parameters']['query']>;
 export type IpStrategyWrite = Schemas['UpsertUserIpStrategyRequest'];
 export type IpImport = Schemas['BatchIpStrategyImportRequest'];
+export type OnlineUser = Schemas['OnlineUserDto'];
+export type OnlineUsersPage = Schemas['OnlineUsersPageDto'];
 export type LoginLogQuery = NonNullable<operations['list_login_logs']['parameters']['query']>;
 
 function required<T>(data: T | null | undefined) {
@@ -129,7 +131,7 @@ export async function importIpStrategies(body: IpImport) {
   return required(unwrap(await apiClient.POST('/api/admin/ip-strategies/import', { body })));
 }
 
-export async function listOnlineUsers(page: number, size: number) {
+export async function listOnlineUsers(page: number, size: number): Promise<OnlineUsersPage> {
   return required(
     unwrap(
       await apiClient.GET('/api/admin/online-users', {

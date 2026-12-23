@@ -5,12 +5,27 @@ import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 
 export function useOnlineUsers() {
   const notify = useNotify();
-  const { permits } = useAdminActor();
+  const { user, permits } = useAdminActor();
   const page = ref(1);
   const pageSize = ref(10);
   const query = useAdminQuery(() => listOnlineUsers(page.value, pageSize.value));
   const action = useAdminAction();
-  watch([page, pageSize], query.load, { immediate: true });
+  const canView = computed(() => permits('online:view'));
+  watch(
+    [user, canView],
+    () => {
+      query.clear();
+      action.clear();
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    [page, pageSize, user, canView],
+    () => {
+      if (canView.value) void query.load();
+    },
+    { immediate: true },
+  );
 
   async function disconnect(id: number) {
     if (!permits('online:delete')) return;
@@ -21,7 +36,7 @@ export function useOnlineUsers() {
     }
   }
 
-  return { permits, page, pageSize, query, action, disconnect };
+  return { permits, page, pageSize, query, action, disconnect, canView };
 }
 
 export function useLoginLogs() {

@@ -7,7 +7,7 @@ import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import type { useBulkUserResult } from '@/features/admin/bulkUserResult';
 
-const props = defineProps<{ result: ReturnType<typeof useBulkUserResult> }>();
+const props = defineProps<{ result: ReturnType<typeof useBulkUserResult>; inline?: boolean }>();
 const { accounts, randomAvailable, busy, message, error, clear, deliver } = props.result;
 const confirming = ref(false);
 
@@ -38,7 +38,30 @@ watch(
 </script>
 
 <template>
+  <div v-if="inline && randomAvailable" class="px-4 pb-4">
+    <Button
+      label="下载随机初始值 Excel"
+      severity="warn"
+      :disabled="busy"
+      @click="confirming = true"
+    />
+  </div>
   <Dialog
+    v-if="inline"
+    :visible="confirming && randomAvailable"
+    modal
+    header="下载随机初始值 Excel"
+    :style="{ width: 'min(32rem, 94vw)' }"
+    @update:visible="!$event && (confirming = false)"
+  >
+    <p>下载文件含可读取的随机初始值。请通过受限渠道交付并及时清理副本。</p>
+    <template #footer>
+      <Button label="取消下载" text @click="confirming = false" />
+      <Button label="确认下载随机初始值" severity="danger" @click="confirmDownload" />
+    </template>
+  </Dialog>
+  <Dialog
+    v-else
     :visible="!!accounts"
     @update:visible="!$event && clear()"
     modal
