@@ -16,60 +16,64 @@ The classic administration entry MUST link to an implemented page available to t
 - **AND** a signed-in user without the required read or creation permission sees the forbidden surface
 
 ### Requirement: Administrative account actions respect existing authorization and credentials
-
-The interface MUST allow authorized listing, creation, lifecycle changes and role actions using current contracts. Sensitive actions require confirmation and show server results. Spreadsheet import and account generation MUST share the same three initialization modes and review the batch before submission.
+The interface MUST allow authorized listing, creation, lifecycle changes, and role actions using current contracts. Sensitive actions require confirmation; password reset MUST offer a zero-secret server-default confirmation mode requiring explicit admin confirmation. Spreadsheet import MUST integrate PrimeVue controls inside the upload card; account generation MUST offer random, fixed, uniform, and line-bound per-row manual modes with confirmed-only metadata copy/export.
 
 #### Scenario: Bulk creation generates a random initial value for each row
-
 - **WHEN** a permitted operator selects random mode and confirms a valid spreadsheet or account preview
 - **THEN** the browser uses its secure random source to generate each initial value for submission, without exposing values in preview
 - **AND** the successful response confirms the created identities for matching within the current result
 
 #### Scenario: A user can view the permission catalog
-
 - **WHEN** an authorized reader opens the permission catalog
 - **THEN** the interface shows the real permissions and does not expose catalog mutations
 
 #### Scenario: The bulk workflow prepares a uniform value
-
 - **WHEN** a permitted operator chooses custom-uniform or the approved Owner-default mode
 - **THEN** the custom form masks the shared input or the browser submits only the fixed mode selection
 - **AND** the preview exposes mode, expiry and first-change status without credential text
 
-### Requirement: Audit and IP strategy pages use the existing scoped queries
+#### Scenario: Per-row manual password mode validates rows without exposing credentials in preview
+- **WHEN** a permitted operator chooses manual per-row mode in the 3-column batch generator (never exposed on spreadsheet import)
+- **THEN** the parser pairs all columns strictly by original 1-based line number (handling CRLF, trailing newline, and middle blank lines while rejecting orphan/missing passwords and >500 rows with zero requests), stores passwords in an isolated transient map outside preview objects, forbids username renaming in manual preview, and clears credentials on submit, failure, unknown outcome, cancel, mode switch, route leave, or session change
+- **AND** copy JSON and export Excel actions remain disabled until batch creation is confirmed and export only non-secret confirmed metadata isolated from random-mode credential export
 
-The interface MUST expose login logs, online sessions and per-user IP strategy through current permissions and paging. IP strategy readers MUST be able to page through saved policies, filter by keyword and status, and select a row to view detail. IP batches MUST present parsed results before submission.
+#### Scenario: Admin selects server fixed initial password for confirmation during password reset
+- **WHEN** an authorized admin clicks「设置为初始密码」in the reset-password dialog
+- **THEN** the dialog enters a non-secret pending state indicating server-configured initial password reset with forced first change and fires ZERO requests, with no shared password or reversible encoding in browser artifacts, DOM, requests, responses, logs, or screenshots
+- **AND** clicking「确认修改」sends `reset_password_mode = OWNER_DEFAULT` once, canceling or switching target clears the state, and `INITIAL_PASSWORD_MODE_UNAVAILABLE` fails safely without modifying the user
+
+### Requirement: Audit and IP strategy pages use the existing scoped queries
+The interface MUST expose login logs, online sessions (showing `nickname`, global `online_admin_count`, and clamped severity-colored TTL progress bars), and full-width per-user IP strategy management (single PrimeVue toolbar and compact 8-column table with version-checked inline view/edit/toggle/reset actions, no delete endpoint) through current permissions and paging. IP batches MUST present parsed results before submission.
 
 #### Scenario: The IP strategy preview contains server errors
-
 - **WHEN** batch parsing reports invalid rows
 - **THEN** those rows display their validation errors and the operator can correct the input before confirming
 
 #### Scenario: Listing, selecting and modifying strategies honor independent permissions
-
 - **WHEN** a reader opens the page without write permission
-- **THEN** the reader can page, filter and inspect saved policies without write controls
+- **THEN** the reader can page, filter via PrimeVue Select, and inspect saved policies via inline view controls across the full admin width without write controls
 - **AND** broad user search is enabled only with `user:view:all`
 - **AND** a user with only `whitelist:manage` can reach the batch branch without the page firing read operations that require `whitelist:view`
 
 #### Scenario: A previously unconfigured IP strategy was just created by another operator
-
 - **WHEN** the page submits an explicit create-only write based on no saved strategy and receives a 409
 - **THEN** it reloads the saved strategy and requires a fresh confirmation before any update
 
-### Requirement: The administrative user list provides all existing display fields
+#### Scenario: Online users page displays nickname, global admin count, and TTL progress bar
+- **WHEN** an authorized operator views `/admin/users/online`
+- **THEN** the top cards show total online users and global `online_admin_count`, each row displays `nickname`, and the remaining-time column renders a clamped PrimeVue `ProgressBar` colored red (`<300s`), orange (`<900s`), or green (`>=900s`) based on `ttl_secs / token_ttl_secs`
+- **AND** request failure renders a retry action distinct from the empty state
 
-The list or row detail MUST make every existing `AdminUserDto` display field available to `user:view:all` readers while preserving current server search and pagination and independent mutation guards.
+### Requirement: The administrative user list provides all existing display fields
+The user list MUST use a PrimeVue `InputGroup` search bar and a PrimeVue-styled row detail dialog (`Avatar`, `Tag`, structured sections) exposing every `AdminUserDto` display field to `user:view:all` readers while preserving server search, pagination, and independent mutation guards.
 
 #### Scenario: A reader inspects a populated row at a narrow viewport
-
 - **WHEN** a reader uses a 320-pixel or 375-pixel viewport or keyboard-only navigation to inspect a row with long values
-- **THEN** the reader can inspect id, username, nickname, email, student number, avatar URL, school, major, real name, signature, initialization, disabled state, expiry, creation, update and last successful login timestamps, and each role's name and code
+- **THEN** the reader can inspect id, username, nickname, email, student number, avatar URL, school, major, real name, signature, initialization, disabled state, expiry, creation, update and last successful login timestamps, and each role's name and code inside the PrimeVue-styled dialog
 - **AND** long values are readable without hover or page-wide horizontal scrolling and closing row details restores focus
 
 #### Scenario: The results contain missing values or the operator changes the search
-
-- **WHEN** a reader changes a query or inspects a record with absent profile values, avatar, roles, expiry or last successful login
+- **WHEN** a reader changes a query via the `InputGroup` search bar or inspects a record with absent profile values, avatar, roles, expiry or last successful login
 - **THEN** search resets to the first server page and distinguishes empty results from loading or error
 - **AND** missing values have explicit accessible labels and text state distinguishes disabled, expired and first-change flags
 
