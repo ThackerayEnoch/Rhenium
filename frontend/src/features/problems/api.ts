@@ -5,6 +5,7 @@ import { unwrap } from '@/api/errors';
 export type ProblemListItem = components['schemas']['ProblemListItemDto'];
 export type ProblemPage = components['schemas']['ProblemPageDto'];
 export type ProblemDetail = components['schemas']['ProblemDetailDto'];
+export type ProblemStatistics = components['schemas']['ProblemStatisticsDto'];
 export type ProblemExample = components['schemas']['ProblemExampleDto'];
 export type ProblemTag = components['schemas']['TagDto'];
 
@@ -40,6 +41,12 @@ export async function listProblems(query: ProblemListQuery): Promise<ProblemPage
 export async function getProblem(id: number): Promise<ProblemDetail> {
   return requireData(
     unwrap<ProblemDetail>(await apiClient.GET('/api/problems/{id}', { params: { path: { id } } })),
+  );
+}
+
+export async function getProblemStatistics(id: number): Promise<ProblemStatistics> {
+  return requireData(
+    unwrap(await apiClient.GET('/api/problems/{id}/statistics', { params: { path: { id } } })),
   );
 }
 

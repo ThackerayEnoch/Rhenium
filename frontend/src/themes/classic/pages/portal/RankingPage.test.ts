@@ -1,0 +1,134 @@
+import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
+import { createApp, type App } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import PrimeVue from 'primevue/config';
+import ToastService from 'primevue/toastservice';
+import type { RankingPage as Ranking } from '@/features/portal/api';
+import RankingPage from './RankingPage.vue';
+
+const fetchRanking = vi.hoisted(() => {
+  const mock = vi.fn<(request: Request) => Promise<Response>>();
+  vi.stubGlobal('fetch', mock);
+  return mock;
+});
+
+let app: App | undefined;
+let root: HTMLElement | undefined;
+
+afterEach(() => {
+  app?.unmount();
+  root?.remove();
+  fetchRanking.mockReset();
+});
+
+afterAll(() => vi.unstubAllGlobals());
+
+function deferredResponse() {
+  let resolve: (result: Response) => void = () => {};
+  let reject: (reason: Error) => void = () => {};
+  const promise = new Promise<Response>((release, fail) => {
+    resolve = release;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+function rankResponse(page: number, total = 60) {
+  const row = {
+    rank: (page - 1) * 20 + 1,
+    id: page,
+    username: `candidate_${page}`,
+    nickname: `Candidate ${page}`,
+    avatar_url: page === 1 ? '/api/uploads/avatar/candidate.png' : null,
+    solved_count: 9,
+    submission_count: 20,
+    ac_count: 10,
+    last_solved_at: '2026-12-20T10:00:00Z',
+    roles: [{ code: 'sysadmin', name: '管理员' }],
+    is_admin: true,
+  };
+  const data: Ranking = { items: [row], total, page, page_size: 20 };
+  return Response.json({ code: 'OK', data });
+}
+
+async function mountRanking() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/ranking', component: RankingPage },
+      { path: '/users/:userId', component: { render: () => null } },
+    ],
+  });
+  await router.push('/ranking');
+  const page = document.createElement('div');
+  root = page;
+  document.body.append(page);
+  app = createApp(RankingPage).use(router).use(PrimeVue).use(ToastService);
+  const toast = vi.spyOn(app.config.globalProperties.$toast, 'add');
+  app.mount(page);
+  return { page, router, toast };
+}
+
+function selectPage(page: HTMLElement, target: number) {
+  const button = [...page.querySelectorAll<HTMLButtonElement>('.p-paginator-page')].find(
+    (control) => control.textContent?.trim() === String(target),
+  );
+  if (!button) throw new Error(`Missing page ${target}`);
+  button.click();
+}
+
+it('renders ranked public profiles and metrics with PrimeVue without legacy role badges', async () => {
+  fetchRanking.mockResolvedValueOnce(rankResponse(1));
+  const { page } = await mountRanking();
+  expect(page.querySelector('.p-skeleton')).not.toBeNull();
+  await vi.waitFor(() =>
+    expect(page.querySelector('.p-datatable tbody')?.textContent).toContain('Candidate 1'),
+  );
+  expect(page.querySelector('tbody .p-tag .pi-trophy')).not.toBeNull();
+  expect(page.querySelector('a[href="/users/1"] .p-avatar img')).not.toBeNull();
+  expect(page.querySelector('tbody [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe(
+    '50',
+  );
+  expect(page.querySelector('time')?.dateTime).toBe('2026-12-20T10:00:00Z');
+  expect(page.textContent).not.toMatch(/角色|管理员|sysadmin/);
+});
+
+it.each(['success', 'error', 'while page 3 loads'])(
+  'ignores a superseded page 2 response (%s)',
+  async (outcome) => {
+    const second = deferredResponse();
+    const third = deferredResponse();
+    fetchRanking
+      .mockResolvedValueOnce(rankResponse(1))
+      .mockReturnValueOnce(second.promise)
+      .mockReturnValueOnce(third.promise);
+    const { page, router, toast } = await mountRanking();
+    await vi.waitFor(() => expect(page.textContent).toContain('Candidate 1'));
+    selectPage(page, 2);
+    await vi.waitFor(() => expect(fetchRanking).toHaveBeenCalledTimes(2));
+    selectPage(page, 3);
+    await vi.waitFor(() => expect(fetchRanking).toHaveBeenCalledTimes(3));
+    expect(router.currentRoute.value.fullPath).toBe('/ranking?page=3');
+    expect(page.querySelector('section')?.getAttribute('aria-busy')).toBe('true');
+
+    if (outcome !== 'while page 3 loads') {
+      third.resolve(rankResponse(3));
+      await vi.waitFor(() => expect(page.textContent).toContain('Candidate 3'));
+    }
+    if (outcome === 'error') second.reject(new Error('Stale page 2 failure'));
+    else second.resolve(rankResponse(2, 1)); // This would redirect the current page to 1.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (outcome === 'while page 3 loads') {
+      expect(page.querySelector('section')?.getAttribute('aria-busy')).toBe('true');
+      third.resolve(rankResponse(3));
+      await vi.waitFor(() => expect(page.textContent).toContain('Candidate 3'));
+    }
+
+    expect(router.currentRoute.value.fullPath).toBe('/ranking?page=3');
+    expect(page.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
+    expect(page.querySelector('tbody')?.textContent).toContain('Candidate 3');
+    expect(page.textContent).not.toMatch(/Candidate 2|重试/);
+    expect(toast).not.toHaveBeenCalled();
+    expect(fetchRanking).toHaveBeenCalledTimes(3);
+  },
+);

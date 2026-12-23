@@ -7,6 +7,7 @@ import ToastService from 'primevue/toastservice';
 import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
 import { createAuthSession } from '@/features/auth/session';
+import type { SubmissionStatus } from '@/features/submissions/api';
 import {
   createSubmissionWorkspace,
   submissionWorkspaceKey,
@@ -90,15 +91,79 @@ async function mountSubmission(languages: readonly { id: number; name: string }[
     await vi.waitFor(() => expect(button(container, '提交解答').disabled).toBe(false));
     button(container, '提交解答').click();
   }
-  return { page: container, toast };
+  return { page: container, toast, workspace };
 }
 
 afterEach(() => {
   app?.unmount();
   root?.remove();
   disposeWorkspace?.();
+  vi.useRealTimers();
   fetchResponse.mockReset();
   vi.restoreAllMocks();
+});
+
+it.each([
+  {
+    name: 'legacy lower bound and equal-value upgrade',
+    updates: [
+      [null, 3, 5, '3 / 5'],
+      [null, 3, 5, '3 / 5'],
+      [3, 3, 5, '3 / 5'],
+      [4, 3, 5, '4 / 5'],
+    ] as const,
+  },
+  {
+    name: 'existing completed count and merged legacy advance',
+    updates: [
+      [2, 1, 5, '2 / 5'],
+      [2, 1, 5, '2 / 5'],
+      [3, 3, 5, '3 / 5'],
+    ] as const,
+  },
+  {
+    name: 'missing total and explicit zero',
+    updates: [
+      [0, null, null, '0'],
+      [null, 1, null, '1'],
+    ] as const,
+  },
+])('shows testcase progress for $name', async ({ updates }) => {
+  // The first two sequences match the status responses in part2_stats_and_progress.rs.
+  vi.useFakeTimers();
+  const statuses = vi.fn<() => SubmissionStatus>();
+  for (const [completed_cases, passed_cases, total_cases] of updates) {
+    statuses.mockReturnValueOnce({
+      submit_id: 15,
+      status: 7,
+      updated_at: 1,
+      completed_cases,
+      passed_cases,
+      total_cases,
+    });
+  }
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/system/feature-policy') {
+      return Response.json({ code: 'OK', data: { allow_submission: true } });
+    }
+    if (pathname === '/api/submissions/15/status') {
+      return Response.json({ code: 'OK', data: statuses() });
+    }
+    throw new Error(`Unexpected request: ${pathname}`);
+  });
+  const { workspace } = await mountSubmission([cpp11], false);
+  const draft = workspace.open(9);
+  if (!draft) throw new Error('Missing authenticated submission draft');
+  draft.result = { submit_id: 15, status: 7 };
+  draft.resultOpen = true;
+  for (const [index, [, , , display]] of updates.entries()) {
+    if (index > 0) await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => {
+      expect(statuses).toHaveBeenCalledTimes(index + 1);
+      expect(editorDialog().textContent).toContain(`已运行 ${display} 个测试点`);
+    });
+  }
 });
 
 afterAll(() => vi.unstubAllGlobals());

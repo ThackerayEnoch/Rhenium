@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
-import { getLineup } from '@/features/contests/api';
+import { getLineup, type ContestLineupEntry } from '@/features/contests/api';
 import { useContestResource } from '@/features/contests/resource';
 import { attemptStatusTag } from '../../shared/attemptStatus';
 import { sequenceLabel } from './presentation';
 const { contestId } = defineProps<{ contestId: number }>();
+const emit = defineEmits<{ inspect: [problem?: ContestLineupEntry] }>();
 const {
   data: problems,
   loading,
@@ -19,6 +20,16 @@ const {
   computed(() => contestId),
   () => getLineup(contestId),
 );
+
+watch(problems, (rows) => emit('inspect', rows?.[0]), { immediate: true });
+
+function inspectRow(event: Event) {
+  if (!(event.target instanceof Element)) return;
+  const row = event.target.closest('tbody > tr');
+  if (!(row instanceof HTMLTableRowElement)) return;
+  const problem = problems.value?.[row.sectionRowIndex];
+  if (problem) emit('inspect', problem);
+}
 </script>
 
 <template>
@@ -32,6 +43,9 @@ const {
       tableStyle="min-width: 50rem"
       :rows="30"
       lazy
+      @mouseover="inspectRow"
+      @click="inspectRow"
+      @focusin="inspectRow"
     >
       <Column field="status" style="text-align: center">
         <template #header>

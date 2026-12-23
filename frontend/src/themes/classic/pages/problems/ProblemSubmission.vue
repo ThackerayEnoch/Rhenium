@@ -48,6 +48,9 @@ const languageOptions = computed(() =>
   problem.languages.map((language) => ({ ...language, label: formatLanguageName(language.name) })),
 );
 const submissionStatus = computed(() => draft.value?.result);
+const completedCases = computed(
+  () => submissionStatus.value?.completed_cases ?? submissionStatus.value?.passed_cases,
+);
 const showStatusDialog = computed({
   get: () => draft.value?.resultOpen ?? false,
   set: (value) => {
@@ -312,6 +315,17 @@ watch(
         >
           <Button v-if="pollingError" label="重试获取状态" outlined @click="retry" />
           <ProgressSpinner v-else style="width: 50px; height: 50px" strokeWidth="4" />
+          <span
+            v-if="completedCases != null"
+            class="mt-2 text-sm text-gray-600 dark:text-gray-300"
+            role="status"
+          >
+            {{
+              submissionStatus.total_cases == null
+                ? `已运行 ${completedCases} 个测试点`
+                : `已运行 ${completedCases} / ${submissionStatus.total_cases} 个测试点`
+            }}
+          </span>
           <span
             v-if="submissionStatus.queue_ahead != null"
             class="mt-2 text-gray-500 dark:text-gray-400 text-sm"

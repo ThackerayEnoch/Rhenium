@@ -5,8 +5,11 @@ import Button from 'primevue/button';
 import ProgressBar from 'primevue/progressbar';
 import ProgressSpinner from 'primevue/progressspinner';
 import { useNotify } from '@/shared/notify';
+import type { ContestLineupEntry } from '@/features/contests/api';
 import { useContest } from '@/features/contests/contest';
+import { useContestStatistics } from '@/features/problems/statistics';
 import AccessDenied from '../../components/AccessDenied.vue';
+import VerdictStatisticsCard from '../../components/VerdictStatisticsCard.vue';
 import StatusIndex from '../submissions/StatusIndex.vue';
 import IntroComponent from './IntroComponent.vue';
 import JoinHomeworkComponent from './JoinHomeworkComponent.vue';
@@ -14,12 +17,19 @@ import ProblemsComponent from './ProblemsComponent.vue';
 import RankingComponent from './RankingComponent.vue';
 import NotificationComponent from './NotificationComponent.vue';
 import ClarificationsComponent from './ClarificationsComponent.vue';
-import { accessLabel, contestTime, formatContestTime, useDisplayClock } from './presentation';
+import {
+  accessLabel,
+  contestTime,
+  formatContestTime,
+  sequenceLabel,
+  useDisplayClock,
+} from './presentation';
 
 const route = useRoute();
 const notify = useNotify();
 const {
   data: homework,
+  id,
   loading,
   failure,
   reload,
@@ -44,6 +54,15 @@ const tabForPage = {
 } as const;
 const selectedTab = computed(
   () => tabForPage[route.meta.pageId as keyof typeof tabForPage] ?? 'intro',
+);
+const statisticsContestId = computed(() =>
+  selectedTab.value === 'problems' && openContent.value && !offerJoin.value ? id.value : undefined,
+);
+const inspectedProblem = ref<ContestLineupEntry>();
+watch(statisticsContestId, () => (inspectedProblem.value = undefined), { flush: 'sync' });
+const problemStatistics = useContestStatistics(() => statisticsContestId.value);
+const inspectedStatistics = computed(() =>
+  problemStatistics.value?.find((row) => row.problem_id === inspectedProblem.value?.problem_id),
 );
 const now = useDisplayClock();
 const receivedAt = ref(Date.now());
@@ -372,38 +391,44 @@ function getProgressBarColor(accuracy: number) {
           </RouterLink>
         </div>
       </div>
-      <!--导航栏-->
       <div class="flex" style="align-items: flex-start">
         <div
           v-if="selectedTab == 'intro' || selectedTab == 'problems'"
-          class="w-[25%] p-6 my-3 flex bg-white shadow-lg felx flex-col dark:bg-gray-800 mr-3"
+          class="w-[25%] min-w-0 my-3 mr-3"
         >
-          <div class="flex justify-between items-center m-2">
-            <span>比赛编号</span>
-            <span>{{ homework.id }}</span>
+          <div class="p-6 flex flex-col bg-white shadow-lg dark:bg-gray-800">
+            <div class="flex justify-between items-center m-2">
+              <span>比赛编号</span>
+              <span>{{ homework.id }}</span>
+            </div>
+            <div class="flex justify-between items-center m-2">
+              <span>比赛权限</span>
+              <span>{{ accessLabel[homework.access_mode] }}赛</span>
+            </div>
+            <div class="flex justify-between items-center m-2">
+              <span>完成题数</span>
+              <span>{{ homework.solved_count }}</span>
+            </div>
+            <div class="flex justify-between items-center m-2">
+              <span>总题目数</span>
+              <span>{{ homework.problem_count }}</span>
+            </div>
+            <div class="flex justify-between items-center m-2">
+              <span>作者</span>
+              <span>{{ homework.creator_nickname || homework.creator_username }}</span>
+            </div>
+            <div class="flex justify-between items-center m-2">
+              <span>最近更新</span>
+              <span>{{ formatContestTime(homework.updated_at) }}</span>
+            </div>
           </div>
-          <div class="flex justify-between items-center m-2">
-            <span>比赛权限</span>
-            <span>{{ accessLabel[homework.access_mode] }}赛</span>
-          </div>
-          <div class="flex justify-between items-center m-2">
-            <span>完成题数</span>
-            <span>{{ homework.solved_count }}</span>
-          </div>
-          <div class="flex justify-between items-center m-2">
-            <span>总题目数</span>
-            <span>{{ homework.problem_count }}</span>
-          </div>
-          <div class="flex justify-between items-center m-2">
-            <span>作者</span>
-            <span>{{ homework.creator_nickname || homework.creator_username }}</span>
-          </div>
-          <div class="flex justify-between items-center m-2">
-            <span>最近更新</span>
-            <span>{{ formatContestTime(homework.updated_at) }}</span>
-          </div>
+          <VerdictStatisticsCard
+            v-if="selectedTab === 'problems' && inspectedProblem"
+            class="mt-4"
+            :statistics="inspectedStatistics"
+            :title="`${sequenceLabel(inspectedProblem.display_seq)}. ${inspectedProblem.title}`"
+          />
         </div>
-        <!--作业信息小窗-->
         <div
           class="w-full p-6 ml-0 my-3 flex bg-white shadow-lg flex flex-col dark:bg-gray-800 overflow-x-auto"
         >
@@ -416,6 +441,7 @@ function getProgressBarColor(accuracy: number) {
               v-if="selectedTab === 'problems'"
               :key="homework.id"
               :contest-id="homework.id"
+              @inspect="inspectedProblem = $event"
             />
             <RankingComponent
               v-else-if="selectedTab === 'ranking'"

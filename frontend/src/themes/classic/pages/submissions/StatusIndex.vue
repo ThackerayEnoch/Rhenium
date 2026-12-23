@@ -7,7 +7,9 @@ import DataTable from 'primevue/datatable';
 import Paginator from 'primevue/paginator';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { useSubmissionCatalog, useSubmissionLanguages } from '@/features/submissions/catalog';
+import type { Submission } from '@/features/submissions/api';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
+import { sequenceLabel } from '../contests/presentation';
 import {
   formatLength,
   formatMemory,
@@ -35,6 +37,15 @@ const {
   reload,
 } = useSubmissionCatalog(contestId);
 const { languageName } = useSubmissionLanguages();
+
+function problemLabel(row: Submission) {
+  const sequence = contestId === undefined ? undefined : contestSequence.value.get(row.problem_id);
+  const prefix =
+    sequence === undefined
+      ? row.problem_display_id?.trim() || String(row.problem_id)
+      : sequenceLabel(sequence);
+  return `${prefix} ${row.problem_title}`;
+}
 
 // Use the original PrimeVue controls with cursor callbacks in its paginator slot.
 const { FirstPageLink, PrevPageLink, NextPageLink, CurrentPageReport } = Paginator.components ?? {};
@@ -113,7 +124,7 @@ const pageReport = computed(() => {
               :to="{ name: 'Problem', params: { problemId: slotProps.data.problem_id } }"
               class="text-blue-400 hover:text-blue-600 truncate"
             >
-              {{ slotProps.data.problem_title }}
+              {{ problemLabel(slotProps.data) }}
             </RouterLink>
             <RouterLink
               v-else-if="contestId !== undefined && contestSequence.has(slotProps.data.problem_id)"
@@ -122,9 +133,9 @@ const pageReport = computed(() => {
                 params: { contestId, seq: contestSequence.get(slotProps.data.problem_id) },
               }"
               class="text-blue-400 hover:text-blue-600 truncate"
-              >{{ slotProps.data.problem_title }}</RouterLink
+              >{{ problemLabel(slotProps.data) }}</RouterLink
             >
-            <span v-else>{{ slotProps.data.problem_title }}</span>
+            <span v-else>{{ problemLabel(slotProps.data) }}</span>
           </template>
         </Column>
         <Column

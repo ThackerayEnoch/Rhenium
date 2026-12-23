@@ -40,6 +40,8 @@ const publicProblem: ProblemDetail = {
   is_solved: false,
   judge_case_mode: 'fail_fast',
   judge_mode: 'default',
+  creator_nickname: ' 题库作者 ',
+  creator_username: 'author',
   judge_version: 1,
   open_case_result: false,
   remove_end_blank: true,
@@ -66,6 +68,9 @@ it('notifies once on a hidden problem, keeps the catalog link usable, and render
     }
     if (pathname === '/api/problems/2') {
       return Response.json({ code: 'OK', data: publicProblem });
+    }
+    if (pathname === '/api/problems/2/statistics') {
+      return Response.json({ code: 'OK', data: { ...publicProblem, problem_id: 2 } });
     }
     if (pathname === '/api/system/feature-policy') {
       return Response.json({ code: 'OK', data: { allow_submission: true } });
@@ -125,6 +130,7 @@ it('notifies once on a hidden problem, keeps the catalog link usable, and render
   await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/problems'));
   await router.push('/problems/2');
   await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('公开测试题'));
+  expect(container.querySelector('dl dd')?.textContent?.trim()).toBe('题库作者');
   expect(vueError).not.toHaveBeenCalled();
   expect(toast).toHaveBeenCalledTimes(1);
 });

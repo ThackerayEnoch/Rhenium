@@ -35,6 +35,14 @@ export async function getLineup(id: number) {
   );
 }
 
+export async function getContestProblemStatistics(id: number) {
+  return required(
+    unwrap(
+      await apiClient.GET('/api/contests/{id}/problems/statistics', { params: { path: { id } } }),
+    ),
+  );
+}
+
 export async function getContestProblem(id: number, seq: number) {
   return required(
     unwrap(

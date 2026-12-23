@@ -13,12 +13,15 @@ for (const id of Object.values(previewIds)) registerMarkdownPreview(id, renderPr
 </script>
 
 <script setup lang="ts">
+import { nextTick, ref } from 'vue';
 import { useNotify } from '@/shared/notify';
 import { MdPreview } from 'md-editor-v3';
 import 'md-editor-v3/lib/preview.css';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import { tagColor } from '@/features/problems/catalog';
+import { useProblemStatistics } from '@/features/problems/statistics';
+import VerdictStatisticsCard from '../../components/VerdictStatisticsCard.vue';
 import ProblemSubmission from './ProblemSubmission.vue';
 import { layoutConfig } from '../../layout/layout';
 
@@ -41,7 +44,13 @@ type Statement = Pick<
   Partial<
     Pick<
       ProblemDetail,
-      'judge_mode' | 'judge_case_mode' | 'tags' | 'submission_count' | 'ac_count' | 'is_solved'
+      | 'judge_mode'
+      | 'tags'
+      | 'submission_count'
+      | 'ac_count'
+      | 'is_solved'
+      | 'creator_nickname'
+      | 'creator_username'
     >
   > & {
     languages: readonly Pick<Language, 'id' | 'name'>[];
@@ -60,6 +69,21 @@ const {
 }>();
 const emit = defineEmits<{ settled: [problemId: number] }>();
 const notify = useNotify();
+const statisticsVisible = ref(true);
+const statisticsCard = ref<InstanceType<typeof VerdictStatisticsCard>>();
+const showStatisticsButton = ref<InstanceType<typeof Button>>();
+const statistics = useProblemStatistics(
+  () => problem.id,
+  () => contestId,
+  () => statisticsVisible.value,
+);
+
+async function setStatisticsVisible(visible: boolean) {
+  statisticsVisible.value = visible;
+  await nextTick();
+  if (visible) statisticsCard.value?.focusClose();
+  else showStatisticsButton.value?.$el.focus();
+}
 
 function judgeModeLabel(mode: string) {
   switch (mode) {
@@ -71,17 +95,6 @@ function judgeModeLabel(mode: string) {
       return '交互';
     default:
       return '未知';
-  }
-}
-
-function judgeCaseModeLabel(mode: string) {
-  switch (mode) {
-    case 'fail_fast':
-      return '遇错停判(顺序测评)';
-    case 'all_cases':
-      return '全部评测';
-    default:
-      return mode;
   }
 }
 
@@ -117,6 +130,9 @@ async function copySample(value: string) {
         <Tag class="mr-2" severity="info">题目ID: {{ problem.display_id ?? problem.id }}</Tag>
         <Tag class="mr-2" severity="success">时间限制: {{ formatTime(problem.time_limit_ms) }}</Tag>
         <Tag class="mr-2" severity="danger">空间限制: {{ problem.memory_limit_mb }}MiB</Tag>
+        <Tag v-if="problem.judge_mode" class="mr-2" severity="info">
+          判题模式: {{ judgeModeLabel(problem.judge_mode) }}
+        </Tag>
         <Tag class="mr-2" severity="danger">类型: ACM</Tag>
         <Tag
           v-if="contestId !== undefined && problem.stack_limit_mb != null"
@@ -125,12 +141,6 @@ async function copySample(value: string) {
         >
           栈限制: {{ problem.stack_limit_mb }}MiB
         </Tag>
-        <Tag v-if="problem.judge_mode" class="mr-2" severity="info"
-          >判题模式: {{ judgeModeLabel(problem.judge_mode) }}</Tag
-        >
-        <Tag v-if="problem.judge_case_mode" class="mr-2" severity="warn"
-          >测试点模式: {{ judgeCaseModeLabel(problem.judge_case_mode) }}</Tag
-        >
       </div>
       <div class="mb-4">
         <h2 class="text-xl font-semibold mb-2 text-blue-500">题目描述</h2>
@@ -233,14 +243,19 @@ async function copySample(value: string) {
       </div>
     </div>
     <div
-      class="fixed top-22 right-10 w-[25%] h-auto"
-      :class="{ 'max-[767px]:static max-[767px]:w-full max-[767px]:mt-4': contestId === undefined }"
+      class="fixed top-22 right-10 w-[25%] max-h-[calc(100vh-5.5rem)] overflow-y-auto"
+      :class="{
+        'max-[767px]:static max-[767px]:w-full max-[767px]:max-h-none max-[767px]:mt-4':
+          contestId === undefined,
+      }"
     >
       <div class="p-4 bg-white dark:bg-gray-800 shadow-lg">
-        <div v-if="contestId !== undefined" class="flex justify-between items-center mb-4">
-          <span class="text-gray-600 font-semibold font-medium">题目提供者</span>
-          <span class="text-gray-800 ml-2"></span>
-        </div>
+        <dl class="flex justify-between items-center gap-2 mb-4">
+          <dt class="shrink-0 text-gray-600 dark:text-gray-300 font-semibold">出题人</dt>
+          <dd class="min-w-0 break-words text-right text-gray-800 dark:text-gray-100">
+            {{ problem.creator_nickname?.trim() || problem.creator_username?.trim() || '—' }}
+          </dd>
+        </dl>
         <!-- 统计信息组 -->
         <div class="flex justify-between items-center mb-4">
           <span class="text-gray-600 font-semibold font-medium">提交总数</span>
@@ -295,6 +310,24 @@ async function copySample(value: string) {
           </template>
         </div>
       </div>
+      <VerdictStatisticsCard
+        v-if="statisticsVisible"
+        ref="statisticsCard"
+        class="my-4"
+        :statistics="statistics"
+        closable
+        @close="setStatisticsVisible(false)"
+      />
+      <Button
+        v-else
+        ref="showStatisticsButton"
+        class="my-4"
+        icon="pi pi-chart-bar"
+        label="显示提交统计"
+        size="small"
+        severity="secondary"
+        @click="setStatisticsVisible(true)"
+      />
     </div>
   </div>
 </template>

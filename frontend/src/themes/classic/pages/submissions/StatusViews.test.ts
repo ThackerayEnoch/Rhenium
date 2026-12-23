@@ -37,7 +37,7 @@ const submission: Submission = {
 let app: App | undefined;
 let root: HTMLElement | undefined;
 
-async function mountStatus(path: string, responses: Record<string, unknown>) {
+async function mountStatus(path: string, responses: Record<string, unknown>, contestId?: number) {
   fetchResponse.mockImplementation(async (request) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (!(pathname in responses)) throw new Error(`Unexpected request: ${pathname}`);
@@ -52,6 +52,16 @@ async function mountStatus(path: string, responses: Record<string, unknown>) {
       { path: '/submissions/:submissionId', name: 'Submission', component: StatusDetail },
       { path: '/problems/:problemId', name: 'Problem', component: StatusIndex },
       { path: '/users/:userId', name: 'User', component: StatusIndex },
+      {
+        path: '/contests/:contestId/submissions',
+        name: 'ContestSubmissions',
+        component: StatusIndex,
+      },
+      {
+        path: '/contests/:contestId/problems/:seq',
+        name: 'ContestProblem',
+        component: StatusIndex,
+      },
     ],
   });
   await router.push(path);
@@ -61,7 +71,9 @@ async function mountStatus(path: string, responses: Record<string, unknown>) {
   app = createApp({
     render: () => [
       h(Toast, { position: 'top-center' }),
-      h(path === '/submissions' ? StatusIndex : StatusDetail),
+      path === '/submissions' || contestId !== undefined
+        ? h(StatusIndex, { contestId })
+        : h(StatusDetail),
     ],
   })
     .use(router)
@@ -76,6 +88,57 @@ afterEach(() => {
   app?.unmount();
   root?.remove();
   fetchResponse.mockReset();
+});
+
+it('renders a single problem column using trimmed display IDs and numeric fallbacks', async () => {
+  const page = await mountStatus('/submissions', {
+    '/api/submissions': {
+      items: [
+        { ...submission, problem_display_id: ' P1000 ' },
+        { ...submission, submit_id: 2, problem_display_id: ' ' },
+        { ...submission, submit_id: 3 },
+      ],
+      has_more: false,
+    },
+    '/api/languages': [],
+  });
+  await vi.waitFor(() => {
+    const links = [...page.querySelectorAll('tbody a[href="/problems/9"]')];
+    expect(links.map((link) => link.textContent)).toEqual(['P1000 题目九', '9 题目九', '9 题目九']);
+    expect(
+      [...page.querySelectorAll('th')].filter((cell) => cell.textContent === '题目'),
+    ).toHaveLength(1);
+  });
+});
+
+it('uses contest letters in the same problem column when a lineup entry is available', async () => {
+  const page = await mountStatus(
+    '/contests/2/submissions',
+    {
+      '/api/contests/2/problems': [{ problem_id: 9, display_seq: 0 }],
+      '/api/submissions': {
+        items: [
+          { ...submission, contest_id: 2, problem_display_id: 'P1000' },
+          {
+            ...submission,
+            contest_id: 2,
+            submit_id: 2,
+            problem_id: 10,
+            problem_display_id: 'P1001',
+          },
+        ],
+        has_more: false,
+      },
+      '/api/languages': [],
+    },
+    2,
+  );
+  await vi.waitFor(() => {
+    expect(page.querySelector('tbody a[href="/contests/2/problems/0"]')?.textContent).toBe(
+      'A 题目九',
+    );
+    expect(page.querySelectorAll('tbody tr')[1]?.textContent).toContain('P1001 题目九');
+  });
 });
 
 afterAll(() => vi.unstubAllGlobals());

@@ -50,7 +50,6 @@ const { firstPage: adminPage } = useAdminMenu();
 const items = computed<MenuItem[]>(() => [
   { label: '首页', name: 'home', icon: 'pi pi-home', root: true, route: '/' },
   { label: '题目', name: 'problems', icon: 'pi pi-book', root: true, route: '/problems' },
-  { label: '排行榜', name: 'ranking', root: true, route: '/ranking' },
   {
     label: '评测',
     name: 'statuses',
@@ -60,6 +59,7 @@ const items = computed<MenuItem[]>(() => [
   },
   { label: '比赛', name: 'homeworks', icon: 'pi pi-trophy', root: true, route: '/contests' },
   { label: '反馈', name: 'issues', icon: 'fas fa-bug', root: true, route: '/issues' },
+  { label: '排行榜', name: 'ranking', icon: 'pi pi-chart-bar', root: true, route: '/ranking' },
   adminPage.value
     ? {
         label: '管理',

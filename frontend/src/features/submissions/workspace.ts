@@ -10,7 +10,17 @@ interface Draft {
   editorState?: EditorState;
   language?: number;
   submitting: boolean;
-  result?: Pick<SubmissionStatus, 'submit_id' | 'status' | 'queue_ahead' | 'time_ms' | 'memory_kb'>;
+  result?: Pick<
+    SubmissionStatus,
+    | 'submit_id'
+    | 'status'
+    | 'queue_ahead'
+    | 'time_ms'
+    | 'memory_kb'
+    | 'completed_cases'
+    | 'passed_cases'
+    | 'total_cases'
+  >;
   resultOpen?: boolean;
   error?: string;
 }
