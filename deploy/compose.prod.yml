@@ -1,12 +1,63 @@
 # Full Production Stack (Nginx + rhenium-api + rhenium-judger + go-judge + Backing Infra)
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - shared_buffers=8GB
+      - -c
+      - effective_cache_size=24GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - max_connections=64
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - min_wal_size=1GB
+      - -c
+      - wal_compression=on
+      - -c
+      - random_page_cost=4.0
+      - -c
+      - effective_io_concurrency=2
+      - -c
+      - max_parallel_workers_per_gather=2
+      - -c
+      - track_io_timing=on
+      - -c
+      - fsync=on
+      - -c
+      - synchronous_commit=on
+      - -c
+      - full_page_writes=on
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-rhenium}
       POSTGRES_USER: ${POSTGRES_USER:-rhenium}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-rhenium} -d $${POSTGRES_DB:-rhenium}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
     volumes:
       - rhenium_pg_data:/var/lib/postgresql/data
     networks:
@@ -14,7 +65,15 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory", "4gb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
     volumes:
       - rhenium_redis_data:/data
     networks:
@@ -22,9 +81,19 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    logging: *default-logging
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-rhenium}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
     networks:
       - backend_net
 
@@ -33,6 +102,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/docker/Dockerfile.go-judge
+    restart: unless-stopped
+    logging: *default-logging
     privileged: true
     shm_size: ${GO_JUDGE_SHM_SIZE:-512m}
     mem_limit: ${GO_JUDGE_PROD_MEM_LIMIT:-4g}
@@ -59,6 +130,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/docker/Dockerfile.judger
+    restart: unless-stopped
+    logging: *default-logging
     environment:
       JUDGER_BIND_ADDR: 0.0.0.0:8090
       DATA_DIR: /data/rhenium
@@ -71,9 +144,10 @@ services:
       JUDGER_MAX_CONCURRENCY: ${JUDGER_PROD_MAX_CONCURRENCY:-8}
       AMQP_CONSUMER_PREFETCH: ${AMQP_CONSUMER_PREFETCH:-16}
       AMQP_URL: amqp://${RABBITMQ_DEFAULT_USER:-rhenium}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/%2f
+      RUST_LOG: ${RUST_LOG:-info}
     depends_on:
       rabbitmq:
-        condition: service_started
+        condition: service_healthy
       go-judge:
         condition: service_healthy
     volumes:
@@ -87,6 +161,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/docker/Dockerfile.api
+    restart: unless-stopped
+    logging: *default-logging
     environment:
       API_BIND_ADDR: 0.0.0.0:8080
       DATA_DIR: /data/rhenium
@@ -105,10 +181,15 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       HTTP_REQUEST_TIMEOUT_SECS: ${HTTP_REQUEST_TIMEOUT_SECS:-30}
       HTTP_MAX_BODY_BYTES: ${HTTP_MAX_BODY_BYTES:-2097152}
+      RUST_LOG: ${RUST_LOG:-info}
+      AUTH_SESSION_COOKIE_SECURE: ${AUTH_SESSION_COOKIE_SECURE:-true}
     depends_on:
-      - postgres
-      - redis
-      - rabbitmq
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     volumes:
       - ${HOST_DATA_DIR:-/data/rhenium}:/data/rhenium
     networks:
@@ -119,12 +200,15 @@ services:
     build:
       context: ..
       dockerfile: deploy/docker/Dockerfile.web
+    restart: unless-stopped
+    logging: *default-logging
     ports:
       - "80:80"
     volumes:
       - ${HOST_DATA_DIR:-/data/rhenium}:/data/rhenium:ro
     depends_on:
-      - rhenium-api
+      rhenium-api:
+        condition: service_healthy
     networks:
       - backend_net
 
