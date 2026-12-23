@@ -1,3 +1,4 @@
+import ToastService from 'primevue/toastservice';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -51,6 +52,7 @@ async function mountReport() {
   document.body.append(container);
   app = createApp(IssueReport)
     .use(router)
+    .use(ToastService)
     .use(PrimeVue)
     .provide(authSessionKey, createAuthSession(authApi));
   app.mount(container);

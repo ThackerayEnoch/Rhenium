@@ -1,8 +1,10 @@
+import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import { getLoginLogStats, kickUser, listLoginLogs, listOnlineUsers } from './api';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 
 export function useOnlineUsers() {
+  const notify = useNotify();
   const { permits } = useAdminActor();
   const page = ref(1);
   const pageSize = ref(10);
@@ -13,6 +15,7 @@ export function useOnlineUsers() {
   async function disconnect(id: number) {
     if (!permits('online:delete')) return;
     if (await action.run(() => kickUser(id))) {
+      notify.success('已断开用户会话。');
       if (page.value > 1 && query.data.value?.items.length === 1) page.value -= 1;
       else void query.load();
     }

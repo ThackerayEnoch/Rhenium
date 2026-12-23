@@ -2,7 +2,7 @@
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import Tag from 'primevue/tag';
-import { useToast } from 'primevue/usetoast';
+import { useNotify } from '@/shared/notify';
 import type { ErrorDetail, StuckSubmission } from '@/features/admin/monitorApi';
 import { duration, timeLabel, unavailable } from '@/features/admin/monitorPresentation';
 import type { MonitorPanelState } from '@/features/admin/monitorResource';
@@ -16,15 +16,15 @@ const { selection, state, entries, error } = defineProps<{
   error?: ErrorDetail;
 }>();
 defineEmits<{ close: []; retry: [] }>();
-const toast = useToast();
+const notify = useNotify();
 
 async function copyDetail() {
   if (!error) return;
   try {
     await navigator.clipboard.writeText(error.detail ?? error.message);
-    toast.add({ severity: 'success', summary: '已复制到剪贴板', life: 3000 });
+    notify.success('已复制到剪贴板');
   } catch {
-    toast.add({ severity: 'error', summary: '复制失败', life: 3000 });
+    notify.error('复制失败');
   }
 }
 </script>

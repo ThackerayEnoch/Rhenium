@@ -29,9 +29,6 @@ defineEmits<{ retry: [] }>();
       数据已陈旧
     </p>
     <div v-if="state.error" class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <p role="alert" class="text-red-700 dark:text-red-300">
-        {{ state.stale ? '数据已陈旧。' : '' }}{{ state.error }}
-      </p>
       <Button
         :label="`重试${label}`"
         size="small"

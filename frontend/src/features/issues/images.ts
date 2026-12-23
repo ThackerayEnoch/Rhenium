@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { onScopeDispose, ref } from 'vue';
 import { renderSafeMarkdown } from '@/features/portal/markdown';
 import { ApiError } from '@/api/errors';
@@ -15,6 +16,7 @@ export function renderIssueMarkdown(source: string) {
 export function useIssueImages() {
   const files = new Map<string, File>();
   const error = ref('');
+  const notify = useNotify();
   const policy = useFeaturePolicy();
   let revision = 0;
 
@@ -24,6 +26,7 @@ export function useIssueImages() {
     for (const file of filesToStage) {
       if (!file.name.trim() || !/^image\/(?:jpeg|png|gif|webp)$/.test(file.type)) {
         error.value = '请选择 JPG、PNG、GIF 或 WebP 图片。';
+        notify.error(error.value);
         continue;
       }
       const url = URL.createObjectURL(file);
@@ -57,7 +60,10 @@ export function useIssueImages() {
         ) {
           void policy.reject('allow_issue_feedback');
         }
-        if (revision === current) error.value = issueError(reason, '图片上传失败，请重试。');
+        if (revision === current) {
+          error.value = issueError(reason, '图片上传失败，请重试。');
+          notify.error(error.value);
+        }
         return false;
       }
     }

@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, defineComponent, h, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PrimeVue from 'primevue/config';
+import Toast from 'primevue/toast';
 import ToastService from 'primevue/toastservice';
 import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
@@ -14,10 +15,12 @@ import ProblemSubmission from './ProblemSubmission.vue';
 
 vi.mock('vue-codemirror6', () => ({
   default: defineComponent({
+    props: { modelValue: String },
     emits: ['update:modelValue'],
-    setup(_, { emit }) {
+    setup(props, { emit }) {
       return () =>
         h('textarea', {
+          value: props.modelValue,
           onInput: (event: Event) => {
             if (event.target instanceof HTMLTextAreaElement) {
               emit('update:modelValue', event.target.value);
@@ -49,7 +52,7 @@ function button(container: ParentNode, label: string) {
   return control;
 }
 
-async function mountSubmission(languages: readonly { id: number; name: string }[]) {
+async function mountSubmission(languages: readonly { id: number; name: string }[], open = true) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: ProblemSubmission }],
@@ -70,15 +73,24 @@ async function mountSubmission(languages: readonly { id: number; name: string }[
   const container = document.createElement('div');
   root = container;
   document.body.append(container);
-  app = createApp(ProblemSubmission, { problem: { id: 9, languages } })
+  app = createApp({
+    render: () => [
+      h(Toast, { position: 'top-center' }),
+      h(ProblemSubmission, { problem: { id: 9, languages } }),
+    ],
+  })
     .use(router)
     .use(PrimeVue)
     .use(ToastService)
     .provide(authSessionKey, auth)
     .provide(submissionWorkspaceKey, workspace);
+  const toast = vi.spyOn(app.config.globalProperties.$toast, 'add');
   app.mount(container);
-  await vi.waitFor(() => expect(button(container, '提交解答').disabled).toBe(false));
-  button(container, '提交解答').click();
+  if (open) {
+    await vi.waitFor(() => expect(button(container, '提交解答').disabled).toBe(false));
+    button(container, '提交解答').click();
+  }
+  return { page: container, toast };
 }
 
 afterEach(() => {
@@ -86,6 +98,7 @@ afterEach(() => {
   root?.remove();
   disposeWorkspace?.();
   fetchResponse.mockReset();
+  vi.restoreAllMocks();
 });
 
 afterAll(() => vi.unstubAllGlobals());
@@ -140,3 +153,120 @@ it.each([
     expect(body).toMatchObject({ problem_id: 9, language_id: id, code: 'int main() {}' });
   },
 );
+
+function serveSubmission() {
+  const submitted = vi.fn<(request: Request) => void>();
+  let policyFails = false;
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/system/feature-policy') {
+      return policyFails
+        ? Response.json({ code: 'UNAVAILABLE', message: 'offline' }, { status: 503 })
+        : Response.json({ code: 'OK', data: { allow_submission: true } });
+    }
+    if (pathname === '/api/submissions' && request.method === 'POST') {
+      submitted(request);
+      return Response.json({ code: 'OK', data: { submit_id: 15, status: 0 } });
+    }
+    throw new Error(`Unexpected request: ${pathname}`);
+  });
+  return {
+    submitted,
+    setPolicyFailure: (failed: boolean) => {
+      policyFails = failed;
+    },
+  };
+}
+
+function editorDialog() {
+  const dialog = document.querySelector('[role="dialog"]');
+  if (!dialog) throw new Error('Missing submission dialog');
+  return dialog;
+}
+
+function editor() {
+  const field = editorDialog().querySelector('textarea');
+  if (!field) throw new Error('Missing submission editor');
+  return field;
+}
+
+function typeCode(code: string) {
+  const field = editor();
+  field.value = code;
+  field.dispatchEvent(new Event('input'));
+}
+
+const policyError = '暂时无法读取提交设置，请重试。';
+
+it('retries an initial policy read failure on the problem page and submits without reloading', async () => {
+  const { submitted, setPolicyFailure } = serveSubmission();
+  setPolicyFailure(true);
+  const { page, toast } = await mountSubmission([cpp11], false);
+  await vi.waitFor(() => expect(button(page, '重试读取设置')).toBeDefined());
+  expect(button(page, '提交解答').disabled).toBe(true);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(toast).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ severity: 'error', summary: policyError }),
+  );
+  expect(page.textContent).not.toContain(policyError);
+
+  setPolicyFailure(false);
+  button(page, '重试读取设置').click();
+  await vi.waitFor(() => expect(button(page, '提交解答').disabled).toBe(false));
+  button(page, '提交解答').click();
+  await vi.waitFor(editor);
+  typeCode('int main() {}');
+  await vi.waitFor(() => expect(button(editorDialog(), '提交代码').disabled).toBe(false));
+  button(editorDialog(), '提交代码').click();
+  await vi.waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+  expect(await submitted.mock.calls[0]?.[0].json()).toMatchObject({
+    problem_id: 9,
+    language_id: 56,
+    code: 'int main() {}',
+  });
+  expect(toast.mock.calls.filter(([message]) => message.severity === 'error')).toHaveLength(1);
+});
+
+it('retries a failed policy refresh from the open editor and retains the code and selected language', async () => {
+  const { submitted, setPolicyFailure } = serveSubmission();
+  const { toast } = await mountSubmission([cpp11, cpp17]);
+  const field = await vi.waitFor(editor);
+  const dialog = editorDialog();
+  const chooser = dialog.querySelector<HTMLElement>('#submission-language');
+  if (!chooser) throw new Error('Missing language selector');
+  chooser.click();
+  const option = await vi.waitFor(() => {
+    const element = document.querySelector('[role="option"][aria-label="C++ 17"]');
+    if (!element) throw new Error('Missing language choice');
+    return element;
+  });
+  option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  await vi.waitFor(() => expect(chooser.textContent?.trim()).toBe('C++ 17'));
+  const code = 'int main() { return 0; }';
+  typeCode(code);
+  await vi.waitFor(() => expect(button(dialog, '提交代码').disabled).toBe(false));
+
+  setPolicyFailure(true);
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.waitFor(() => expect(button(dialog, '重试读取设置')).toBeDefined());
+  expect(button(dialog, '提交代码').disabled).toBe(true);
+  expect(toast).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ severity: 'error', summary: policyError }),
+  );
+
+  setPolicyFailure(false);
+  button(dialog, '重试读取设置').click();
+  await vi.waitFor(() => expect(button(dialog, '提交代码').disabled).toBe(false));
+  expect(editor()).toBe(field);
+  expect(editor().value).toBe(code);
+  expect(chooser.textContent?.trim()).toBe('C++ 17');
+  button(dialog, '提交代码').click();
+  await vi.waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+  expect(await submitted.mock.calls[0]?.[0].json()).toMatchObject({
+    problem_id: 9,
+    language_id: 42,
+    code,
+  });
+  expect(toast.mock.calls.filter(([message]) => message.severity === 'error')).toHaveLength(1);
+});

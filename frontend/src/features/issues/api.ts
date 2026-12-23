@@ -74,6 +74,8 @@ export async function uploadIssueImage(file: File) {
 
 export function issueError(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
+  if (error.status >= 500) return error.message;
+  if (error.serverMessage) return error.serverMessage;
   if (error.code === 'FEATURE_DISABLED') return '当前暂不允许提交或修改问题反馈。';
   if (error.status === 413) return '图片超过上传大小限制。';
   if (error.status === 404) return '反馈或评论不存在。';

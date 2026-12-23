@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
+import { useNotify } from '@/shared/notify';
 import Badge from 'primevue/badge';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
@@ -22,10 +23,16 @@ import {
   getAreaSeverity,
 } from './ipPresentation';
 
-const { userInput, config, draft, ready, preview, importing, confirm, success, apply, reset } =
-  useIpBatch();
+const { userInput, config, draft, ready, preview, importing, confirm, apply, reset } = useIpBatch();
 const { data: reviewed, loading } = preview;
 const { busy } = importing;
+const notify = useNotify();
+watch(
+  () => !ready.value && draft.value.items.length > 0,
+  (invalid) => {
+    if (invalid) notify.error('每批 1–500 名用户。请选择有效的过期时间。');
+  },
+);
 const previewData = computed(
   () =>
     reviewed.value?.items.map((row) => ({
@@ -354,7 +361,7 @@ const previewData = computed(
                   </div>
                 </div>
 
-                <p v-if="user.error" role="alert" class="text-red-500">{{ user.error }}</p>
+                <p v-if="user.error" class="text-red-500">{{ user.error }}</p>
                 <!-- IPv4策略 -->
                 <div class="grid grid-cols-2 gap-4 mb-3">
                   <div class="bg-blue-50 p-3 rounded-lg border-l-4 border-blue-400">
@@ -460,13 +467,6 @@ const previewData = computed(
       </div>
     </div>
 
-    <p v-if="!ready && draft.items.length" role="status">
-      每批 1–500 名用户。请选择有效的过期时间。
-    </p>
-    <p v-if="preview.error.value || importing.error.value" role="alert">
-      {{ preview.error.value || importing.error.value }}
-    </p>
-    <p v-if="success !== undefined" role="status">已更新 {{ success }} 条 IP 策略。</p>
     <Dialog
       v-model:visible="confirm"
       modal
@@ -475,7 +475,6 @@ const previewData = computed(
       :closeOnEscape="!busy"
     >
       <p>写入已预览的 {{ reviewed?.valid_count }} 条策略？</p>
-      <p v-if="importing.error.value" role="alert">{{ importing.error.value }}</p>
       <template #footer>
         <Button label="取消" severity="secondary" :disabled="busy" @click="confirm = false" />
         <Button label="确认导入" :loading="busy" @click="apply" />

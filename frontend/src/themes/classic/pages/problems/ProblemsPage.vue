@@ -110,12 +110,7 @@ function onPage(event: DataTablePageEvent) {
       </div>
       <div class="w-full h-[75%] p-4 shadow-lg bg-white dark:bg-gray-800" aria-live="polite">
         <LoadingState v-if="loading && !rows.length" />
-        <div
-          v-else-if="failed"
-          class="flex flex-col items-center justify-center gap-3"
-          role="alert"
-        >
-          <p>题目列表暂时无法加载。</p>
+        <div v-else-if="failed" class="flex flex-col items-center justify-center gap-3">
           <Button label="重试" severity="secondary" @click="loadProblems" />
         </div>
         <!-- DataTable with PrimeVue -->

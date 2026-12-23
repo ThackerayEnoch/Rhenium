@@ -2,6 +2,7 @@ import { computed, onScopeDispose, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
+import { useNotify } from '@/shared/notify';
 import { hasAdminPermission } from './access';
 
 export function useAdminActor() {
@@ -31,18 +32,26 @@ export function useAdminError() {
         VALIDATION_FAILED: '输入未通过服务端校验，请检查内容后重试。',
       };
       return (
-        details[reason.code] ?? (reason.status === 400 ? '操作未通过服务端校验。' : reason.message)
+        (reason.status >= 400 && reason.status < 500 ? reason.serverMessage : undefined) ??
+        (reason.status < 500 ? details[reason.code] : undefined) ??
+        (reason.status === 400 ? '操作未通过服务端校验。' : reason.message)
       );
     }
     return '请求结果未确认，请检查网络并刷新相关列表。';
   };
 }
 
-export function useAdminQuery<T>(query: () => Promise<T>) {
+type AdminRequestOptions = { notifyError?: boolean };
+
+export function useAdminQuery<T>(
+  query: () => Promise<T>,
+  { notifyError = true }: AdminRequestOptions = {},
+) {
   const data = shallowRef<T>();
   const loading = ref(false);
   const error = ref('');
   const message = useAdminError();
+  const notify = useNotify();
   let sequence = 0;
 
   async function load() {
@@ -56,6 +65,7 @@ export function useAdminQuery<T>(query: () => Promise<T>) {
       if (request === sequence) {
         data.value = undefined;
         error.value = message(reason);
+        if (notifyError) notify.error(error.value);
       }
     } finally {
       if (request === sequence) loading.value = false;
@@ -73,10 +83,11 @@ export function useAdminQuery<T>(query: () => Promise<T>) {
   return { data, loading, error, load, clear };
 }
 
-export function useAdminAction() {
+export function useAdminAction({ notifyError = true }: AdminRequestOptions = {}) {
   const busy = ref(false);
   const error = ref('');
   const message = useAdminError();
+  const notify = useNotify();
   let active = true;
   onScopeDispose(() => {
     active = false;
@@ -90,7 +101,10 @@ export function useAdminAction() {
       await action();
       return active;
     } catch (reason) {
-      if (active) error.value = message(reason);
+      if (active) {
+        error.value = message(reason);
+        if (notifyError) notify.error(error.value);
+      }
       return false;
     } finally {
       if (active) busy.value = false;

@@ -8,7 +8,6 @@ defineProps<{
   issues: readonly string[];
   canEdit: boolean;
   disabled: boolean;
-  error?: string;
 }>();
 defineEmits<{ confirm: [] }>();
 </script>
@@ -40,7 +39,6 @@ defineEmits<{ confirm: [] }>();
     </div>
     <template v-if="canEdit">
       <p class="text-sm">确认后，本次修复值将替换该版本的原始配置。</p>
-      <p v-if="error" role="status" class="text-sm text-red-700 dark:text-red-300">{{ error }}</p>
       <Button
         type="button"
         class="w-fit"

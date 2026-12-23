@@ -2,6 +2,12 @@
 import { computed, onErrorCaptured } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import Toast from 'primevue/toast';
+import Button from 'primevue/button';
+import CheckIcon from '@primevue/icons/check';
+import ExclamationTriangleIcon from '@primevue/icons/exclamationtriangle';
+import InfoCircleIcon from '@primevue/icons/infocircle';
+import TimesCircleIcon from '@primevue/icons/timescircle';
+import { useAuthSession } from '@/features/auth/injection';
 import { isAdminPage } from '@/features/admin/access';
 import AdminLayout from '@/themes/classic/layout/admin/AdminLayout.vue';
 import AppLayout from '@/themes/classic/layout/AppLayout.vue';
@@ -13,6 +19,13 @@ import LoadingState from '@/shared/LoadingState.vue';
 import { appError } from './errors';
 
 const route = useRoute();
+const auth = useAuthSession();
+const toastIcons = {
+  success: CheckIcon,
+  info: InfoCircleIcon,
+  warn: ExclamationTriangleIcon,
+  error: TimesCircleIcon,
+};
 const layout = computed(() => {
   if (route.meta.authLayout) return AuthIndex;
   if (isAdminPage(route.meta.pageId)) return AdminLayout;
@@ -26,8 +39,40 @@ onErrorCaptured(() => {
 </script>
 
 <template>
-  <Toast />
-  <Toast position="bottom-right" group="bl" />
+  <Toast
+    position="top-center"
+    :auto-z-index="false"
+    :close-button-props="{ autofocus: false }"
+    class="rhenium-toast"
+  >
+    <template #message="{ message }">
+      <component
+        :is="toastIcons[message.severity as keyof typeof toastIcons] ?? InfoCircleIcon"
+        class="p-toast-message-icon"
+        aria-hidden="true"
+      />
+      <div class="p-toast-message-text">
+        <span class="p-toast-summary">{{ message.summary }}</span>
+        <div v-if="message.detail" class="p-toast-detail">{{ message.detail }}</div>
+        <Button
+          v-if="message.data?.kind === 'session-restore'"
+          label="重试"
+          severity="secondary"
+          text
+          :disabled="auth.state.status === 'loading'"
+          @click="auth.initialize(true)"
+        />
+        <Button
+          v-else-if="message.data?.kind === 'session-logout'"
+          label="重试退出"
+          severity="secondary"
+          text
+          :disabled="auth.state.logoutPending"
+          @click="auth.logout()"
+        />
+      </div>
+    </template>
+  </Toast>
   <SessionAlerts />
   <RouterView v-if="route.meta.pageId === 'NotFound' && !appError" />
   <component v-else :is="layout">
@@ -40,3 +85,11 @@ onErrorCaptured(() => {
     </Suspense>
   </component>
 </template>
+
+<style scoped>
+.rhenium-toast {
+  z-index: 2000;
+  max-width: calc(100vw - 2rem);
+  overflow-wrap: anywhere;
+}
+</style>

@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthSession } from '@/features/auth/injection';
@@ -7,13 +8,15 @@ import { issueError, listIssues } from './api';
 export function useIssueTags() {
   const tags = shallowRef<Awaited<ReturnType<typeof listProblemTags>>>([]);
   const tagsFailed = ref(false);
+  const notify = useNotify();
 
   async function loadTags() {
     tagsFailed.value = false;
     try {
       tags.value = await listProblemTags();
-    } catch {
+    } catch (reason) {
       tagsFailed.value = true;
+      notify.error(issueError(reason, '标签加载失败。'));
     }
   }
   void loadTags();
@@ -36,6 +39,7 @@ export function useIssueCatalog() {
   const result = shallowRef<Awaited<ReturnType<typeof listIssues>>>();
   const loading = ref(false);
   const error = ref('');
+  const notify = useNotify();
   const requestVersion = ref(0);
   const filters = [status, showClosed, priority, tagId, mine, () => user.value?.id] as const;
 
@@ -84,6 +88,7 @@ export function useIssueCatalog() {
         if (version === requestVersion.value) {
           result.value = undefined;
           error.value = issueError(reason, '获取问题列表失败，请重试。');
+          notify.error(error.value);
         }
       } finally {
         if (version === requestVersion.value) loading.value = false;

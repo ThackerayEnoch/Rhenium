@@ -1,3 +1,5 @@
+import { useNotify } from '@/shared/notify';
+import { apiErrorMessage } from '@/api/errors';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getRanking, type RankingPage as Ranking } from './api';
@@ -10,6 +12,7 @@ export function useRanking() {
   const pageSize = 20;
   const loading = ref(true);
   const failed = ref(false);
+  const notify = useNotify();
   const page = computed(() => {
     const value = Number(route.query.page ?? 1);
     return Number.isSafeInteger(value) && value > 0 ? value : 1;
@@ -28,8 +31,9 @@ export function useRanking() {
           query: { ...route.query, page: String(Math.ceil(result.total / pageSize)) },
         });
       }
-    } catch {
+    } catch (reason) {
       failed.value = true;
+      notify.error(apiErrorMessage(reason, '排行榜加载失败。'));
     } finally {
       loading.value = false;
     }

@@ -2,8 +2,7 @@
 import { computed, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
-import { useToast } from 'primevue/usetoast';
+import { useNotify } from '@/shared/notify';
 
 const props = defineProps<{
   title: string;
@@ -19,17 +18,24 @@ const iconClass = computed(() => ({
   'pi pi-globe text-green-400': props.publicContest || !props.hasPassword,
   'pi pi-lock text-red-400': !props.publicContest && props.hasPassword,
 }));
-const toast = useToast();
+const notify = useNotify();
 watch(
   () => props.failure,
   (message) => {
-    if (message) toast.add({ severity: 'error', summary: '错误', detail: message, life: 3000 });
+    if (message) notify.error('错误', message);
   },
 );
 function submitPassword() {
   if (props.isloading || (props.authenticated && props.hasPassword && !password.value)) return;
   emit('join');
 }
+watch(
+  () => props.hasPassword,
+  (needed) => {
+    if (needed) notify.warn('该比赛受保护，需要验证密码。');
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -65,8 +71,6 @@ function submitPassword() {
 
           <!-- 保护竞赛 -->
           <div v-else class="space-y-4">
-            <Message severity="warn" :closable="false"> 该比赛受保护，需要验证密码 </Message>
-
             <div class="space-y-4">
               <InputText
                 v-model="password"

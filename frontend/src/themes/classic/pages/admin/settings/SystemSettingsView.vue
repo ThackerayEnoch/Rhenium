@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { useNotify } from '@/shared/notify';
+import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
-import Message from 'primevue/message';
 import { settingsGroups } from '@/features/admin/systemSettings/groups';
 import { useSettingsEditor } from '@/features/admin/systemSettings/editor';
 import SettingsBasics from './SettingsBasics.vue';
@@ -32,6 +32,20 @@ const {
   reread,
   upload,
 } = useSettingsEditor(key);
+const notify = useNotify();
+watch(
+  canView,
+  (allowed) => {
+    if (!allowed) notify.warn('当前账号没有读取系统设置的权限。');
+  },
+  { immediate: true },
+);
+watch(
+  () => repair.value?.invalid,
+  (message) => {
+    if (message && canEdit.value) notify.error(message);
+  },
+);
 </script>
 
 <template>
@@ -43,13 +57,9 @@ const {
       {{ group.title }}
     </h1>
 
-    <Message v-if="denied || !canView" :closable="false" severity="warn">
-      {{ readError || '当前账号没有读取系统设置的权限。' }}
-    </Message>
-    <template v-else>
+    <template v-if="!denied && canView">
       <p v-if="busy && !selected" role="status" class="text-muted-color">正在读取设置…</p>
       <div v-if="readError" class="flex min-w-0 flex-wrap items-center gap-2">
-        <Message :closable="false" severity="error">{{ readError }}</Message>
         <Button
           type="button"
           severity="secondary"
@@ -95,17 +105,6 @@ const {
               />
               <SettingsPolicy v-else :value="selected.draft" @change="updateDraft" />
             </fieldset>
-            <Message v-if="selected.error" :closable="false" severity="error">{{
-              selected.error
-            }}</Message>
-            <p
-              v-if="selected.feedback"
-              role="status"
-              class="text-sm font-medium"
-              aria-live="polite"
-            >
-              {{ selected.feedback }}
-            </p>
             <SettingsConflict
               v-if="selected.conflict"
               :latest-revision="selected.latest?.revision"
@@ -123,7 +122,6 @@ const {
               :issues="repair.issues"
               :can-edit="canEdit"
               :disabled="busy || repair.blocked"
-              :error="repair.invalid"
               @confirm="save('repair', repair.revision)"
             />
             <div v-else-if="canEdit && !selected.conflict">

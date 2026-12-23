@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { watch } from 'vue';
+import { useNotify } from '@/shared/notify';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import EmptyState from '@/shared/EmptyState.vue';
@@ -11,6 +13,14 @@ import SiteHomeBanner from './SiteHomeBanner.vue';
 const { presentation, presentationFailed, presentationPending, retryPresentation } =
   useSitePresentation();
 const { notices, loading, failed, loadNotices } = useHomeNotices();
+const notify = useNotify();
+watch(
+  [presentationFailed, presentationPending],
+  ([failed, pending]) => {
+    if (failed && !pending) notify.error('暂时无法读取站点展示设置。');
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -27,9 +37,6 @@ const { notices, loading, failed, loadNotices } = useHomeNotices();
           </p>
           <SiteHomeBanner :banners="presentation.banners" />
           <div v-if="presentationFailed" class="mt-2 flex flex-wrap items-center gap-x-2">
-            <p role="status" class="text-sm text-muted-color">
-              {{ presentationPending ? '正在重试读取站点展示设置…' : '暂时无法读取站点展示设置。' }}
-            </p>
             <Button
               type="button"
               text

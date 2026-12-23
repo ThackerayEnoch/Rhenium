@@ -131,7 +131,6 @@
         </template>
       </Column>
     </DataTable>
-    <p v-if="lineupError" role="alert">{{ lineupError }}</p>
     <Button label="保存" class="mt-4 w-full" @click="closeLineup" />
   </Dialog>
   <ContestProblemPicker
@@ -150,6 +149,7 @@ import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
 import vTooltip from 'primevue/tooltip';
+import { useNotify } from '@/shared/notify';
 import type { useContestLineup } from '@/features/admin/contestLineup';
 import { sequenceLabel } from '../../contests/presentation';
 import ContestProblemPicker from './ContestProblemPicker.vue';
@@ -160,7 +160,7 @@ const { problems } = lineup;
 const pickerVisible = ref(false);
 const lineupKeyword = ref('');
 const appliedLineupKeyword = ref('');
-const lineupError = ref('');
+const notify = useNotify();
 const selected = computed(() =>
   problems.value.map(({ problem_id }) => ({ id: problem_id, title: lineup.title(problem_id) })),
 );
@@ -189,7 +189,8 @@ function searchLineup() {
 }
 
 function closeLineup() {
-  lineupError.value = lineup.validate();
-  if (!lineupError.value) visible.value = false;
+  const error = lineup.validate();
+  if (error) notify.error(error);
+  else visible.value = false;
 }
 </script>

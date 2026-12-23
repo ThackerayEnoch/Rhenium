@@ -8,10 +8,10 @@ import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import FileUpload from 'primevue/fileupload';
 import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
 import vTooltip from 'primevue/tooltip';
 import type { UserImport } from '@/features/admin/api';
 import { bulkModeLabels, expiryLabel, type BulkMode } from '@/features/admin/bulkUserSettings';
+import { useNotify } from '@/shared/notify';
 import { spreadsheetLimit, useUserImport } from '@/features/admin/userImport';
 import { useAdminActor } from '@/features/admin/requests';
 import BulkUserSettings from './BulkUserSettings.vue';
@@ -23,14 +23,12 @@ const {
   uploadedFiles,
   users,
   parsing: isUploading,
-  validation,
   visible: displayDialog,
   result,
   preview,
   unavailable,
   unknownOutcome,
   busy: isloading,
-  error,
   batchError,
   startPreview,
   parseFiles,
@@ -94,7 +92,17 @@ async function confirmPreview() {
   custom.value = '';
   await save(value);
 }
+const notify = useNotify();
+const fileUpload = ref<InstanceType<typeof FileUpload>>();
 function handleFileSelect(event: { files: File | File[] }) {
+  const messages: unknown = fileUpload.value?.$data.messages;
+  if (
+    Array.isArray(messages) &&
+    messages.every((message) => typeof message === 'string') &&
+    messages.length
+  ) {
+    notify.error(messages.join('。'));
+  }
   const files = Array.isArray(event.files) ? event.files : [event.files];
   selectedFiles.value = [...new Set([...selectedFiles.value, ...files])];
 }
@@ -122,6 +130,12 @@ function onCellEditComplete(event: {
   if (event.field === 'username') event.data.username = event.newValue.trim();
   if (event.field === 'nickname') event.data.nickname = event.newValue.trim();
 }
+watch(
+  () => preview.value && batchError.value,
+  (message) => {
+    if (message) notify.error(message);
+  },
+);
 </script>
 
 <template>
@@ -142,6 +156,7 @@ function onCellEditComplete(event: {
   <div v-else class="p-4 bg-white">
     <label class="block font-bold text-xl mb-2">导入用户</label>
     <FileUpload
+      ref="fileUpload"
       :key="fileUploadKey"
       name="inFile"
       :customUpload="true"
@@ -187,16 +202,8 @@ function onCellEditComplete(event: {
         </div>
       </template>
 
-      <template #content="{ files, messages }">
+      <template #content>
         <div class="flex flex-col gap-8 pt-4">
-          <Message
-            v-for="message of messages"
-            :key="message"
-            :class="{ 'mb-8': !files.length && !uploadedFiles.length }"
-            severity="error"
-          >
-            {{ message }}
-          </Message>
           <div v-if="selectedFiles.length > 0">
             <h5 class="text-lg font-semibold mb-4">待解析文件</h5>
             <div class="flex flex-wrap gap-4">
@@ -258,7 +265,6 @@ function onCellEditComplete(event: {
         </div>
       </template>
     </FileUpload>
-    <p v-if="validation" role="alert">{{ validation }}</p>
   </div>
   <Dialog
     :visible="displayDialog"
@@ -323,13 +329,6 @@ function onCellEditComplete(event: {
         </Column>
       </DataTable>
     </div>
-    <p v-if="unknownOutcome" role="alert">
-      未能确认创建结果。请核对账号是否已创建，再开始新的导入。
-    </p>
-    <p v-else-if="preview?.mode === 'OWNER_DEFAULT' && unavailable" role="alert">
-      固定初始密码模式不可用。请关闭预览后选择其他方式。
-    </p>
-    <p v-else-if="error || batchError" role="alert">{{ error || batchError }}</p>
     <template #footer>
       <div class="flex justify-end items-center gap-4 pt-4 border-t border-gray-100">
         <Button

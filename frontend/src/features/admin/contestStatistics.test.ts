@@ -1,3 +1,4 @@
+import ToastService from 'primevue/toastservice';
 import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, ref, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -38,6 +39,7 @@ async function mount(id: ReturnType<typeof ref<number>>) {
     },
   })
     .use(router)
+    .use(ToastService)
     .provide(authSessionKey, session);
   app.mount(document.createElement('div'));
   if (!view) throw new Error('Missing statistics state');

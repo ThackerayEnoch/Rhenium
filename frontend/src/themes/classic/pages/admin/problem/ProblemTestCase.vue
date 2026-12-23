@@ -1,16 +1,5 @@
 <template>
   <ConfirmPopup />
-  <p
-    v-if="
-      loadError ||
-      downloadError ||
-      (actionError && !editDialog && !replacementDialog && !uploadDialog)
-    "
-    role="alert"
-  >
-    {{ loadError || downloadError || actionError }}
-  </p>
-  <p v-if="batchResult" role="status">{{ batchResult }}</p>
   <DataTable
     :value="testcases"
     v-model:selection="selectedTestcase"
@@ -154,7 +143,6 @@
 
     <div class="flex flex-col gap-4">
       <p v-if="previewLoading" role="status">正在加载测试点</p>
-      <p v-if="previewError || actionError" role="alert">{{ previewError || actionError }}</p>
       <!-- 输入/输出框 -->
       <div class="flex gap-4">
         <div class="flex-1">
@@ -253,6 +241,8 @@
           :disabled="busy"
         />
         <FileUpload
+          ref="fileUpload"
+          @select="notifyUploadValidation"
           name="inFile"
           :key="uploadType + uploadKey"
           :customUpload="true"
@@ -293,22 +283,8 @@
             </div>
           </template>
 
-          <template #content="{ files, removeFileCallback, messages }">
+          <template #content="{ files, removeFileCallback }">
             <div class="flex flex-col gap-8 pt-4">
-              <Message
-                v-for="message of messages"
-                :key="message"
-                :class="{ 'mb-8': !files.length && !uploadedFiles.length }"
-                severity="error"
-              >
-                {{ message }}
-              </Message>
-              <p v-if="uploadMessage || actionError" role="alert">
-                {{ uploadMessage || actionError }}
-              </p>
-              <p v-if="uploadNeedsRefresh" role="status">
-                结果未确认。请关闭上传窗口，刷新并核对列表后重新选择文件。
-              </p>
               <!-- 上传进度条 -->
               <ProgressBar v-if="uploadProgress > 0" :value="uploadProgress">
                 <span class="whitespace-nowrap">{{ uploadProgress }}%</span>
@@ -409,7 +385,6 @@
             @change="selectReplacement('out', $event)"
           />
         </label>
-        <p v-if="actionError" role="alert">{{ actionError }}</p>
       </div>
       <div class="flex justify-end space-x-2 mt-6">
         <Button
@@ -444,18 +419,30 @@ import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import FileUpload, { type FileUploadUploaderEvent } from 'primevue/fileupload';
 import InputNumber from 'primevue/inputnumber';
-import Message from 'primevue/message';
 import ProgressBar from 'primevue/progressbar';
 import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { useConfirm } from 'primevue/useconfirm';
 import { positiveId } from '@/features/submissions/progress';
+import { useNotify } from '@/shared/notify';
 import { useTestcases } from '@/features/admin/testcases';
 import type { Testcase } from '@/features/admin/problemApi';
 import { formatAuditDate } from '../presentation';
 
 const route = useRoute();
+const notify = useNotify();
+const fileUpload = ref<InstanceType<typeof FileUpload>>();
+function notifyUploadValidation() {
+  const messages: unknown = fileUpload.value?.$data.messages;
+  if (
+    Array.isArray(messages) &&
+    messages.every((message) => typeof message === 'string') &&
+    messages.length
+  ) {
+    notify.error(messages.join('。'));
+  }
+}
 const id = computed(() => positiveId(route.params.problemId));
 const {
   rows: testcases,
@@ -464,7 +451,6 @@ const {
   action,
   download,
   selected: selectedTestcase,
-  batchResult,
   uploadMessage,
   uploadProgress,
   completedFiles: uploadedFiles,
@@ -482,8 +468,8 @@ const {
 } = useTestcases(id);
 const { loading, error: loadError } = request;
 const { loading: previewLoading, data: previewData, error: previewError } = preview;
-const { busy, error: actionError } = action;
-const { busy: downloading, error: downloadError } = download;
+const { busy } = action;
+const { busy: downloading } = download;
 const confirm = useConfirm();
 const editDialog = ref(false);
 const dialogType = ref<'create' | 'edit'>('create');

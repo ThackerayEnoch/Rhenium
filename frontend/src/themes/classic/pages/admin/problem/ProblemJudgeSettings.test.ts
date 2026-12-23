@@ -1,3 +1,5 @@
+import Toast from 'primevue/toast';
+import ToastService from 'primevue/toastservice';
 import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -98,8 +100,14 @@ async function mountEditor(permissions = ['problem:update', 'problem:create']) {
   const container = document.createElement('div');
   root = container;
   document.body.append(container);
-  app = createApp(ProblemEdit, { type: 'create' })
+  app = createApp({
+    render: () => [
+      h(Toast, { position: 'top-center', closeButtonProps: { autofocus: false } }),
+      h(ProblemEdit, { type: 'create' }),
+    ],
+  })
     .use(router)
+    .use(ToastService)
     .use(PrimeVue)
     .provide(authSessionKey, session);
   app.mount(container);
@@ -176,17 +184,23 @@ it('updates the parent draft and save button from the compile dialog while ignor
   button(dialog(), '确认').click();
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   button(page, '保存').click();
-  await vi.waitFor(() => expect(page.textContent).toContain('请先编译当前判题代码。'));
+  await vi.waitFor(() =>
+    expect(document.querySelector('.p-toast-top-center')?.textContent).toContain(
+      '请先编译当前判题代码。',
+    ),
+  );
   expect(saved).not.toHaveBeenCalled();
   button(page, '添加/编辑特殊判题代码').click();
   await vi.waitFor(() => expect(dialog().textContent).toContain('编译语言'));
   button(dialog(), '编译').click();
-  await vi.waitFor(() => expect(dialog().textContent).toContain('编译成功'));
+  await vi.waitFor(() =>
+    expect(document.querySelector('.p-toast-top-center')?.textContent).toContain('编译成功'),
+  );
+  const started = Date.now();
   expect(button(page, '保存').disabled).toBe(false);
 
   await selectLanguage('C++ With O2');
   expect(dialog().textContent).not.toContain('编译成功');
-  expect(page.textContent).toContain('请先编译当前判题代码。');
   expect(saved).not.toHaveBeenCalled();
   button(dialog(), '编译').click();
   await vi.waitFor(() => expect(dialog().textContent).toContain('error: invalid checker'));
@@ -200,11 +214,23 @@ it('updates the parent draft and save button from the compile dialog while ignor
   releaseCompile?.(response({ ok: true }));
   await vi.waitFor(() => expect(button(dialog(), '确认').disabled).toBe(false));
   expect(dialog().textContent).not.toContain('编译成功');
-  expect(page.textContent).toContain('请先编译当前判题代码。');
   expect(saved).not.toHaveBeenCalled();
 
+  const firstSuccess = Array.from(document.querySelectorAll('.p-toast [role="alert"]')).find(
+    (toast) => toast.textContent?.includes('编译成功'),
+  );
+  expect(firstSuccess).toBeDefined();
+  await vi.waitFor(() => expect(Date.now() - started).toBeGreaterThan(500));
   button(dialog(), '编译').click();
-  await vi.waitFor(() => expect(dialog().textContent).toContain('编译成功'));
+  await vi.waitFor(() => {
+    expect(compile).toHaveBeenCalledTimes(4);
+    expect(
+      Array.from(document.querySelectorAll('.p-toast [role="alert"]')).filter((toast) =>
+        toast.textContent?.includes('编译成功'),
+      ),
+    ).toHaveLength(2);
+    expect(button(dialog(), '确认').disabled).toBe(false);
+  });
   button(dialog(), '确认').click();
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   button(page, '保存').click();
@@ -246,10 +272,13 @@ it.each([
     const page = await mountEditor();
     await openChecker(page, mode);
     editCode(checker);
-    await selectLanguage(label);
+    await nextTick();
+    if (canonical !== 'C++ 11') await selectLanguage(label);
     expect(dialog().querySelector('[aria-label="编译语言"]')?.textContent?.trim()).toBe(label);
     button(dialog(), '编译').click();
-    await vi.waitFor(() => expect(dialog().textContent).toContain('编译成功'));
+    await vi.waitFor(() =>
+      expect(document.querySelector('.p-toast-top-center')?.textContent).toContain('编译成功'),
+    );
     expect(compiled).toHaveBeenCalledTimes(1);
     const compileBody: unknown = await compiled.mock.calls[0]?.[0].json();
     expect(compileBody).toEqual({ code: checker, language: canonical });
@@ -280,4 +309,29 @@ it('keeps the interactive editor available without exposing compilation to an ed
     ),
   ).toBe(false);
   expect(button(dialog(), '确认').disabled).toBe(false);
+});
+
+it('opens the advanced section and focuses a rejected stack limit with one toast', async () => {
+  fetchResponse.mockImplementation(async (request) =>
+    response(request.url.endsWith('/api/languages') ? languages : []),
+  );
+  const page = await mountEditor();
+  button(page, '高级设置').click();
+  await nextTick();
+  const field = page.querySelector<HTMLInputElement>('#problem-stack_limit_mb');
+  if (!field) throw new Error('Missing stack limit');
+  field.focus();
+  field.value = '15';
+  field.dispatchEvent(new Event('blur'));
+  await nextTick();
+  button(page, '高级设置').click();
+  await nextTick();
+  button(page, '保存').click();
+  await vi.waitFor(() => {
+    expect(button(page, '高级设置').getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(field);
+    const errors = document.querySelectorAll('.p-toast-top-center [role="alert"]');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.textContent).toContain('栈限制必须是 16 至 2048 MiB 的整数。');
+  });
 });

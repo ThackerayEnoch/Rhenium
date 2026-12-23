@@ -33,9 +33,6 @@
       />
     </div>
 
-    <p v-if="loadError || (!dialogVisible && actionError)" role="alert">
-      {{ loadError || actionError }}
-    </p>
     <Button v-if="loadError" label="重试" @click="handleSearch" />
     <p v-if="loading" role="status">正在加载标签</p>
     <!-- 标签展示区域 -->
@@ -117,7 +114,6 @@
           <ToggleSwitch v-model="currentTag.is_enabled" inputId="tag-enabled" />
           启用
         </label>
-        <p v-if="actionError" role="alert">{{ actionError }}</p>
       </div>
 
       <template #footer>
@@ -159,7 +155,7 @@ const {
   remove,
 } = useTagManagement();
 const { data: tags, loading, error: loadError } = query;
-const { error: actionError, busy: saving } = action;
+const { busy: saving } = action;
 const confirm = useConfirm();
 const dialogVisible = ref(false);
 const id = ref<number>();

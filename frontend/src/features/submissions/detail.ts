@@ -1,6 +1,7 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, apiErrorMessage } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { getLineup } from '@/features/contests/api';
 import { getProblem } from '@/features/problems/api';
@@ -10,6 +11,7 @@ import { isJudging, positiveId, useSubmissionPolling } from './progress';
 
 export function useSubmissionDetail() {
   const route = useRoute();
+  const notify = useNotify();
   const auth = useAuthSession();
   const submission = ref<SubmissionDetail>();
   const problem = ref<{ title: string; contestSequence?: number }>();
@@ -32,6 +34,12 @@ export function useSubmissionDetail() {
     } else {
       failure.value = 'failed';
     }
+    const messages = {
+      forbidden: '您没有权限查看此记录。',
+      'not-found': '提交记录不存在。',
+      failed: '提交记录暂时无法加载。',
+    };
+    notify.error(apiErrorMessage(reason, messages[failure.value]));
     submission.value = undefined;
     problem.value = undefined;
     nickname.value = undefined;
@@ -47,6 +55,7 @@ export function useSubmissionDetail() {
     1000,
     (error) => {
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) showError(error);
+      else notify.error(apiErrorMessage(error, '评测状态暂时无法获取，请重试。'));
     },
   );
 
@@ -65,6 +74,7 @@ export function useSubmissionDetail() {
       const id = submissionId.value;
       if (!id) {
         failure.value = 'not-found';
+        notify.error('提交记录不存在。');
         return;
       }
       const record = await getSubmission(id);

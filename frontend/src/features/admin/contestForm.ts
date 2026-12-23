@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, ref } from 'vue';
 import { ApiError } from '@/api/errors';
 import { listLanguages } from '@/features/submissions/api';
@@ -61,6 +62,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   const loading = ref(false);
   const error = ref('');
   const errorMessage = useAdminError();
+  const notify = useNotify();
   const title = ref('');
   const description = ref('');
   const hour = new Date();
@@ -158,6 +160,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
       }
     } catch (reason) {
       error.value = errorMessage(reason);
+      notify.error(error.value);
     } finally {
       loading.value = false;
     }
@@ -190,6 +193,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         ...new Set([...participantIds.value, ...matches.map((user) => user.user_id)]),
       ];
       unmatched.value = missed;
+      if (missed.length) notify.warn(`未匹配到参赛用户：${missed.join('、')}。`);
     });
   }
 
@@ -215,6 +219,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
       for (const user of matches) options.set(user.user_id, user);
       collaboratorOptions.value = [...options.values()];
       collaboratorUnmatched.value = unmatched;
+      if (unmatched.length) notify.warn(`未匹配到协助用户：${unmatched.join('、')}。`);
     });
   }
 
@@ -261,6 +266,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     if (issue) {
       saveField.value = issue.field;
       action.error.value = issue.message;
+      notify.error(issue.message);
       return false;
     }
     saved.value = '';
@@ -295,6 +301,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
             participant_ids: accessMode.value === 'public' ? [] : [...selected],
           };
           createdId.value = (await createAdminContest(request)).id;
+          notify.success(`比赛已创建，编号 ${createdId.value}。`);
           return;
         }
 
@@ -351,7 +358,10 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
       }
     });
     if (!completed) saveField.value = failedField;
-    if (confirmed.length) saved.value = confirmed.join('。') + '。';
+    if (confirmed.length) {
+      saved.value = confirmed.join('。') + '。';
+      if (completed) notify.success(saved.value);
+    }
     if (contestId !== undefined && completed) await load();
     return completed;
   }

@@ -26,7 +26,6 @@ const {
   formData,
   errors,
   submitting: isSubmitting,
-  error,
   images,
   policyStatus,
   retryPolicy,
@@ -78,7 +77,6 @@ async function submitForm() {
         :class="{ 'p-invalid': errors.title }"
         @blur="validateField('title')"
       />
-      <small v-if="errors.title" class="p-error">{{ errors.title }}</small>
     </div>
 
     <!-- Markdown编辑器 -->
@@ -114,9 +112,6 @@ async function submitForm() {
           class="markdown-editor"
           @on-upload-img="images.stage"
         />
-        <small v-if="errors.description" role="alert" class="p-error">{{
-          errors.description
-        }}</small>
       </div>
       <div v-show="isPreview" class="preview-container border p-4 rounded">
         <MdPreview
@@ -144,15 +139,12 @@ async function submitForm() {
         display="chip"
         class="w-full"
       />
-      <small v-if="tagsFailed" role="alert">
-        标签加载失败。<Button label="重试" text @click="loadTags" />
-      </small>
+      <Button v-if="tagsFailed" label="重试" text @click="loadTags" />
     </div>
 
     <template v-if="initial && manage">
       <slot name="priority" :model="formData" :form-id="formId" :busy="isSubmitting" />
     </template>
-    <p v-if="error || images.error.value" role="alert">{{ error || images.error.value }}</p>
     <Button
       v-if="policyStatus !== 'open'"
       label="重新读取设置"

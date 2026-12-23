@@ -27,7 +27,7 @@ const {
   openEditor,
   save,
 } = useRoleAdmin();
-const { busy, error } = action;
+const { busy } = action;
 const roles = computed(() => list.data.value ?? []);
 const Roleperms = computed(
   () => bindings.data.value?.map((row) => ({ key: String(row.id), data: row })) ?? [],
@@ -39,7 +39,6 @@ const perms = computed(() => filterPermissions(catalog.data.value ?? [], keyword
 </script>
 
 <template>
-  <p v-if="list.error.value" role="alert">{{ list.error.value }}</p>
   <div class="rounded-sm mr-4">
     <DataTable
       v-model:selection="selectedRole"
@@ -182,6 +181,5 @@ const perms = computed(() => filterPermissions(catalog.data.value ?? [], keyword
       </template>
     </DataTable>
     <p>保存会替换该角色的权限集合，并使受影响用户的会话失效。</p>
-    <p v-if="error || catalog.error.value" role="alert">{{ error || catalog.error.value }}</p>
   </Dialog>
 </template>

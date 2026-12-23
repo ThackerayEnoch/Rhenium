@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch, watchPostEffect } from 'vue';
+import { computed, ref, watchPostEffect } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import ProgressSpinner from 'primevue/progressspinner';
-import { useToast } from 'primevue/usetoast';
 import type { JudgeStatus } from '@/features/submissions/api';
 import { useSubmissionLanguages } from '@/features/submissions/catalog';
 import { useSubmissionDetail } from '@/features/submissions/detail';
@@ -26,7 +25,6 @@ import { highlight, prismLanguage } from './prism';
 const { submission, problem, nickname, loading, failure, reload, pollFailed, retryProgress } =
   useSubmissionDetail();
 const { languageName } = useSubmissionLanguages();
-const toast = useToast();
 const source = ref<HTMLElement>();
 const problemTarget = computed(() => {
   const record = submission.value;
@@ -52,11 +50,6 @@ const submissionLanguage = computed(() => {
 });
 const highlightLanguage = computed(() => prismLanguage(submissionLanguage.value));
 
-watch(failure, (outcome) => {
-  if (outcome === 'forbidden') {
-    toast.add({ severity: 'warn', summary: '提示', detail: '您没有权限查看此记录', life: 3000 });
-  }
-});
 watchPostEffect(() => {
   if (source.value && submission.value?.can_view_code && submission.value.code) {
     highlight(source.value, submission.value.code, highlightLanguage.value);
@@ -76,18 +69,14 @@ watchPostEffect(() => {
     <span class="mt-2 text-gray-500">加载数据中...</span>
   </div>
   <AccessDenied
+    class="[&_.bg-red-50]:hidden"
     v-else-if="failure === 'forbidden'"
     message="您没有权限查看此记录"
     btnLabel="返回提交列表"
     btnTo="/submissions"
     btnIcon="pi pi-book"
   />
-  <div
-    v-else-if="failure"
-    class="flex flex-col items-center justify-center min-h-[20rem] gap-3"
-    role="alert"
-  >
-    <h1>{{ failure === 'not-found' ? '提交记录不存在' : '提交记录暂时无法加载' }}</h1>
+  <div v-else-if="failure" class="flex flex-col items-center justify-center min-h-[20rem] gap-3">
     <Button v-if="failure === 'failed'" label="重试" severity="secondary" @click="reload()" />
     <RouterLink to="/submissions" class="p-button p-button-secondary">返回提交列表</RouterLink>
   </div>

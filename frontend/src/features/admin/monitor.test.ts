@@ -1,3 +1,4 @@
+import ToastService from 'primevue/toastservice';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, h } from 'vue';
 import { ApiError } from '@/api/errors';
@@ -69,7 +70,7 @@ async function mountDashboard() {
   const auth = createAuthSession(authApi);
   await auth.login({ username: 'admin', password: 'fixture' });
   app.provide(authSessionKey, auth);
-  app.use(router);
+  app.use(router).use(ToastService);
   root = document.createElement('div');
   document.body.append(root);
   app.mount(root);

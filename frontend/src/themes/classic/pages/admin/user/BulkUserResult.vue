@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotify } from '@/shared/notify';
 import { ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
@@ -19,10 +20,24 @@ async function confirmDownload() {
   confirming.value = false;
   await deliver('random');
 }
+const notify = useNotify();
+watch(
+  error,
+  (value) => {
+    if (value) notify.error(value);
+  },
+  { flush: 'sync' },
+);
+watch(
+  message,
+  (value) => {
+    if (value) notify.success(value);
+  },
+  { flush: 'sync' },
+);
 </script>
 
 <template>
-  <p v-if="error && !accounts" role="alert">{{ error }}</p>
   <Dialog
     :visible="!!accounts"
     @update:visible="!$event && clear()"
@@ -35,8 +50,6 @@ async function confirmDownload() {
       <Column field="username" header="用户名" />
       <Column field="nickname" header="昵称" />
     </DataTable>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="message" role="status">{{ message }}</p>
     <div v-if="confirming" class="mt-3 rounded border p-3">
       <p>下载文件含可读取的随机初始值。文件保存在应用之外，请通过受限渠道交付并及时清理副本。</p>
       <div class="mt-2 flex flex-wrap gap-2">

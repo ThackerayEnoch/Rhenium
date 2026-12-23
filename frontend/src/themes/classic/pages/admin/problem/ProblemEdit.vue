@@ -8,10 +8,6 @@
         </div>
       </template>
       <Divider />
-      <p v-if="viewError" role="alert">{{ viewError }}</p>
-      <p v-if="issue && !advancedIssue" role="alert" class="text-red-700 dark:text-red-300">
-        {{ issue.message }}
-      </p>
       <Button v-if="detailError" label="重试" @click="load" />
       <p v-if="detailLoading" role="status">正在加载题目</p>
       <template v-if="props.type === 'create' || detailData">
@@ -63,6 +59,7 @@
             class="prose max-w-full shadow-md mt-2"
             @on-upload-img="uploadImages"
             :id="editorIds.description"
+            :data-problem-field="'description'"
             :toolbars-exclude="['save']"
             no-mermaid
             no-katex
@@ -77,6 +74,7 @@
             class="prose max-w-full shadow-md max-h-[250px] mt-2"
             @on-upload-img="uploadImages"
             :id="editorIds.input"
+            :data-problem-field="'input_desc'"
             :toolbars-exclude="['save']"
             no-mermaid
             no-katex
@@ -91,6 +89,7 @@
             class="prose max-w-full shadow-md max-h-[250px] mt-2"
             @on-upload-img="uploadImages"
             :id="editorIds.output"
+            :data-problem-field="'output_desc'"
             :toolbars-exclude="['save']"
             no-mermaid
             no-katex
@@ -105,6 +104,7 @@
             class="prose max-w-full shadow-md max-h-[250px] mt-2"
             @on-upload-img="uploadImages"
             :id="editorIds.hint"
+            :data-problem-field="'hint'"
             :toolbars-exclude="['save']"
             no-mermaid
             no-katex
@@ -117,6 +117,7 @@
           <label class="text-gray-500"> 可见性</label>
           <Select
             v-model="draft.visibility"
+            input-id="problem-visibility"
             :options="authOptions"
             aria-label="可见性"
             optionLabel="label"
@@ -176,6 +177,7 @@
                 </span>
               </template>
               <button
+                id="problem-tags"
                 @click="onTagDialogOpen"
                 class="flex items-center px-3 py-1 rounded bg-green-100 text-green-700 border border-green-300 hover:bg-green-200 ml-2"
               >
@@ -211,11 +213,11 @@
             <div v-if="!collapsed.has(sample)" class="flex space-x-4 mt-8 pl-4 mb-4">
               <div class="w-1/2">
                 <FloatLabel>
-                  <label :for="`sample-input-${index}`" class="block text-sm font-semibold"
+                  <label :for="`problem-sample-input-${index}`" class="block text-sm font-semibold"
                     ><span class="text-red-500">*</span> 样例输入</label
                   >
                   <Textarea
-                    :id="`sample-input-${index}`"
+                    :id="`problem-sample-input-${index}`"
                     v-model="sample.input"
                     class="w-full p-2 border rounded"
                     rows="5"
@@ -224,11 +226,11 @@
               </div>
               <div class="w-1/2">
                 <FloatLabel>
-                  <label :for="`sample-output-${index}`" class="block text-sm font-semibold"
+                  <label :for="`problem-sample-output-${index}`" class="block text-sm font-semibold"
                     ><span class="text-red-500">*</span> 样例输出</label
                   >
                   <Textarea
-                    :id="`sample-output-${index}`"
+                    :id="`problem-sample-output-${index}`"
                     v-model="sample.output"
                     class="w-full p-2 border rounded"
                     rows="5"
@@ -244,7 +246,7 @@
               {{ collapsed.has(sample) ? '展开' : '折叠' }}
             </Button>
           </div>
-          <Button @click="addSample" class="w-full mb-4">添加样例</Button>
+          <Button id="problem-examples" @click="addSample" class="w-full mb-4">添加样例</Button>
         </div>
         <ProblemAdvancedSettings
           v-model="advancedExpanded"
@@ -351,6 +353,7 @@ import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import { renderProblemMarkdown } from '@/features/problems/markdown';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
+import { useNotify } from '@/shared/notify';
 import { useProblemEditor } from '@/features/admin/problemEditor';
 import type { ProblemWrite } from '@/features/admin/problemApi';
 import { colorPalette } from './palette';
@@ -362,14 +365,13 @@ const editor = useProblemEditor(
   computed(() => props.id),
   props.type === 'edit',
 );
+const notify = useNotify();
 const advancedExpanded = ref(false);
 const formRoot = ref<HTMLElement>();
 const showValidation = ref(false);
 const {
   draft,
   action,
-  upload,
-  addTag,
   availableTags,
   languages,
   tags,
@@ -383,32 +385,28 @@ const {
   createTag,
 } = editor;
 const issue = computed(() => (showValidation.value ? saveIssue.value : null));
-const advancedIssue = computed(() =>
-  issue.value?.field === 'stack_limit_mb' || issue.value?.field === 'checker' ? issue.value : null,
-);
+const advancedIssue = computed(() => (issue.value?.advanced ? issue.value : null));
 
 async function submit() {
   showValidation.value = true;
-  const field = issue.value?.field;
-  if (field) {
-    if (advancedIssue.value) advancedExpanded.value = true;
+  const failure = issue.value;
+  if (failure) {
+    notify.error(failure.message);
+    if (failure.advanced) advancedExpanded.value = true;
+    const sample = draft.value.examples[failure.exampleIndex ?? -1];
+    if (sample) collapsed.delete(sample);
     await nextTick();
-    formRoot.value?.querySelector<HTMLElement>(`#problem-${field}`)?.focus();
+    formRoot.value
+      ?.querySelector<HTMLElement>(
+        `#problem-${failure.field}, [data-problem-field="${failure.field}"] textarea`,
+      )
+      ?.focus();
     return;
   }
   showValidation.value = false;
   await save();
 }
 const { data: detailData, loading: detailLoading, error: detailError } = detail;
-const viewError = computed(
-  () =>
-    detail.error.value ||
-    action.error.value ||
-    upload.error.value ||
-    languages.error.value ||
-    availableTags.error.value ||
-    addTag.error.value,
-);
 const id = useId();
 const editorIds = {
   description: `${id}-description`,

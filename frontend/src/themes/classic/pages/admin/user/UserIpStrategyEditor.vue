@@ -14,7 +14,6 @@ const props = defineProps<{
   saved: boolean;
   target: string;
   busy: boolean;
-  actionError: string;
 }>();
 const editing = defineModel<boolean>('editing', { required: true });
 const neverExpire = defineModel<boolean>('neverExpire', { required: true });
@@ -203,7 +202,6 @@ function save() {
         备注
         <InputText v-model="editData.remark" class="w-full" />
       </label>
-      <p v-if="actionError" role="alert">{{ actionError }}</p>
       <div class="col-12 flex justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
         <Button
           label="取消"

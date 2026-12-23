@@ -4,7 +4,7 @@ import { RouterLink, useRoute } from 'vue-router';
 import Button from 'primevue/button';
 import ProgressBar from 'primevue/progressbar';
 import ProgressSpinner from 'primevue/progressspinner';
-import { useToast } from 'primevue/usetoast';
+import { useNotify } from '@/shared/notify';
 import { useContest } from '@/features/contests/contest';
 import AccessDenied from '../../components/AccessDenied.vue';
 import StatusIndex from '../submissions/StatusIndex.vue';
@@ -17,7 +17,7 @@ import ClarificationsComponent from './ClarificationsComponent.vue';
 import { accessLabel, contestTime, formatContestTime, useDisplayClock } from './presentation';
 
 const route = useRoute();
-const toast = useToast();
+const notify = useNotify();
 const {
   data: homework,
   loading,
@@ -94,8 +94,7 @@ watch(
   },
 );
 async function handleJoin() {
-  if (await join())
-    toast.add({ severity: 'success', summary: '提示', detail: '加入比赛成功', life: 3000 });
+  if (await join()) notify.success('提示', '加入比赛成功');
 }
 function getProgressBarColor(accuracy: number) {
   if (accuracy < 40) return 'progress-80';
@@ -129,14 +128,14 @@ function getProgressBarColor(accuracy: number) {
       @join="handleJoin"
     />
     <AccessDenied
+      class="[&_.bg-red-50]:hidden"
       v-else-if="failure?.status === 403"
       :message="failure.message"
       btnLabel="返回比赛"
       btnTo="/contests"
       btnIcon="pi pi-book"
     />
-    <div v-else-if="!homework" class="text-center" role="alert">
-      <p>{{ failure?.message ?? '竞赛不存在' }}</p>
+    <div v-else-if="!homework" class="text-center">
       <Button v-if="failure?.status === 401 && !authenticated" label="登录" @click="login" />
       <Button
         v-else-if="failure && failure.status !== 404 && failure.status !== 403"

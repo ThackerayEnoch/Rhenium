@@ -5,6 +5,8 @@ export function authErrorMessage(
   action: 'login' | 'register' | 'password' | 'profile',
 ) {
   if (!(error instanceof ApiError)) return '网络暂不可用，请检查连接后重试。';
+  if (error.status >= 500) return error.message;
+  if (error.serverMessage) return error.serverMessage;
   if (error.status === 429) return '操作过于频繁，请稍后再试。';
   if (error.code === 'AUTH_IP_BLOCKED') return '当前 IP 不在允许登录范围内。';
   if (error.code === 'AUTH_ACCOUNT_LOCKED') return '登录失败次数过多，账户已暂时锁定，请稍后重试。';

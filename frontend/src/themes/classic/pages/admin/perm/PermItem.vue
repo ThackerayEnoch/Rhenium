@@ -25,7 +25,7 @@ function showViewDialog(permission: Permission) {
 
 <template>
   <div class="rounded-sm mt-5 mr-4">
-    <p v-if="error" role="alert">{{ error }} <Button label="重试" text @click="load" /></p>
+    <Button v-if="error" label="重试" text @click="load" />
     <DataTable
       :value="perms"
       :loading="loading"

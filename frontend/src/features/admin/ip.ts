@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, reactive, ref, watch } from 'vue';
 import type { components } from '@/api/generated/schema';
 import { ApiError } from '@/api/errors';
@@ -82,6 +83,7 @@ export function useIpStrategy(listActive: () => boolean) {
   const pendingAction = ref<'toggle' | 'reset'>();
   const validation = ref('');
   const feedback = ref('');
+  const notify = useNotify();
   let requestGeneration = 0;
   watch(
     [user, listActive, () => permits('whitelist:manage'), () => permits('user:view:all')],
@@ -131,6 +133,7 @@ export function useIpStrategy(listActive: () => boolean) {
       openUser(id);
     } else {
       validation.value = '请选择用户或输入有效的用户 ID。';
+      notify.error(validation.value);
     }
   }
 
@@ -191,6 +194,8 @@ export function useIpStrategy(listActive: () => boolean) {
       }
     });
     if (applied && refresh && generation === requestGeneration && listActive()) {
+      if (feedback.value) notify.warn(feedback.value);
+      else notify.success('IP 策略已保存。');
       editing.value = false;
       pendingAction.value = undefined;
       strategy.clear();
@@ -201,6 +206,7 @@ export function useIpStrategy(listActive: () => boolean) {
   async function save() {
     if (!neverExpire.value && !expire.value) {
       action.error.value = '请选择过期时间。';
+      notify.error(action.error.value);
       return;
     }
     await write({
@@ -320,6 +326,7 @@ export function useIpBatch() {
   const importing = useAdminAction();
   const confirm = ref(false);
   const success = ref<number>();
+  const notify = useNotify();
   watch(
     draft,
     () => {
@@ -337,6 +344,7 @@ export function useIpBatch() {
     if (
       await importing.run(async () => {
         success.value = (await importIpStrategies({ items })).imported_count;
+        notify.success(`已更新 ${success.value} 条 IP 策略。`);
       })
     ) {
       confirm.value = false;

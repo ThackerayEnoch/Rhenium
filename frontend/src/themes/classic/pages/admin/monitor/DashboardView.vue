@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { useNotify } from '@/shared/notify';
+import { watch } from 'vue';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
-import Message from 'primevue/message';
 import { useAdminDashboard } from '@/features/admin/monitor';
 import { quantity, utcOffset } from '@/features/admin/monitorPresentation';
 import DashboardSummary from './DashboardSummary.vue';
@@ -16,6 +17,7 @@ const {
   calendar,
   isToday,
   denied,
+  permitted,
   overview,
   system,
   errors,
@@ -28,6 +30,14 @@ const {
   refresh,
   refreshOverview,
 } = useAdminDashboard();
+const notify = useNotify();
+watch(
+  () => !permitted.value,
+  (value) => {
+    if (value) notify.warn('没有权限查看管理仪表盘。');
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -51,8 +61,7 @@ const {
       />
     </header>
 
-    <Message v-if="denied" severity="warn">没有权限查看管理仪表盘。</Message>
-    <template v-else>
+    <template v-if="!denied">
       <section aria-label="监控概览" class="min-w-0">
         <MonitorStatus :state="overview.state.value" label="监控概览" @retry="refreshOverview" />
         <DashboardSummary

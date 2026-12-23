@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { useNotify } from '@/shared/notify';
+import { computed, ref, watch } from 'vue';
 import {
   bulkModeLabels,
   defaultBulkExpiry,
@@ -49,6 +50,17 @@ function changeMode() {
   custom.value = '';
   if (mode.value === 'OWNER_DEFAULT') firstChange.value = true;
 }
+const notify = useNotify();
+watch(
+  () => props.unavailable,
+  (value) => {
+    if (value) notify.warn('固定初始密码模式不可用，请选择其他方式。');
+  },
+  { immediate: true },
+);
+watch(expiryInvalid, (value) => {
+  if (value) notify.error('此本地时间无效，请重新选择。');
+});
 </script>
 
 <template>
@@ -89,8 +101,6 @@ function changeMode() {
       <input v-model="firstChange" type="checkbox" :disabled="mode === 'OWNER_DEFAULT'" />
       首次登录需要修改密码
     </label>
-    <p v-if="unavailable" role="status" class="w-full">固定初始密码模式不可用，请选择其他方式。</p>
-    <p v-if="expiryInvalid" role="alert" class="w-full">此本地时间无效，请重新选择。</p>
     <p v-else class="w-full">{{ summary }}{{ adjusted ? '（已顺延至首个有效分钟）' : '' }}</p>
   </fieldset>
 </template>

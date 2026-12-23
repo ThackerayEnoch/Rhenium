@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthSession } from '@/features/auth/injection';
@@ -16,6 +17,7 @@ export function useClarifications(contest: () => Contest) {
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
+  const notify = useNotify();
   const account = computed(() => auth.state.user?.id);
   const threadId = computed(() => positiveId(route.params.threadId));
   const creating = computed(() => !threadId.value && route.query.compose === '1');
@@ -118,7 +120,10 @@ export function useClarifications(contest: () => Contest) {
       }
       if (account.value) void list.reload();
     } catch (reason) {
-      if (request === revision) sendError.value = contestError(reason);
+      if (request === revision) {
+        sendError.value = contestError(reason);
+        notify.error(sendError.value);
+      }
     } finally {
       if (request === revision) sending.value = false;
     }

@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { importUsers, type UserImport } from './api';
 import { ApiError } from '@/api/errors';
@@ -71,7 +72,8 @@ export function useUserImport() {
   }>();
   const unavailable = ref(false);
   const unknownOutcome = ref(false);
-  const { busy, error, run } = useAdminAction();
+  const notify = useNotify();
+  const { busy, error, run } = useAdminAction({ notifyError: false });
   const { user, permits } = useAdminActor();
   const result = useBulkUserResult(() => user.value);
   let revision = 0;
@@ -125,6 +127,7 @@ export function useUserImport() {
         } catch (reason) {
           if (attempt !== revision) return;
           validation.value = `${file.name}：${reason instanceof Error ? reason.message : '解析失败。'}`;
+          notify.error(validation.value);
           return;
         }
       }
@@ -150,6 +153,7 @@ export function useUserImport() {
       return;
     if (options.mode === 'RANDOM_ALPHANUMERIC_10' && !globalThis.crypto?.getRandomValues) {
       error.value = '浏览器无法安全生成随机密码。';
+      notify.error(error.value);
       return;
     }
     const attempt = revision;
@@ -185,6 +189,7 @@ export function useUserImport() {
     });
     if (ok && attempt === revision && permits('user:create') && confirmed) {
       if (result.complete(names, confirmed)) {
+        notify.success(`已创建 ${names.length} 名用户。`);
         visible.value = false;
         users.value = [];
         preview.value = undefined;
@@ -197,6 +202,10 @@ export function useUserImport() {
     }
     if (attempt !== revision) {
       error.value = '';
+    } else if (unknownOutcome.value) {
+      notify.error('未能确认创建结果。请核对账号是否已创建，再开始新的导入。');
+    } else if (error.value) {
+      notify.error(error.value);
     }
   }
 

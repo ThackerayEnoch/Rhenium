@@ -29,7 +29,6 @@ const {
   content,
   problem,
   sending,
-  sendError,
   list,
   detail: detailRequest,
   lineup,
@@ -165,15 +164,14 @@ function formatTime(time: string) {
           <span class="loading loading-spinner loading-md text-blue-500"></span>
         </div>
 
-        <p v-else-if="detailFailure || (threadId !== undefined && !detail)" role="alert">
-          {{ detailFailure?.message ?? '答疑会话不存在。' }}
+        <template v-else-if="detailFailure || (threadId !== undefined && !detail)">
           <Button
             v-if="detailFailure && ![401, 403, 404].includes(detailFailure.status ?? 0)"
             label="重试"
             text
             @click="reloadDetail()"
           />
-        </p>
+        </template>
         <div
           v-else-if="messages.length === 0"
           class="flex flex-col items-center justify-center h-full text-gray-400"
@@ -340,7 +338,6 @@ function formatTime(time: string) {
               placeholder="请输入您的问题... (支持 Markdown)"
             />
           </div>
-          <p v-if="sendError" role="alert">{{ sendError }}</p>
           <div class="flex justify-end">
             <button
               @click="send"
@@ -402,9 +399,7 @@ function formatTime(time: string) {
         />
       </div>
     </div>
-    <p v-if="listFailure" role="alert">
-      {{ listFailure.message }} <Button label="重试" text @click="reloadList()" />
-    </p>
+    <Button v-if="listFailure" label="重试" text @click="reloadList()" />
     <DataTable :value="threads ?? []" :loading="listLoading" stripedRows>
       <template #empty><span v-if="!listLoading && !listFailure">暂无答疑</span></template>
       <Column field="title" header="标题">

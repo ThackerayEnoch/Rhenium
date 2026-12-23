@@ -23,9 +23,7 @@ const {
 
 <template>
   <div>
-    <p v-if="failure" role="alert">
-      {{ failure.message }} <Button label="重试" text @click="reload()" />
-    </p>
+    <Button v-if="failure" label="重试" text @click="reload()" />
     <DataTable
       :value="problems ?? []"
       :loading="loading"

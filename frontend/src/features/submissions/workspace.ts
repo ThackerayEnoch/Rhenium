@@ -19,6 +19,7 @@ function submissionError(error: unknown) {
   if (!(error instanceof ApiError) || error.status >= 500) {
     return '暂时无法确认提交结果，请先查看提交记录。';
   }
+  if (error.serverMessage) return error.serverMessage;
   switch (error.code) {
     case 'SUBMISSION_CODE_TOO_LONG':
       return '代码不能超过 65,536 字节。';

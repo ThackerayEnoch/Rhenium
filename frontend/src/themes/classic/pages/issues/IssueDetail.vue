@@ -11,7 +11,7 @@ import Dialog from 'primevue/dialog';
 import ProgressSpinner from 'primevue/progressspinner';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
-import { useToast } from 'primevue/usetoast';
+import { useNotify } from '@/shared/notify';
 import type { CreateIssue } from '@/features/issues/api';
 import { useIssueDetail } from '@/features/issues/detail';
 import { renderIssueMarkdown } from '@/features/issues/images';
@@ -24,7 +24,7 @@ import { authorName, formatDate, priorityOptions, statusOptions } from './presen
 
 const route = useRoute();
 const router = useRouter();
-const toast = useToast();
+const notify = useNotify();
 const {
   id,
   issue,
@@ -33,7 +33,6 @@ const {
   failure,
   load,
   busy,
-  error,
   user,
   manage,
   closed,
@@ -89,25 +88,21 @@ function signIn() {
 }
 
 async function changeStatus(status: number) {
-  if (await update({ status }))
-    toast.add({ severity: 'success', summary: '已更新反馈状态', life: 3000 });
+  if (await update({ status })) notify.success('已更新反馈状态');
 }
 
 async function saveEdit(body: CreateIssue) {
   const { priority, ...fields } = body;
-  if (!(await update(manage.value ? { ...fields, priority } : fields))) {
-    if (error.value) throw new Error(error.value);
-    return false;
-  }
-  return true;
+  const saved = await update(manage.value ? { ...fields, priority } : fields);
+  if (saved) notify.success('反馈已保存。');
+  return saved;
 }
 
 async function sendComment() {
   if (commenting.value) return;
   commenting.value = true;
   try {
-    if (await submitComment())
-      toast.add({ severity: 'success', summary: '评论已提交', life: 3000 });
+    if (await submitComment()) notify.success('评论已提交');
   } finally {
     commenting.value = false;
   }
@@ -118,12 +113,19 @@ async function confirmDelete() {
   if (!target) return;
   if ('issue' in target ? await remove() : await removeComment(target.commentId)) {
     if ('issue' in target) void router.push({ name: 'Issues' });
-    toast.add({ severity: 'success', summary: '已删除', life: 3000 });
+    notify.success('已删除');
     deletion.value = undefined;
-  } else if (deletion.value === target && error.value) {
-    toast.add({ severity: 'error', summary: error.value, life: 3500 });
   }
 }
+watch(
+  feedbackStatus,
+  (state) => {
+    if (manage.value) return;
+    if (state === 'closed') notify.warn('当前暂不允许提交或修改问题反馈。');
+    if (state === 'failed') notify.error('暂时无法读取反馈设置，请重试。');
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -226,18 +228,6 @@ async function confirmDelete() {
       </template>
 
       <template #content>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <p
-          v-if="!manage && feedbackStatus !== 'open'"
-          role="alert"
-          class="p-3 rounded bg-yellow-50 text-yellow-800"
-        >
-          {{
-            feedbackStatus === 'failed'
-              ? '暂时无法读取反馈设置，请重试。'
-              : '当前暂不允许提交或修改问题反馈。'
-          }}
-        </p>
         <div class="grid md:grid-cols-12 gap-6">
           <!-- 主内容 -->
           <div class="md:col-span-8 space-y-6">
@@ -306,7 +296,6 @@ async function confirmDelete() {
                 <small v-if="canComment"
                   >上传后的图片可通过其地址公开访问，包括隐藏反馈中的图片。</small
                 >
-                <p v-if="images.error.value" role="alert">{{ images.error.value }}</p>
                 <div
                   v-if="!canComment && (closed || feedbackStatus !== 'open')"
                   class="mt-2 p-4 bg-gray-100 text-gray-500 rounded"

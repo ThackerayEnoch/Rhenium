@@ -1,3 +1,4 @@
+import ToastService from 'primevue/toastservice';
 import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -55,6 +56,7 @@ async function setup(permissions: string[]) {
     },
   })
     .use(router)
+    .use(ToastService)
     .provide(authSessionKey, session);
   app.mount(document.createElement('div'));
   if (!search) throw new Error('Contest picker failed to start');

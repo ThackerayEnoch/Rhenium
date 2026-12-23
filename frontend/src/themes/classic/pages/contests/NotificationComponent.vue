@@ -44,9 +44,7 @@ registerIndexedMarkdownPreview('contest-announcement', renderContestMarkdown);
 
     <!-- Content Area -->
     <div class="flex-1 p-6 overflow-y-auto">
-      <p v-if="failure" role="alert">
-        {{ failure.message }} <Button label="重试" text @click="reload()" />
-      </p>
+      <Button v-if="failure" label="重试" text @click="reload()" />
 
       <div
         v-if="!loading && !failure && !notifications?.length"

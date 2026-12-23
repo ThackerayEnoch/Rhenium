@@ -12,12 +12,12 @@
       <div class="flex items-center gap-2">
         <RadioButton
           :model-value="draft.judge_mode"
-          inputId="judgeMode1"
+          inputId="problem-judge-mode"
           name="judgeMode"
           value="default"
           @update:model-value="changeMode"
         />
-        <label for="judgeMode1">普通判题</label>
+        <label for="problem-judge-mode">普通判题</label>
       </div>
       <div class="flex items-center gap-2">
         <RadioButton
@@ -43,24 +43,11 @@
     <div v-if="hasChecker" class="mt-4">
       <Button
         id="problem-checker"
-        :aria-describedby="saveError ? 'problem-checker-error' : undefined"
         @click="judgeCodeDialogVisible = true"
         :label="draft.judge_mode === 'spj' ? '添加/编辑特殊判题代码' : '添加/编辑交互判题代码'"
         icon="pi pi-pencil"
         severity="info"
       />
-      <p
-        v-if="saveError"
-        id="problem-checker-error"
-        role="alert"
-        class="mt-2 text-red-700 dark:text-red-300"
-      >
-        {{ saveError }}
-      </p>
-      <span v-if="isCompiled" class="ml-4 text-green-500 flex items-center">
-        <i class="pi pi-check-circle mr-2"></i>
-        编译成功
-      </span>
     </div>
   </div>
   <div
@@ -152,13 +139,9 @@
           class="w-full mt-2"
         />
       </div>
-      <p v-if="isCompiled" class="text-green-700 dark:text-green-400" role="status">
-        <i class="pi pi-check-circle mr-2" aria-hidden="true"></i>编译成功
-      </p>
       <pre
-        v-else-if="diagnostic"
+        v-if="diagnostic"
         class="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-900 p-4 text-white"
-        role="alert"
         >{{ diagnostic }}</pre>
       <div class="flex justify-end space-x-2 mt-2">
         <Button
@@ -196,7 +179,6 @@ import type { useProblemEditor } from '@/features/admin/problemEditor';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
 
 const { editor } = defineProps<{
-  saveError?: string;
   editor: Pick<
     ReturnType<typeof useProblemEditor>,
     | 'draft'
@@ -205,7 +187,6 @@ const { editor } = defineProps<{
     | 'canCompile'
     | 'compile'
     | 'verifyChecker'
-    | 'isCompiled'
     | 'diagnostic'
     | 'spjLanguages'
   >;
@@ -217,7 +198,6 @@ const {
   canCompile,
   compile,
   verifyChecker,
-  isCompiled,
   diagnostic,
   spjLanguages,
 } = editor;

@@ -12,8 +12,7 @@
     />
     <span class="mt-2 text-gray-500">加载统计信息中...</span>
   </div>
-  <div v-else-if="statistics.error.value" class="p-6" role="alert">
-    <p>{{ statistics.error.value }}</p>
+  <div v-else-if="statistics.error.value" class="p-6">
     <Button label="重试" @click="statistics.load" />
   </div>
   <div v-else-if="data" class="p-6 space-y-6">
@@ -113,8 +112,7 @@
     >
       <h2 id="student-statistics" class="text-lg font-bold">学生数据</h2>
       <p v-if="students.loading.value" role="status">正在加载学生数据…</p>
-      <div v-else-if="students.error.value" role="alert">
-        <p>{{ students.error.value }}</p>
+      <div v-else-if="students.error.value">
         <Button label="重试学生数据" @click="setStudentPage(page)" />
       </div>
       <DataTable

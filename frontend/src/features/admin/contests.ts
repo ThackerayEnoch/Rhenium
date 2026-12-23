@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
 import {
@@ -25,6 +26,7 @@ export function useAdminContestList() {
   }));
   const rows = useAdminQuery(async () => listAdminContests(filters.value));
   const action = useAdminAction();
+  const notify = useNotify();
   const canCreate = computed(() => actor.permits('contest:create'));
   const canViewAll = computed(() => actor.permits('contest:view:all'));
   const canWrite = computed(
@@ -68,6 +70,7 @@ export function useAdminContestList() {
       };
       await updateAdminContest(row.id, body);
     });
+    if (completed) notify.success('比赛可见性已更新。');
     await rows.load();
     return completed;
   }

@@ -44,8 +44,6 @@ const {
   expire,
   editing,
   pendingAction,
-  validation,
-  feedback,
   list,
   page,
   filterList,
@@ -58,7 +56,7 @@ const {
   confirmAction,
 } = useIpStrategy(() => listActive.value);
 const { loading, error, load: loadData } = strategy;
-const { busy, error: actionError } = action;
+const { busy } = action;
 const suggestions = computed(() => userSearch.data.value?.items ?? []);
 const showDetailDialog = ref(false);
 const keyword = ref('');
@@ -153,9 +151,7 @@ watch(status, () => filterList(keyword.value, status.value));
         </label>
         <Button type="submit" label="筛选" />
       </form>
-      <p v-if="list.error.value" role="alert">
-        {{ list.error.value }} <Button label="重试列表" text @click="list.load()" />
-      </p>
+      <Button v-if="list.error.value" label="重试列表" text @click="list.load()" />
       <DataTable
         :value="list.data.value?.items ?? []"
         :loading="list.loading.value"
@@ -218,10 +214,6 @@ watch(status, () => filterList(keyword.value, status.value));
             /> </template
         ></Column>
       </DataTable>
-      <p v-if="error || validation || userSearch.error.value" role="alert">
-        {{ error || validation || userSearch.error.value }}
-      </p>
-      <p v-if="feedback" role="status">{{ feedback }}</p>
       <section v-if="userId" class="mt-4 border-t pt-3" aria-label="选定的用户规则">
         <h2 class="mb-2 font-semibold">{{ selected?.username ?? userId }} 的登录 IP 策略</h2>
         <p v-if="loading" role="status">正在加载规则…</p>
@@ -262,7 +254,6 @@ watch(status, () => filterList(keyword.value, status.value));
       :saved="!!selectedDetail"
       :target="selected?.username ?? String(userId ?? '')"
       :busy="busy"
-      :action-error="actionError"
       @save="save"
     />
     <UserIpStrategyDetail v-model="showDetailDialog" :selected-detail="selectedDetail" />
@@ -282,7 +273,6 @@ watch(status, () => filterList(keyword.value, status.value));
       {{ selectedDetail?.isEnabled ? '禁用' : '启用' }} {{ selected?.username ?? userId }} 的登录 IP
       策略？
     </p>
-    <p v-if="actionError" role="alert">{{ actionError }}</p>
     <template #footer>
       <Button
         label="取消"

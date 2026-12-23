@@ -1,3 +1,5 @@
+import { apiErrorMessage } from '@/api/errors';
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listProblemTags, listProblems, type ProblemListItem, type ProblemTag } from './api';
@@ -18,6 +20,7 @@ export function useProblemCatalog() {
   const loading = ref(true);
   const tagsLoading = ref(true);
   const failed = ref(false);
+  const notify = useNotify();
   const tagsFailed = ref(false);
   const randomLoading = ref(false);
   const draftKeyword = ref('');
@@ -39,8 +42,11 @@ export function useProblemCatalog() {
       if (result.total > 0 && page.value > lastPage) {
         await router.replace({ query: problemRouteQuery({ ...query.value, page: lastPage }) });
       }
-    } catch {
-      if (version === requestVersion) failed.value = true;
+    } catch (reason) {
+      if (version === requestVersion) {
+        failed.value = true;
+        notify.error(apiErrorMessage(reason, '题目列表暂时无法加载。'));
+      }
     } finally {
       if (version === requestVersion) loading.value = false;
     }
@@ -51,8 +57,9 @@ export function useProblemCatalog() {
     tagsFailed.value = false;
     try {
       tags.value = await listProblemTags();
-    } catch {
+    } catch (reason) {
       tagsFailed.value = true;
+      notify.error(apiErrorMessage(reason, '标签加载失败。'));
     } finally {
       tagsLoading.value = false;
     }
@@ -98,8 +105,11 @@ export function useProblemCatalog() {
       });
       const item = result.items[Math.floor(Math.random() * result.items.length)];
       if (version === requestVersion && item) await router.push(`/problems/${item.id}`);
-    } catch {
-      if (version === requestVersion) failed.value = true;
+    } catch (reason) {
+      if (version === requestVersion) {
+        failed.value = true;
+        notify.error(apiErrorMessage(reason, '题目列表暂时无法加载。'));
+      }
     } finally {
       randomLoading.value = false;
     }

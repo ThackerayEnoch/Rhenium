@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { MdPreview } from 'md-editor-v3';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
 import Select from 'primevue/select';
-import { useToast } from 'primevue/usetoast';
+import { useNotify } from '@/shared/notify';
 import { createIssue, type CreateIssue } from '@/features/issues/api';
 import { useFeaturePolicy } from '@/features/policy/queries';
 import IssueForm from './IssueForm.vue';
 import { priorityOptions } from './presentation';
 
 const router = useRouter();
-const toast = useToast();
+const notify = useNotify();
 const form = ref<InstanceType<typeof IssueForm>>();
 const featurePolicy = useFeaturePolicy();
 const feedbackStatus = featurePolicy.state('allow_issue_feedback');
@@ -23,7 +23,7 @@ function returnToList() {
 
 async function save(body: CreateIssue) {
   await createIssue(body);
-  toast.add({ severity: 'success', summary: '问题反馈提交成功', life: 3000 });
+  notify.success('问题反馈提交成功');
   return true;
 }
 
@@ -59,6 +59,14 @@ const guidanceContent = `
 \`\`\`
 
   `;
+watch(
+  feedbackStatus,
+  (state) => {
+    if (state === 'closed') notify.warn('当前暂不允许新建反馈。');
+    if (state === 'failed') notify.error('暂时无法读取反馈设置，请重试。');
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -73,13 +81,6 @@ const guidanceContent = `
               v-if="feedbackStatus !== 'open'"
               class="mb-4 p-3 rounded bg-yellow-50 text-yellow-800"
             >
-              <p role="alert">
-                {{
-                  feedbackStatus === 'failed'
-                    ? '暂时无法读取反馈设置，请重试。'
-                    : '当前暂不允许提交问题反馈。草稿会保留，重新开启后可手动重试。'
-                }}
-              </p>
               <Button label="重新读取设置" text size="small" @click="featurePolicy.retry" />
             </div>
             <IssueForm ref="form" :save="save" @cancel="returnToList" @saved="returnToList" />

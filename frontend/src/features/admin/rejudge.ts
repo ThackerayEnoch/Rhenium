@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
 import type { components } from '@/api/generated/schema';
@@ -61,6 +62,7 @@ export function useRejudge() {
     }));
   });
   const action = useAdminAction();
+  const notify = useNotify();
   const result = ref<{ scope: RejudgeScope; outcome: components['schemas']['RejudgeResponse'] }>();
   const submission = computed(() => positiveId(submitId.value.trim()));
   const problem = computed(() => positiveId(problemId.value.trim()));
@@ -80,6 +82,9 @@ export function useRejudge() {
     await action.run(async () => {
       const outcome = await requestRejudge(scope);
       result.value = { scope, outcome };
+      const message = `影响提交 ${outcome.total_count} 条，派发失败 ${outcome.failed_count} 条。`;
+      if (outcome.failed_count) notify.warn(message);
+      else notify.success(message);
     });
   }
 

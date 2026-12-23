@@ -161,7 +161,6 @@ function getBackgroundClass(cell: Cell) {
     <span class="mt-2 text-gray-500">加载排行榜中...</span>
   </div>
   <div v-else-if="rank" class="rankings" ref="table">
-    <p v-if="failure" role="alert">{{ failure.message }}</p>
     <DataTable
       :value="rankedRows"
       tableStyle="width: 1000px;min-height:60px"
@@ -318,9 +317,7 @@ function getBackgroundClass(cell: Cell) {
       </Column>
     </DataTable>
   </div>
-  <p v-else-if="failure" role="alert">
-    {{ failure.message }} <Button label="重试" text @click="reload()" />
-  </p>
+  <Button v-else-if="failure" label="重试" text @click="reload()" />
 </template>
 <style scoped>
 /* 当前用户行的样式 */

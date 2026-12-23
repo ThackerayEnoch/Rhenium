@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onMounted, ref } from 'vue';
 import { ApiError } from '@/api/errors';
 import { listProblemTags } from '@/features/problems/api';
@@ -60,6 +61,7 @@ export function problemWrite(detail: AdminProblem): ProblemWrite {
 }
 
 export function useAdminProblemList() {
+  const notify = useNotify();
   const actor = useAdminActor();
   const canEdit = computed(() => canUpdateProblem(actor.user.value));
   const canCreate = computed(() => actor.permits('problem:create'));
@@ -89,13 +91,14 @@ export function useAdminProblemList() {
 
   async function changeVisibility(row: AdminProblemRow, next: number) {
     if (!canEdit.value || next === row.visibility) return;
-    await change.run(async () => {
+    const changed = await change.run(async () => {
       const detail = await getAdminProblem(row.id);
       if (!canUpdateProblem(actor.user.value, detail.created_by)) {
         throw new ApiError(403, 'PERM_RESOURCE_OWNERSHIP_REQUIRED');
       }
       await saveAdminProblem(row.id, { ...problemWrite(detail), visibility: next });
     });
+    if (changed) notify.success('题目可见性已更新。');
     await request.load();
   }
 

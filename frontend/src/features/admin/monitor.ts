@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
 import { useAdminActor, useAdminError } from './requests';
@@ -23,6 +24,7 @@ function localCalendar() {
 export function useAdminDashboard() {
   const actor = useAdminActor();
   const adminError = useAdminError();
+  const notify = useNotify();
   const now = ref(Date.now());
   const calendar = ref(localCalendar());
   const permitted = computed(() => actor.permits('monitor:view'));
@@ -37,7 +39,9 @@ export function useAdminDashboard() {
       deniedByServer.value = true;
       clear();
     }
-    return adminError(reason);
+    const message = adminError(reason);
+    notify.error(message);
+    return message;
   }
 
   const overview = useMonitorResource(
@@ -145,6 +149,7 @@ export function useAdminDashboard() {
     calendar,
     isToday,
     denied,
+    permitted,
     overview,
     system,
     errors,

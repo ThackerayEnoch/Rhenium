@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, reactive, ref, watch } from 'vue';
 import { canOpenAdminPage, isSysadmin } from './access';
 import {
@@ -27,7 +28,9 @@ export function useAdminUsers() {
   const form = reactive({ username: '', password: '', nickname: '', email: '', major: '' });
   const query = useAdminQuery(() => listUsers(page.value, pageSize, keyword.value || undefined));
   const roles = useAdminQuery(listRoles);
+  let roleLoad: Promise<void> | undefined;
   const { busy, error, run } = useAdminAction();
+  const notify = useNotify();
 
   const actorId = computed(() => user.value?.id);
   const canView = computed(() => permits('user:view:all'));
@@ -60,6 +63,8 @@ export function useAdminUsers() {
   const roleSelectionComplete = computed(
     () =>
       !!selectedUser.value &&
+      !!roles.data.value &&
+      !roles.loading.value &&
       selectedUser.value.roles.every((role) =>
         roleOptions.value.some(({ code }) => code === role.code),
       ),
@@ -109,11 +114,21 @@ export function useAdminUsers() {
       Object.assign(form, { username: '', password: '', nickname: '', email: '', major: '' });
     }
     if (action === 'roles' && row) {
-      await roles.load();
-      if (dialog.value === 'roles' && selectedUser.value?.id === row.id) {
-        selectedRoleIds.value = roleOptions.value
-          .filter(({ code }) => row.roles.some((role) => role.code === code))
-          .map(({ id }) => id);
+      const request = roles.load();
+      roleLoad = request;
+      await request;
+      if (
+        request !== roleLoad ||
+        dialog.value !== 'roles' ||
+        selectedUser.value?.id !== row.id ||
+        !roles.data.value
+      )
+        return;
+      selectedRoleIds.value = roleOptions.value
+        .filter(({ code }) => row.roles.some((role) => role.code === code))
+        .map(({ id }) => id);
+      if (!roleSelectionComplete.value) {
+        notify.warn('当前用户包含已禁用或不可分配的角色，无法修改角色。');
       }
     }
   }
@@ -152,6 +167,7 @@ export function useAdminUsers() {
     } else {
       return;
     }
+    notify.success(action === 'create' ? '用户已创建。' : '用户已更新。');
     close();
     void query.load();
   }

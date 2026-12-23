@@ -1,6 +1,7 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, apiErrorMessage } from '@/api/errors';
 import { authErrorMessage } from '@/features/auth/messages';
 import { useAuthSession } from '@/features/auth/injection';
 import { useFeaturePolicy } from '@/features/policy/queries';
@@ -26,6 +27,7 @@ export function usePublicProfile() {
   const profile = ref<PublicProfile | null>(null);
   const loading = ref(true);
   const failed = ref(false);
+  const notify = useNotify();
   const notFound = ref(false);
   const userId = computed(() => {
     const raw = route.params.userId;
@@ -54,6 +56,7 @@ export function usePublicProfile() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) notFound.value = true;
       else failed.value = true;
+      notify.error(apiErrorMessage(error, notFound.value ? '用户不存在。' : '个人资料加载失败。'));
     } finally {
       loading.value = false;
     }
@@ -73,17 +76,41 @@ export function useProfileSettings() {
   const current = ref<CurrentUser | null>(null);
   const loading = ref(true);
   const loadFailed = ref(false);
+  const notify = useNotify();
   const editMode = ref(false);
   const saving = ref(false);
   const uploading = ref(false);
   const errorMessage = ref('');
   const successMessage = ref('');
+  watch(
+    errorMessage,
+    (message) => {
+      if (message) notify.error(message);
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    successMessage,
+    (message) => {
+      if (message) notify.success(message);
+    },
+    { flush: 'sync' },
+  );
   watch(profileBlocked, (closed) => {
+    if (closed && !errorMessage.value) notify.warn('当前暂不允许修改个人资料。');
     if (!closed && errorMessage.value === '当前暂不允许修改个人资料。') errorMessage.value = '';
   });
   watch(avatarBlocked, (closed) => {
+    if (closed && !errorMessage.value) notify.warn('当前暂不允许上传头像。');
     if (!closed && errorMessage.value === '当前暂不允许上传头像。') errorMessage.value = '';
   });
+  watch(
+    policy.failed,
+    (failed) => {
+      if (failed) notify.error('暂时无法读取个人资料设置。');
+    },
+    { immediate: true },
+  );
   const selectedFile = ref<File | null>(null);
   const previewUrl = ref<string | null>(null);
   const draft = reactive({
@@ -135,6 +162,7 @@ export function useProfileSettings() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) failExpiredSession();
       else loadFailed.value = true;
+      notify.error(apiErrorMessage(error, '个人资料加载失败。'));
     } finally {
       loading.value = false;
     }

@@ -1,12 +1,14 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, apiErrorMessage } from '@/api/errors';
 import { getNotice, listNotices, type Notice } from './api';
 
 export function useHomeNotices() {
   const notices = ref<Notice[]>([]);
   const loading = ref(true);
   const failed = ref(false);
+  const notify = useNotify();
 
   async function loadNotices() {
     loading.value = true;
@@ -14,8 +16,9 @@ export function useHomeNotices() {
     try {
       const result = await listNotices(1, 5);
       notices.value = result.items;
-    } catch {
+    } catch (reason) {
       failed.value = true;
+      notify.error(apiErrorMessage(reason, '公告加载失败。'));
     } finally {
       loading.value = false;
     }
@@ -51,6 +54,7 @@ export function useNoticeDetails() {
   const historyLoading = ref(true);
   const loading = ref(true);
   const failed = ref(false);
+  const notify = useNotify();
   const notFound = ref(false);
   const historyFailed = ref(false);
   const noticeId = computed(() => {
@@ -66,8 +70,9 @@ export function useNoticeDetails() {
     historyFailed.value = false;
     try {
       history.value = (await listNotices(1, 50)).items;
-    } catch {
+    } catch (reason) {
       historyFailed.value = true;
+      notify.error(apiErrorMessage(reason, '历史公告加载失败。'));
     } finally {
       historyLoading.value = false;
     }
@@ -88,6 +93,7 @@ export function useNoticeDetails() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) notFound.value = true;
       else failed.value = true;
+      notify.error(apiErrorMessage(error, notFound.value ? '公告不存在。' : '公告加载失败。'));
     } finally {
       loading.value = false;
     }

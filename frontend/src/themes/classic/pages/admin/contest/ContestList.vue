@@ -37,9 +37,6 @@
         </span>
       </div>
     </div>
-    <p v-if="rows.error.value || action.error.value" role="alert">
-      {{ rows.error.value || action.error.value }}
-    </p>
     <Button v-if="rows.error.value" label="重试" @click="rows.load" />
     <ConfirmDialog />
     <DataTable

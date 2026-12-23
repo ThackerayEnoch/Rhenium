@@ -6,12 +6,8 @@
       </div>
     </template>
     <Divider />
-    <p v-if="error || resolving.error.value || upload.error.value" role="alert">
-      {{ error || resolving.error.value || upload.error.value }}
-    </p>
     <p v-if="loading" role="status">正在加载比赛数据</p>
     <Button v-if="error" label="重试" @click="load" />
-    <p v-if="saved" role="status">{{ saved }}</p>
     <template v-if="!loading && (!contestId || detail)">
       <div class="w-full">
         <label class="text-gray-500" for="contest-title"
@@ -221,12 +217,6 @@
                     />
                   </InputGroup>
                 </div>
-                <p v-if="resolvingCollaborators.error.value" role="alert">
-                  {{ resolvingCollaborators.error.value }}
-                </p>
-                <p v-else-if="collaboratorUnmatched.length" role="status">
-                  未匹配：{{ collaboratorUnmatched.join('、') }}
-                </p>
               </template>
               <template #option="{ option }">
                 <div class="flex items-center">
@@ -299,22 +289,10 @@
                   >
                 </label>
               </div>
-              <p v-if="unmatched.length" role="status" class="text-red-600 mt-2">
-                未匹配: {{ unmatched.join('、') }}
-              </p>
             </div>
           </div>
         </div>
       </div>
-      <p
-        v-if="action.error.value"
-        id="contest-save-error"
-        role="alert"
-        tabindex="-1"
-        class="mt-4 text-red-700 dark:text-red-300"
-      >
-        {{ action.error.value }}
-      </p>
       <Button
         v-if="canEditCore || canManage"
         :label="canEditCore ? '保存' : '保存名单'"
@@ -327,11 +305,7 @@
       <div v-if="canManage && !canEditCore" class="p-3 mt-4 bg-blue-50 rounded">
         当前账号可管理参赛名单，但没有修改比赛设置的权限。
       </div>
-      <p v-if="createdId" role="status" class="mt-3">比赛已创建，编号 {{ createdId }}。</p>
     </template>
-    <div v-if="!loading && error && !detail" class="text-center text-gray-500 py-8">
-      无法读取比赛配置。
-    </div>
   </Panel>
 
   <ContestLineupDialog v-if="canEditCore" v-model:visible="lineupDialog" :lineup="lineup" />
@@ -388,21 +362,17 @@ const {
   collaboratorIds,
   collaboratorOptions,
   collaboratorInput,
-  collaboratorUnmatched,
   resolvingCollaborators,
   resolveCollaborators,
   participantOptions,
   participantIds,
   rosterLoaded,
   resetParticipants,
-  saved,
   participantInput,
-  unmatched,
   languages,
   action,
   canEditCore,
   canManage,
-  createdId,
   resolveParticipants,
   resolving,
   upload,
@@ -431,7 +401,7 @@ async function saveAndReturn() {
   } else if (action.error.value) {
     if (saveField.value === 'collaborators') advancedExpanded.value = true;
     await nextTick();
-    document.getElementById(`contest-${saveField.value ?? 'save-error'}`)?.focus();
+    if (saveField.value) document.getElementById(`contest-${saveField.value}`)?.focus();
   }
 }
 </script>

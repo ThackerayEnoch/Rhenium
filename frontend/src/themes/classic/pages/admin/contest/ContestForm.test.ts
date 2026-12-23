@@ -1,3 +1,4 @@
+import ToastService from 'primevue/toastservice';
 import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -55,7 +56,11 @@ it('labels the allowed contest language checkbox and shows its original descript
   const container = document.createElement('div');
   root = container;
   document.body.append(container);
-  app = createApp(ContestForm).use(router).use(PrimeVue).provide(authSessionKey, auth);
+  app = createApp(ContestForm)
+    .use(router)
+    .use(ToastService)
+    .use(PrimeVue)
+    .provide(authSessionKey, auth);
   app.mount(container);
 
   const label = await vi.waitFor(() => {

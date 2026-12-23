@@ -24,8 +24,8 @@ const {
   next,
   trail,
 } = useLoginLogs();
-const { data, loading, error } = query;
-const { data: stats, error: statsError } = statsQuery;
+const { data, loading } = query;
+const { data: stats } = statsQuery;
 const { FirstPageLink, PrevPageLink, NextPageLink, CurrentPageReport } = Paginator.components ?? {};
 const logs = computed(() => data.value?.items ?? []);
 const successRate = computed(() =>
@@ -133,7 +133,6 @@ const statusOptions = [
       </div>
 
       <!-- 数据表格 -->
-      <p v-if="error || statsError" role="alert">{{ error || statsError }}</p>
       <DataTable
         :value="logs"
         :loading="loading"

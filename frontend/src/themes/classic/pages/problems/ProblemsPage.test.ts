@@ -1,3 +1,4 @@
+import ToastService from 'primevue/toastservice';
 import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -57,7 +58,7 @@ async function mountProblems(items: Problem[], location = '/problems') {
   const container = document.createElement('div');
   root = container;
   document.body.append(container);
-  app = createApp(ProblemsPage).use(router).use(PrimeVue);
+  app = createApp(ProblemsPage).use(router).use(ToastService).use(PrimeVue);
   app.mount(container);
   await vi.waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(items.length));
   return container;

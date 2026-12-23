@@ -10,7 +10,8 @@ import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import Dropdown from 'primevue/dropdown';
 import ProgressSpinner from 'primevue/progressspinner';
-import { useToast } from 'primevue/usetoast';
+import { useNotify } from '@/shared/notify';
+import { apiErrorMessage } from '@/api/errors';
 import type { Language } from '@/features/submissions/api';
 import { useFeaturePolicy } from '@/features/policy/queries';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
@@ -30,7 +31,7 @@ const {
 const emit = defineEmits<{ settled: [problemId: number] }>();
 const router = useRouter();
 const route = useRoute();
-const toast = useToast();
+const notify = useNotify();
 const workspace = useSubmissionWorkspace();
 const policy = useFeaturePolicy();
 const submissionPolicyState = policy.state('allow_submission');
@@ -73,11 +74,16 @@ const pendingIds = computed(() => {
   const current = submissionStatus.value;
   return showStatusDialog.value && current && isJudging(current.status) ? [current.submit_id] : [];
 });
-const { error: pollingError, retry } = useSubmissionPolling(pendingIds, (status) => {
-  if (draft.value?.result?.submit_id !== status.submit_id) return;
-  draft.value.result = status;
-  if (!isJudging(status.status)) emit('settled', problem.id);
-});
+const { error: pollingError, retry } = useSubmissionPolling(
+  pendingIds,
+  (status) => {
+    if (draft.value?.result?.submit_id !== status.submit_id) return;
+    draft.value.result = status;
+    if (!isJudging(status.status)) emit('settled', problem.id);
+  },
+  1000,
+  (reason) => notify.error(apiErrorMessage(reason, '评测状态暂时无法获取，请重试。')),
+);
 
 function openEditor() {
   if (!submitAllowed || submissionBlocked.value || policyPending.value || policyFailed.value)
@@ -126,19 +132,14 @@ watch(
     if (submissionStatus.value && !isJudging(submissionStatus.value.status)) {
       emit('settled', problem.id);
     }
-    toast.add({
-      severity: 'success',
-      summary: '提交成功',
-      detail: '您的代码已提交成功',
-      life: 3000,
-    });
+    notify.success('提交成功', '您的代码已提交成功');
   },
 );
 watch(
   () => draft.value?.error,
   (message) => {
     if (message && visible.value) {
-      toast.add({ severity: 'error', summary: '提交失败', detail: message, life: 3000 });
+      notify.error('提交失败', message);
     }
   },
 );
@@ -155,18 +156,19 @@ function restoreEditor({ view }: { view: EditorView }) {
 function rememberEditor(state: EditorState) {
   if (draft.value) draft.value.editorState = state;
 }
+watch(
+  submissionPolicyState,
+  (state) => {
+    if (state === 'closed' && !draft.value?.error) notify.warn('当前暂不允许提交评测。');
+    if (state === 'failed' && !draft.value?.error) notify.error('暂时无法读取提交设置，请重试。');
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <div class="mt-4 space-y-2">
     <!-- 主要操作按钮 -->
-    <p v-if="submissionBlocked" class="text-sm text-orange-600 dark:text-orange-300" role="status">
-      当前暂不允许提交评测。
-    </p>
-    <p v-else-if="policyFailed" class="text-sm text-muted-color" role="status">
-      暂时无法读取提交设置，请重试。
-      <Button text size="small" label="重试读取设置" @click="policy.retry" />
-    </p>
     <Button
       v-if="submitAllowed"
       ref="submitTrigger"
@@ -176,6 +178,14 @@ function rememberEditor(state: EditorState) {
     >
       提交解答
     </Button>
+    <Button
+      v-if="submitAllowed && policyFailed"
+      type="button"
+      label="重试读取设置"
+      severity="secondary"
+      text
+      @click="policy.retry"
+    />
 
     <!-- 辅助操作按钮组 -->
     <div class="flex flex-wrap gap-2">
@@ -217,13 +227,6 @@ function rememberEditor(state: EditorState) {
       @submit.prevent="workspace.submit(problem.id, problem.languages, contestId)"
       class="flex flex-col space-y-4"
     >
-      <p v-if="submissionBlocked" class="text-sm text-orange-600" role="status">
-        当前暂不允许提交评测，代码草稿已保留。
-      </p>
-      <p v-else-if="policyFailed" class="text-sm text-muted-color" role="status">
-        暂时无法读取提交设置，代码草稿已保留。
-        <Button text size="small" label="重试读取设置" @click="policy.retry" />
-      </p>
       <!-- 语言选择 -->
       <div class="flex justify-between items-center">
         <label for="submission-language" class="text-gray-600 font-medium">编程语言</label>
@@ -258,7 +261,15 @@ function rememberEditor(state: EditorState) {
       </div>
 
       <!-- 操作按钮（保持在底部） -->
-      <div class="flex justify-end space-x-3 pt-4">
+      <div class="flex flex-wrap justify-end gap-3 pt-4">
+        <Button
+          v-if="policyFailed"
+          type="button"
+          label="重试读取设置"
+          severity="secondary"
+          text
+          @click="policy.retry"
+        />
         <Button
           label="取消"
           @click="visible = false"

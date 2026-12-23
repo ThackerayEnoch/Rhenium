@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { reactive, ref, toRef } from 'vue';
 import { ApiError } from '@/api/errors';
 import { useFeaturePolicy } from '@/features/policy/queries';
@@ -19,6 +20,7 @@ export function useIssueForm(
   const errors = reactive({ title: '', description: '' });
   const submitting = ref(false);
   const error = ref('');
+  const notify = useNotify();
   const images = useIssueImages();
   const policy = useFeaturePolicy();
 
@@ -43,9 +45,13 @@ export function useIssueForm(
     error.value = '';
     validateField('title');
     validateField('description');
-    if (errors.title || errors.description) return false;
+    if (errors.title || errors.description) {
+      notify.error(errors.title || errors.description);
+      return false;
+    }
     if (formData.tag_ids.length > 10) {
       error.value = '最多选择 10 个标签。';
+      notify.error(error.value);
       return false;
     }
     const policyStatus = policy.state('allow_issue_feedback').value;
@@ -56,13 +62,17 @@ export function useIssueForm(
     ) {
       error.value =
         policyStatus === 'failed' ? '暂时无法读取反馈设置，请重试。' : '当前暂不允许提交问题反馈。';
+      notify.error(error.value);
       return false;
     }
     submitting.value = true;
     try {
       if (!(await images.upload(toRef(formData, 'description')))) return false;
       validateField('description');
-      if (errors.description) return false;
+      if (errors.description) {
+        notify.error(errors.description);
+        return false;
+      }
       return await save({
         title: formData.title.trim(),
         description: formData.description,
@@ -78,6 +88,7 @@ export function useIssueForm(
         void policy.reject('allow_issue_feedback');
       }
       error.value = issueError(reason, '无法保存反馈，请检查输入并重试。');
+      notify.error(error.value);
       return false;
     } finally {
       submitting.value = false;

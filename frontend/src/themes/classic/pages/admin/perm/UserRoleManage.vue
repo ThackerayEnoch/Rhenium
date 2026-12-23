@@ -7,7 +7,7 @@ import InputIcon from 'primevue/inputicon';
 import InputText from 'primevue/inputtext';
 import type { listRoleMembers } from '@/features/admin/api';
 
-const { members, loading, error, page } = defineProps<{
+const { members, loading, page } = defineProps<{
   members?: Awaited<ReturnType<typeof listRoleMembers>>;
   loading: boolean;
   error: string;
@@ -25,7 +25,6 @@ const users = computed(
 
 <template>
   <div class="mt-6 mr-4">
-    <p v-if="error" role="alert">{{ error }}</p>
     <DataTable
       :value="users"
       :totalRecords="members?.total ?? 0"

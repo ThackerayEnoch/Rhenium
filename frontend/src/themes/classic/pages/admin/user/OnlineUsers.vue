@@ -12,7 +12,7 @@ import { formatAuditDate as formatDate } from '../presentation';
 
 const { permits, page: currentPage, pageSize, query, action, disconnect } = useOnlineUsers();
 const { data, loading, error, load: loadData } = query;
-const { busy, error: actionError } = action;
+const { busy } = action;
 const users = computed(() => data.value?.items ?? []);
 const total = computed(() => data.value?.total ?? 0);
 
@@ -101,9 +101,6 @@ function getTokenTimeClass(seconds: number) {
         />
       </div>
 
-      <p v-if="error || actionError" role="alert">
-        {{ error || actionError }} <Button label="重试" text @click="loadData" />
-      </p>
       <DataTable
         :value="users"
         :loading="loading"

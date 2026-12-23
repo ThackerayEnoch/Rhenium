@@ -5,12 +5,14 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly traceId?: string,
+    readonly serverMessage?: string,
   ) {
     super(messageFor(status, code));
   }
 }
 
 function messageFor(status: number, code: string) {
+  if (status >= 500) return '请求失败，请稍后重试';
   if (code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE')
     return '固定初始密码模式不可用，请选择其他方式。';
   if (status === 401 || code === 'AUTH_UNAUTHORIZED' || code === 'AUTH_TOKEN_EXPIRED')
@@ -19,6 +21,12 @@ function messageFor(status: number, code: string) {
   if (status === 404) return '请求的内容不存在';
   if (status === 429) return '请求过于频繁，请稍后再试';
   return '请求失败，请稍后重试';
+}
+
+export function apiErrorMessage(reason: unknown, fallback: string) {
+  if (!(reason instanceof ApiError)) return fallback;
+  if (reason.status >= 500) return reason.message;
+  return reason.serverMessage ?? fallback;
 }
 
 // openapi-fetch separates non-2xx responses from successful envelopes.
@@ -34,5 +42,14 @@ export function unwrap<T>(result: { response: Response; data?: ApiEnvelope<T>; e
     body && typeof body === 'object' && 'trace_id' in body && typeof body.trace_id === 'string'
       ? body.trace_id
       : undefined;
-  throw new ApiError(response.status, code, trace);
+  const serverMessage =
+    response.status >= 400 &&
+    response.status < 500 &&
+    body &&
+    typeof body === 'object' &&
+    'message' in body &&
+    typeof body.message === 'string'
+      ? body.message.trim() || undefined
+      : undefined;
+  throw new ApiError(response.status, code, trace, serverMessage);
 }

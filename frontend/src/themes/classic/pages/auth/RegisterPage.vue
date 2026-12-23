@@ -4,7 +4,6 @@ import Button from 'primevue/button';
 import InputGroup from 'primevue/inputgroup';
 import InputGroupAddon from 'primevue/inputgroupaddon';
 import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
 import Password from 'primevue/password';
 import { useRegisterForm } from '@/features/auth/forms';
 
@@ -17,7 +16,6 @@ const {
   password,
   confirmPassword,
   submitting,
-  errorMessage,
   success,
   registrationClosed,
   studentNoRequired,
@@ -41,21 +39,11 @@ const {
         创建 Rhenium 账户
       </h1>
       <p class="-mt-2 mb-6 text-center text-sm">注册以继续</p>
-      <Message v-if="success" severity="success" :closable="false" role="status">
-        注册成功。请使用新账户登录。
-      </Message>
-      <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
-        {{ errorMessage }}
-      </Message>
       <div aria-live="polite">
         <div v-if="!success && policyFailed" class="mb-3 flex flex-wrap items-center gap-2">
-          <p id="registration-policy-error" class="text-sm text-muted-color">
-            暂时无法读取注册设置。
-          </p>
           <Button
             type="button"
             label="重试读取设置"
-            aria-describedby="registration-policy-error"
             text
             size="small"
             :disabled="policyPending"
@@ -63,14 +51,6 @@ const {
           />
         </div>
       </div>
-      <Message
-        v-if="!success && registrationClosed && !errorMessage"
-        severity="warn"
-        :closable="false"
-        role="status"
-      >
-        当前暂不开放注册。
-      </Message>
       <form v-if="!success" class="block" @submit.prevent="submit">
         <div class="mb-4">
           <InputGroup>

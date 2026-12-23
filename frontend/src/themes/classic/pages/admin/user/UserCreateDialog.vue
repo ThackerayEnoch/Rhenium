@@ -9,7 +9,6 @@ defineProps<{
   visible: boolean;
   form: ReturnType<typeof useAdminUsers>['form'];
   busy: boolean;
-  error: string;
 }>();
 const expireTime = defineModel<Date | null>('expireTime', { required: true });
 const emit = defineEmits<{ close: []; save: [] }>();
@@ -91,7 +90,6 @@ const emit = defineEmits<{ close: []; save: [] }>();
       </div>
     </div>
 
-    <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-end gap-2">
         <Button

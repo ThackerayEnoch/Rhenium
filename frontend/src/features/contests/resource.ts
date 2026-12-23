@@ -1,9 +1,12 @@
+import { useNotify } from '@/shared/notify';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { ApiError } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 
 export function contestError(reason: unknown) {
   if (!(reason instanceof ApiError)) return '请求失败，请稍后重试。';
+  if (reason.status >= 500) return reason.message;
+  if (reason.serverMessage) return reason.serverMessage;
   switch (reason.code) {
     case 'CONTEST_NOT_STARTED':
       return '竞赛尚未开始。';
@@ -28,6 +31,7 @@ export function useContestResource<T>(
   refreshMs?: number,
 ) {
   const auth = useAuthSession();
+  const notify = useNotify();
   const data = shallowRef<T>();
   const loading = ref(false);
   const failure = shallowRef<{ status?: number; message: string }>();
@@ -49,6 +53,7 @@ export function useContestResource<T>(
         status: error instanceof ApiError ? error.status : undefined,
         message: contestError(error),
       };
+      notify.error(failure.value.message);
       if ([401, 403, 404].includes(failure.value.status ?? 0)) data.value = undefined;
     } finally {
       if (request === revision) {

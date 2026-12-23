@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import {
   listPermissions,
@@ -35,6 +36,7 @@ export function useRoleAdmin() {
       : Promise.resolve(undefined),
   );
   const action = useAdminAction();
+  const notify = useNotify();
   const canInspect = computed(() => permits('role:view:all'));
   const canWrite = computed(
     () =>
@@ -84,6 +86,7 @@ export function useRoleAdmin() {
         ),
       )
     ) {
+      notify.success('角色权限已保存。');
       editing.value = false;
       void bindings.load();
     }

@@ -43,7 +43,6 @@ const {
   close,
   save,
   busy,
-  error,
 } = useAdminUsers();
 const isloading = query.loading;
 const detailId = ref<number>();
@@ -90,10 +89,14 @@ function onPage(event: { page: number }) {
       </form>
     </div>
     <div v-if="canView" id="DataTableArea" class="min-w-0">
-      <p v-if="query.error.value" role="alert">
-        {{ query.error.value }} <Button label="重试" text @click="query.load" />
-      </p>
-      <p v-else-if="isloading" role="status">正在加载用户…</p>
+      <p v-if="isloading" role="status">正在加载用户…</p>
+      <Button
+        v-else-if="query.error.value"
+        label="重试"
+        severity="secondary"
+        text
+        @click="query.load()"
+      />
       <p v-else-if="!users.length" role="status">没有匹配的用户。</p>
       <DataTable
         v-if="isloading || users.length || totalRecords"
@@ -277,7 +280,6 @@ function onPage(event: { page: number }) {
         支持中文/英文/数字组合
       </div>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-between w-full px-4 pb-4">
         <Button
@@ -328,7 +330,6 @@ function onPage(event: { page: number }) {
         <i class="pi pi-info-circle mr-1"></i>建议包含字母、数字和特殊字符
       </div>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-between w-full px-4 pb-4">
         <Button
@@ -379,15 +380,11 @@ function onPage(event: { page: number }) {
             :disabled="!roleSelectionComplete"
             aria-label="角色"
           />
-          <small v-if="roles.error.value">{{ roles.error.value }}</small>
-          <small v-else-if="!roles.loading.value && !roleSelectionComplete">
-            当前角色集合无法完整读取。
-          </small>
+
           <small>保存角色可能使该用户的会话失效。</small>
         </div>
       </div>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-end gap-2">
         <Button
@@ -413,7 +410,6 @@ function onPage(event: { page: number }) {
     :form="form"
     v-model:expire-time="expireTime"
     :busy="busy"
-    :error="error"
     @close="close"
     @save="save"
   />
@@ -451,7 +447,6 @@ function onPage(event: { page: number }) {
         清空日期可取消过期时间
       </div>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <div class="flex justify-between w-full px-4 pb-4">
         <Button
@@ -483,7 +478,6 @@ function onPage(event: { page: number }) {
       {{ selectedUser?.is_disabled ? '启用' : '禁用' }}
       {{ selectedUser?.username }}？禁用会撤销其在线会话。
     </p>
-    <p v-if="error" role="alert">{{ error }}</p>
     <template #footer>
       <Button label="取消" severity="secondary" :disabled="busy" @click="close" />
       <Button label="确认" :loading="busy" @click="save" />

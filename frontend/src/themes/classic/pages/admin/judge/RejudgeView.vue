@@ -1,10 +1,6 @@
 <template>
   <div class="container mx-auto p-2 pl-0 space-y-8">
     <ConfirmDialog />
-    <p v-if="searchError || actionError" role="alert">{{ searchError || actionError }}</p>
-    <p v-if="result" role="status">
-      影响提交 {{ result.outcome.total_count }} 条，派发失败 {{ result.outcome.failed_count }} 条。
-    </p>
     <!-- 整场比赛重判 -->
     <Card class="shadow-lg">
       <template #title> 比赛整场重判 </template>
@@ -157,7 +153,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
 import Checkbox from 'primevue/checkbox';
@@ -183,7 +178,6 @@ const {
   problemContests,
   problems: lineup,
   action,
-  result,
   run,
   contestOptions,
   problemContestOptions,
@@ -193,10 +187,7 @@ const {
 const { loading: contestLoading } = contests;
 const { loading: problemContestLoading } = problemContests;
 const { data: problems, loading: problemLoading } = lineup;
-const { busy: rejudgeLoading, error: actionError } = action;
-const searchError = computed(
-  () => contests.error.value || problemContests.error.value || lineup.error.value,
-);
+const { busy: rejudgeLoading } = action;
 const confirm = useConfirm();
 
 function confirmScope(body: RejudgeScope, label: string) {

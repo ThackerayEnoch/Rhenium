@@ -3,7 +3,6 @@ import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import InputGroup from 'primevue/inputgroup';
 import InputGroupAddon from 'primevue/inputgroupaddon';
-import Message from 'primevue/message';
 import Password from 'primevue/password';
 import { usePasswordForm } from '@/features/auth/forms';
 
@@ -13,8 +12,6 @@ const {
   newPassword,
   confirmPassword,
   submitting,
-  errorMessage,
-  successMessage,
   firstChange,
   restricted,
   cancelFirstChange,
@@ -30,10 +27,13 @@ const {
   >
     <div class="bg-surface-50 dark:bg-surface-900 w-full max-w-md p-6 rounded-lg shadow-md">
       <h2 id="password-title" class="text-2xl font-bold text-center mb-6">Rhenium 账户密码修改</h2>
-      <Message v-if="auth.state.status === 'error'" severity="warn" :closable="false">
-        无法确认登录状态。请重试；网络错误不会被当作已退出登录。
-        <Button label="重试" severity="secondary" text @click="retrySession" />
-      </Message>
+      <Button
+        v-if="auth.state.status === 'error'"
+        label="重试"
+        severity="secondary"
+        text
+        @click="retrySession"
+      />
       <p v-if="firstChange" class="-mt-2 mb-4 text-center text-surface-600">
         {{
           restricted
@@ -41,12 +41,6 @@ const {
             : '首次登录请设置新密码，设置后会保持当前登录状态。'
         }}
       </p>
-      <Message v-if="successMessage" severity="success" :closable="false" role="status">
-        {{ successMessage }}
-      </Message>
-      <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
-        {{ errorMessage }}
-      </Message>
       <form v-if="firstChange" @submit.prevent="submit">
         <!-- 新密码 -->
         <div class="mb-4">

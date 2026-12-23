@@ -1,3 +1,4 @@
+import ToastService from 'primevue/toastservice';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -92,6 +93,7 @@ async function mountRanking(canManage: boolean, data = rank) {
   }
   app = createApp(RankingComponent, props)
     .use(router)
+    .use(ToastService)
     .use(PrimeVue)
     .provide(authSessionKey, session);
   app.mount(container);

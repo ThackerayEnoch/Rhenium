@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError } from '@/api/errors';
@@ -33,6 +34,7 @@ export function useIssueDetail() {
   const failure = ref<'missing' | 'network'>();
   const busy = ref(false);
   const error = ref('');
+  const notify = useNotify();
   const newComment = ref('');
   const images = useIssueImages();
   const manage = computed(() =>
@@ -68,6 +70,7 @@ export function useIssueDetail() {
     const current = scope;
     if (issueId === undefined) {
       failure.value = 'missing';
+      notify.error('反馈不存在。');
       return;
     }
     loading.value = true;
@@ -79,6 +82,7 @@ export function useIssueDetail() {
       if (current !== scope) return;
       issue.value = undefined;
       failure.value = reason instanceof ApiError && reason.status === 404 ? 'missing' : 'network';
+      notify.error(issueError(reason, '无法读取反馈，请重试。'));
     } finally {
       if (current === scope) loading.value = false;
     }
@@ -146,7 +150,10 @@ export function useIssueDetail() {
       ) {
         void featurePolicy.reject('allow_issue_feedback');
       }
-      if (isCurrent()) error.value = issueError(reason, fallback);
+      if (isCurrent()) {
+        error.value = issueError(reason, fallback);
+        notify.error(error.value);
+      }
       return false;
     } finally {
       if (isCurrent()) busy.value = false;
@@ -160,6 +167,7 @@ export function useIssueDetail() {
           feedbackStatus.value === 'failed'
             ? '暂时无法读取反馈设置，请重试。'
             : '当前暂不允许修改问题反馈。';
+        notify.error(error.value);
       }
       return Promise.resolve(false);
     }
@@ -197,16 +205,19 @@ export function useIssueDetail() {
           feedbackStatus.value === 'failed'
             ? '暂时无法读取反馈设置，请重试。'
             : '当前暂不允许提交问题反馈。';
+        notify.error(error.value);
       }
       return Promise.resolve(false);
     }
     return run(async (issueId, isCurrent) => {
       if ([...newComment.value.trim()].length > 10_000 || newComment.value.includes('\0')) {
         error.value = '评论最多 10,000 个字符，且须符合反馈格式。';
+        notify.error(error.value);
         return false;
       }
       if (images.hasPending(newComment.value) && feedbackStatus.value !== 'open') {
         error.value = '当前暂不允许上传问题反馈图片。';
+        notify.error(error.value);
         return false;
       }
       if (!(await images.upload(newComment)) || !isCurrent()) return false;

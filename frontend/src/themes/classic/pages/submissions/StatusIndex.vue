@@ -97,7 +97,6 @@ const pageReport = computed(() => {
               @click="reload()"
             />
           </div>
-          <p v-if="failed" role="alert">评测记录加载失败，请刷新重试。</p>
         </template>
         <Column field="submit_id" style="text-align: center">
           <template #header>

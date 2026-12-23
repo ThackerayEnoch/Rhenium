@@ -23,19 +23,13 @@
             placeholder="栈限制"
             :invalid="!!stackError"
           />
-          <p v-if="stackError" role="alert" class="mt-2 text-red-700 dark:text-red-300">
-            {{ stackError }}
-          </p>
         </div>
         <div>
           <label for="share" class="block text-gray-500">代码是否可分享</label>
           <ToggleSwitch input-id="share" v-model="draft.code_share" class="mt-2" />
         </div>
       </div>
-      <ProblemJudgeSettings
-        :editor="editor"
-        :save-error="issue?.field === 'checker' ? issue.message : undefined"
-      />
+      <ProblemJudgeSettings :editor="editor" />
     </div>
   </div>
 </template>

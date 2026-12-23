@@ -6,7 +6,6 @@ import Card from 'primevue/card';
 import TabMenu from 'primevue/tabmenu';
 import ProfileHeader from '@/themes/classic/components/ProfileHeader.vue';
 import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
 import Textarea from 'primevue/textarea';
 import EmptyState from '@/shared/EmptyState.vue';
 import ErrorState from '@/shared/ErrorState.vue';
@@ -20,8 +19,6 @@ const {
   editMode,
   saving,
   uploading,
-  errorMessage,
-  successMessage,
   selectedFile,
   draft,
   hasNicknamePermission,
@@ -70,21 +67,11 @@ function onFileSelected(event: Event) {
       <!-- 导航菜单 -->
       <TabMenu :model="menuItems" class="mb-8" />
       <!-- 基本信息区域 -->
-      <Message v-if="successMessage" severity="success" :closable="false" role="status">
-        {{ successMessage }}
-      </Message>
-      <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
-        {{ errorMessage }}
-      </Message>
       <div aria-live="polite">
         <div v-if="policyFailed" class="mb-3 flex flex-wrap items-center gap-2">
-          <p id="profile-policy-error" class="text-sm text-muted-color">
-            暂时无法读取个人操作设置。
-          </p>
           <Button
             type="button"
             label="重试读取设置"
-            aria-describedby="profile-policy-error"
             text
             size="small"
             :disabled="policyPending"
@@ -201,12 +188,6 @@ function onFileSelected(event: Event) {
             />
             <small v-if="selectedFile">{{ selectedFile.name }}</small>
           </div>
-          <p
-            v-if="avatarBlocked && errorMessage !== '当前暂不允许上传头像。'"
-            class="text-sm text-muted-color"
-          >
-            当前暂不允许上传头像。
-          </p>
           <div class="flex gap-4 justify-end">
             <Button
               v-if="!editMode"
@@ -234,12 +215,6 @@ function onFileSelected(event: Event) {
               :disabled="saving || profileBlocked"
             />
           </div>
-          <p
-            v-if="profileBlocked && errorMessage !== '当前暂不允许修改个人资料。'"
-            class="text-sm text-muted-color"
-          >
-            当前暂不允许修改个人资料。
-          </p>
           <small v-if="editMode && !hasNicknamePermission" class="text-sm text-surface-500">
             当前账号没有修改昵称的权限；其他可编辑资料仍可保存。
           </small>

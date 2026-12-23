@@ -6,9 +6,6 @@
     :style="{ width: '60%' }"
     :breakpoints="{ '640px': '95vw' }"
   >
-    <p v-if="problemSearch.rows.error.value || problemSearch.tags.error.value" role="alert">
-      {{ problemSearch.rows.error.value || problemSearch.tags.error.value }}
-    </p>
     <Button
       v-if="problemSearch.rows.error.value || problemSearch.tags.error.value"
       label="重试"

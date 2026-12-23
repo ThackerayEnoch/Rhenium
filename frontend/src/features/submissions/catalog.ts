@@ -1,3 +1,5 @@
+import { apiErrorMessage } from '@/api/errors';
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getLineup } from '@/features/contests/api';
@@ -34,6 +36,7 @@ export function useSubmissionCatalog(contestId?: number) {
   const page = ref<SubmissionPage>();
   const loading = ref(true);
   const failed = ref(false);
+  const notify = useNotify();
   const contestSequence = ref(new Map<number, number>());
   if (contestId !== undefined) {
     const request = computed(() => auth.state.user?.id);
@@ -115,8 +118,11 @@ export function useSubmissionCatalog(contestId?: number) {
         page.value = result;
         poll.retry();
       }
-    } catch {
-      if (request === version) failed.value = true;
+    } catch (reason) {
+      if (request === version) {
+        failed.value = true;
+        notify.error(apiErrorMessage(reason, '评测记录加载失败，请刷新重试。'));
+      }
     } finally {
       if (request === version) loading.value = false;
     }

@@ -1,7 +1,8 @@
 import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
-import { createApp, type App } from 'vue';
+import { createApp, h, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PrimeVue from 'primevue/config';
+import Toast from 'primevue/toast';
 import ToastService from 'primevue/toastservice';
 import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
@@ -40,12 +41,9 @@ async function mountStatus(path: string, responses: Record<string, unknown>) {
   fetchResponse.mockImplementation(async (request) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (!(pathname in responses)) throw new Error(`Unexpected request: ${pathname}`);
-    return Response.json({
-      code: 'OK',
-      message: 'success',
-      trace_id: 'test',
-      data: responses[pathname],
-    });
+    const result = responses[pathname];
+    if (result instanceof Response) return result.clone();
+    return Response.json({ code: 'OK', message: 'success', trace_id: 'test', data: result });
   });
   const router = createRouter({
     history: createMemoryHistory(),
@@ -60,7 +58,12 @@ async function mountStatus(path: string, responses: Record<string, unknown>) {
   const container = document.createElement('div');
   root = container;
   document.body.append(container);
-  app = createApp(path === '/submissions' ? StatusIndex : StatusDetail)
+  app = createApp({
+    render: () => [
+      h(Toast, { position: 'top-center' }),
+      h(path === '/submissions' ? StatusIndex : StatusDetail),
+    ],
+  })
     .use(router)
     .use(PrimeVue)
     .use(ToastService)
@@ -169,3 +172,34 @@ it.each([
     });
   },
 );
+
+it('reports a load failure remotely from the layout and preserves retry and back navigation', async () => {
+  const responses: Record<string, unknown> = {
+    '/api/languages': [],
+    '/api/submissions/1': Response.json(
+      { code: 'UNAVAILABLE', message: 'internal diagnostic' },
+      { status: 503 },
+    ),
+  };
+  const page = await mountStatus('/submissions/1', responses);
+  await vi.waitFor(() => {
+    expect(document.querySelector('.p-toast-top-center')?.textContent).toContain(
+      '请求失败，请稍后重试',
+    );
+  });
+  expect(document.body.textContent).not.toContain('internal diagnostic');
+  expect(page.querySelector('[role="alert"]')).toBeNull();
+  expect(page.querySelector('a[href="/submissions"]')?.textContent).toContain('返回提交列表');
+  const retry = [...page.querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === '重试',
+  );
+  if (!retry) throw new Error('Missing submission retry button');
+  responses['/api/submissions/1'] = {
+    ...submission,
+    can_view_code: false,
+    can_view_cases: false,
+    can_view_error: false,
+  };
+  retry.click();
+  await vi.waitFor(() => expect(page.textContent).toContain(legacyLanguage));
+});

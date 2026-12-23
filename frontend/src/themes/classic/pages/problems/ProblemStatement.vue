@@ -13,7 +13,7 @@ for (const id of Object.values(previewIds)) registerMarkdownPreview(id, renderPr
 </script>
 
 <script setup lang="ts">
-import { onScopeDispose, ref, watch } from 'vue';
+import { useNotify } from '@/shared/notify';
 import { MdPreview } from 'md-editor-v3';
 import 'md-editor-v3/lib/preview.css';
 import Button from 'primevue/button';
@@ -59,18 +59,7 @@ const {
   submitAllowed?: boolean;
 }>();
 const emit = defineEmits<{ settled: [problemId: number] }>();
-const copied = ref(false);
-let copyTimer: number | undefined;
-let copyRequest = 0;
-
-function clearCopyStatus() {
-  window.clearTimeout(copyTimer);
-  copied.value = false;
-  copyRequest += 1;
-}
-
-watch(() => problem.id, clearCopyStatus);
-onScopeDispose(clearCopyStatus);
+const notify = useNotify();
 
 function judgeModeLabel(mode: string) {
   switch (mode) {
@@ -105,15 +94,11 @@ function formatTime(value: number) {
 }
 
 async function copySample(value: string) {
-  clearCopyStatus();
-  const request = copyRequest;
   try {
     await navigator.clipboard.writeText(value);
-    if (request !== copyRequest) return;
-    copied.value = true;
-    copyTimer = window.setTimeout(clearCopyStatus, 1500);
+    notify.success('已复制样例。');
   } catch {
-    if (request === copyRequest) clearCopyStatus();
+    notify.error('复制样例失败。');
   }
 }
 </script>
@@ -234,7 +219,6 @@ async function copySample(value: string) {
           </div>
         </div>
         <p v-if="!problem.examples.length" class="text-gray-500">暂无样例。</p>
-        <p v-if="copied" class="text-sm text-green-600" role="status">已复制样例。</p>
       </div>
       <div v-if="problem.hint" class="mb-4">
         <h2 class="text-xl font-semibold mb-2 text-blue-500">提示</h2>

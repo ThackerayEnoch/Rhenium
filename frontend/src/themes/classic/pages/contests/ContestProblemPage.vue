@@ -39,18 +39,14 @@ const statement = computed(() => {
     <span class="mt-2 text-gray-500">加载数据中...</span>
   </div>
   <AccessDenied
+    class="[&_.bg-red-50]:hidden"
     v-else-if="failure?.status === 401 || failure?.status === 403"
     :message="failure.message"
     btn-label="返回比赛题目"
     :btn-to="returnTo"
     btn-icon="pi pi-book"
   />
-  <div
-    v-else-if="!statement"
-    class="flex flex-col items-center justify-center min-h-[20rem] gap-3"
-    role="alert"
-  >
-    <h1>{{ failure?.status === 404 || !failure ? '赛题不存在' : failure.message }}</h1>
+  <div v-else-if="!statement" class="flex flex-col items-center justify-center min-h-[20rem] gap-3">
     <Button v-if="failure && failure.status !== 404" label="重试" @click="reload()" />
     <RouterLink :to="returnTo">返回比赛题目</RouterLink>
   </div>

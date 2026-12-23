@@ -1,12 +1,14 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, apiErrorMessage } from '@/api/errors';
 import { getProblem, type ProblemDetail } from './api';
 
 export function useProblemDetails() {
   const route = useRoute();
   const problem = ref<ProblemDetail | null>(null);
   const loading = ref(true);
+  const notify = useNotify();
   const error = ref<'not-found' | 'forbidden' | 'failed' | null>(null);
   let requestVersion = 0;
 
@@ -22,6 +24,7 @@ export function useProblemDetails() {
     loading.value = true;
     if (!problemId.value) {
       error.value = 'not-found';
+      notify.error('题目不存在。');
       loading.value = false;
       return;
     }
@@ -33,6 +36,16 @@ export function useProblemDetails() {
       if (reason instanceof ApiError && reason.status === 403) error.value = 'forbidden';
       else if (reason instanceof ApiError && reason.status === 404) error.value = 'not-found';
       else error.value = 'failed';
+      notify.error(
+        apiErrorMessage(
+          reason,
+          error.value === 'forbidden'
+            ? '您没有权限访问此题。'
+            : error.value === 'not-found'
+              ? '题目不存在。'
+              : '题目暂时无法加载。',
+        ),
+      );
     } finally {
       if (version === requestVersion) loading.value = false;
     }

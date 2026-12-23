@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, shallowReactive, watch, type Ref } from 'vue';
 import { ApiError } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
@@ -29,6 +30,7 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
   const auth = useAuthSession();
   const actor = useAdminActor();
   const adminError = useAdminError();
+  const notify = useNotify();
   const canView = computed(() => actor.permits('system_config:view'));
   const canEdit = computed(() => canView.value && actor.permits('system_config:update'));
   const groups = shallowReactive<Partial<Record<SettingsKey, GroupDraft>>>({});
@@ -93,7 +95,7 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
   function handleReadDenied(error: ApiError) {
     clear();
     denied.value = true;
-    if (error.status === 401) adminError(error);
+    notify.error(adminError(error));
   }
 
   async function load() {
@@ -113,7 +115,10 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
     } catch (error) {
       if (request !== generation) return;
       if (error instanceof ApiError && [401, 403].includes(error.status)) handleReadDenied(error);
-      else readError.value = adminError(error);
+      else {
+        readError.value = adminError(error);
+        notify.error(readError.value);
+      }
     } finally {
       if (request === generation) busy.value = false;
     }
@@ -135,13 +140,11 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
     } catch (error) {
       if (request !== generation) return;
       if (error instanceof ApiError && [401, 403].includes(error.status)) handleReadDenied(error);
-      else
-        groups[group] = {
-          ...entry,
-          conflict: true,
-          rereadFailed: true,
-          error: '无法重读服务器版本，草稿已保留。请重试读取。',
-        };
+      else {
+        const message = '无法重读服务器版本，草稿已保留。请重试读取。';
+        groups[group] = { ...entry, conflict: true, rereadFailed: true, error: message };
+        notify.error(message);
+      }
     }
   }
 
@@ -168,6 +171,7 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
     const { value, invalid } = target;
     if (invalid) {
       groups[group] = { ...active, error: invalid, feedback: undefined };
+      notify.error(invalid);
       return;
     }
 
@@ -184,6 +188,7 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
         clear();
         denied.value = true;
         readError.value = '保存已确认。当前权限无法读取配置详情。';
+        notify.success(readError.value);
         return;
       }
       groups[group] = {
@@ -192,6 +197,7 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
         conflict: false,
         feedback: '设置已保存。',
       };
+      notify.success('设置已保存。');
     } catch (error) {
       if (request !== generation) return;
       const draft = { ...active, feedback: undefined };
@@ -201,6 +207,7 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
         clear();
         denied.value = true;
         readError.value = '保存被拒绝。请检查权限后重新进入设置。';
+        notify.error(adminError(error));
       } else if (
         error instanceof ApiError &&
         error.status === 409 &&
@@ -208,9 +215,12 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
       ) {
         const conflict = { ...draft, conflict: true, latest: undefined, error: undefined };
         groups[group] = conflict;
+        notify.warn(error.serverMessage ?? '设置已被修改，请核对服务器版本。');
         await readConflict(group, conflict, request);
       } else {
-        groups[group] = { ...draft, error: adminError(error) };
+        const message = adminError(error);
+        groups[group] = { ...draft, error: message };
+        notify.error(message);
       }
     } finally {
       if (request === generation) busy.value = false;
@@ -239,11 +249,16 @@ export function useSettingsEditor(key: Ref<SettingsKey>) {
         feedback: '图片已上传。保存设置后将在首页显示。',
         error: undefined,
       };
+      notify.success('图片已上传。保存设置后将在首页显示。');
     } catch (error) {
       if (request !== generation) return;
       if (error instanceof ApiError && (error.status === 401 || error.status === 403))
         handleReadDenied(error);
-      else groups[group] = { ...active, error: adminError(error), feedback: undefined };
+      else {
+        const message = adminError(error);
+        groups[group] = { ...active, error: message, feedback: undefined };
+        notify.error(message);
+      }
     } finally {
       if (request === generation) busy.value = false;
     }

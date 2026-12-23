@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { useNotify } from '@/shared/notify';
+import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
@@ -47,6 +48,15 @@ function onPageChange(event: { page: number; rows: number }) {
   page.value = event.page + 1;
   pageSize.value = event.rows;
 }
+const notify = useNotify();
+watch(
+  feedbackStatus,
+  (state) => {
+    if (state === 'closed') notify.warn('当前暂不允许新建反馈。');
+    if (state === 'failed') notify.error('反馈设置暂不可用。');
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -63,9 +73,6 @@ function onPageChange(event: { page: number; rows: number }) {
               class="p-button-sm"
               :disabled="feedbackStatus !== 'open'"
             />
-            <small v-if="feedbackStatus !== 'open'" role="alert" class="text-yellow-700">
-              {{ feedbackStatus === 'failed' ? '反馈设置暂不可用' : '当前暂不允许新建反馈' }}
-            </small>
           </div>
         </div>
       </template>
@@ -108,8 +115,7 @@ function onPageChange(event: { page: number; rows: number }) {
               <span class="mt-2 text-gray-500">加载数据中...</span>
             </div>
             <!-- Issues列表 -->
-            <div v-else-if="error" role="alert">
-              {{ error }}
+            <div v-else-if="error">
               <Button label="重试" text @click="reload" />
             </div>
             <p v-else-if="result?.items.length === 0">没有符合条件的反馈。</p>
@@ -195,9 +201,7 @@ function onPageChange(event: { page: number; rows: number }) {
                       optionValue="id"
                       class="w-full"
                     />
-                    <small v-if="tagsFailed" role="alert">
-                      标签加载失败。<Button label="重试" text @click="loadTags" />
-                    </small>
+                    <Button v-if="tagsFailed" label="重试" text @click="loadTags" />
                   </div>
                   <div>
                     <label for="issue-status-filter" class="block text-sm font-medium mb-2"

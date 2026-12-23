@@ -1,3 +1,4 @@
+import { useNotify } from '@/shared/notify';
 import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import { ApiError } from '@/api/errors';
 import {
@@ -57,6 +58,7 @@ function downloadBlob(data: Blob, filename: string) {
 }
 
 export function useTestcases(id: Ref<number | undefined>) {
+  const notify = useNotify();
   const selected = ref<Testcase[]>([]);
   const request = useAdminQuery(async () => {
     if (!id.value) throw new ApiError(404, 'PROBLEM_NOT_FOUND');
@@ -110,7 +112,10 @@ export function useTestcases(id: Ref<number | undefined>) {
     if (Object.values(body).every((value) => value === undefined)) return true;
     const saved = await action.run(() => updateTestcase(problemId, row.id, body));
     if (id.value !== problemId) return false;
-    if (saved) await refresh();
+    if (saved) {
+      notify.success('测试点已保存。');
+      await refresh();
+    }
     return saved;
   }
 
@@ -126,7 +131,10 @@ export function useTestcases(id: Ref<number | undefined>) {
       }),
     );
     if (id.value !== problemId) return false;
-    if (saved) await refresh();
+    if (saved) {
+      notify.success('测试点已保存。');
+      await refresh();
+    }
     return saved;
   }
 
@@ -135,7 +143,10 @@ export function useTestcases(id: Ref<number | undefined>) {
     if (!problemId || (!input && !output)) return false;
     const saved = await action.run(() => replaceTestcaseFiles(problemId, row.id, input, output));
     if (id.value !== problemId) return false;
-    if (saved) await refresh();
+    if (saved) {
+      notify.success('测试点已保存。');
+      await refresh();
+    }
     return saved;
   }
 
@@ -168,6 +179,8 @@ export function useTestcases(id: Ref<number | undefined>) {
     const pending = cases.length - confirmed.size - failed.length;
     const detail = uncertain ? '，存在未确认结果，请先查看刷新后的列表' : '';
     batchResult.value = `已删除 ${confirmed.size} 项，失败或未确认 ${failed.length} 项，未执行 ${pending} 项${detail}。`;
+    if (failed.length) notify.warn(batchResult.value);
+    else notify.success(batchResult.value);
   }
 
   async function readFile(row: Testcase, side: 'in' | 'out') {
@@ -201,6 +214,7 @@ export function useTestcases(id: Ref<number | undefined>) {
       const [file] = files;
       if (!file || files.length !== 1) {
         uploadMessage.value = '请选择一个 ZIP 文件。';
+        notify.error(uploadMessage.value);
         return;
       }
       let uncertain = false;
@@ -209,11 +223,16 @@ export function useTestcases(id: Ref<number | undefined>) {
           await uploadTestcaseZip(problemId, mode, file);
         } catch (reason) {
           uncertain = !definiteFailure(reason);
-          throw reason;
+          if (!uncertain) throw reason;
+          handleError(reason);
+          notify.error('上传结果未确认。请刷新并核对列表后重新选择文件。');
         }
       });
       if (id.value !== problemId) return;
-      if (saved) completedFiles.value = [...completedFiles.value, file];
+      if (saved && !uncertain) {
+        completedFiles.value = [...completedFiles.value, file];
+        notify.success('测试点已上传。');
+      }
       if (saved || uncertain) await refresh();
       uploadNeedsRefresh.value = uncertain;
       return;
@@ -223,7 +242,8 @@ export function useTestcases(id: Ref<number | undefined>) {
     try {
       pairs = testcasePairs(files);
     } catch (reason) {
-      if (reason instanceof Error) uploadMessage.value = reason.message;
+      uploadMessage.value = reason instanceof Error ? reason.message : '测试点文件校验失败。';
+      notify.error(uploadMessage.value);
       return;
     }
     const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -270,6 +290,12 @@ export function useTestcases(id: Ref<number | undefined>) {
     if (id.value !== problemId) return;
     if (failed.length) {
       uploadMessage.value = `失败或未确认：${failed.join('、')}。`;
+      notify.error(
+        uploadMessage.value,
+        uploadNeedsRefresh.value ? '请刷新并核对列表后重新选择文件。' : undefined,
+      );
+    } else {
+      notify.success('测试点已上传。');
     }
     await refresh();
   }

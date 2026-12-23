@@ -60,12 +60,6 @@
           </template>
         </Column>
       </DataTable>
-      <Message v-if="notices.rows.error.value" severity="error" :closable="false" class="m-3">
-        {{ notices.rows.error.value }}
-      </Message>
-      <Message v-if="notices.action.error.value" severity="error" :closable="false" class="m-3">
-        {{ notices.action.error.value }}
-      </Message>
     </div>
 
     <!-- 新增创建对话框 -->
@@ -93,15 +87,6 @@
             :page-fullscreen="false"
           />
         </div>
-
-        <Message
-          v-if="notices.action.error.value"
-          severity="error"
-          :closable="false"
-          class="col-12"
-        >
-          {{ notices.action.error.value }}
-        </Message>
 
         <div class="col-12 flex justify-end gap-3 mt-4">
           <Button label="取消" class="p-button-text" @click="addDialog = false" />
@@ -152,14 +137,6 @@
             placeholder="请输入详细通知内容..."
           />
         </div>
-        <Message
-          v-if="notices.action.error.value"
-          severity="error"
-          :closable="false"
-          class="col-12"
-        >
-          {{ notices.action.error.value }}
-        </Message>
         <!-- 原有内容不变 -->
         <div class="col-12 flex justify-end gap-3 mt-4">
           <Button label="取消" class="p-button-text" @click="editDialog = false" />
@@ -182,7 +159,6 @@ import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
 import { MdEditor } from 'md-editor-v3';
 import 'md-editor-v3/lib/style.css';
 import { useAdminNotices } from '@/features/admin/notices';

@@ -6,12 +6,11 @@ import Dialog from 'primevue/dialog';
 import InputGroup from 'primevue/inputgroup';
 import InputGroupAddon from 'primevue/inputgroupaddon';
 import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
 import Password from 'primevue/password';
 import { useLoginForm } from '@/features/auth/forms';
 
 const router = useRouter();
-const { username, password, submitting, errorMessage, passwordChanged, submit } = useLoginForm();
+const { username, password, submitting, submit } = useLoginForm();
 const helpVisible = ref(false);
 </script>
 
@@ -35,12 +34,6 @@ const helpVisible = ref(false);
           @keydown.space.prevent="helpVisible = true"
         ></i>
       </div>
-      <Message v-if="passwordChanged" severity="success" :closable="false" role="status">
-        密码已更新，请使用新密码登录。
-      </Message>
-      <Message v-if="errorMessage" severity="error" :closable="false" role="alert">
-        {{ errorMessage }}
-      </Message>
       <form @submit.prevent="submit">
         <div class="mb-4">
           <InputGroup>

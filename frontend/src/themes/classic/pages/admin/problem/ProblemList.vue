@@ -74,9 +74,6 @@
     <div class="border-b border-gray-300 dark:border-gray-700 p-0 m-0 md-4" />
     <div id="tableArea">
       <ConfirmDialog />
-      <p v-if="loadError || changeError || tagsError" role="alert">
-        {{ loadError || changeError || tagsError }}
-      </p>
       <Button v-if="loadError || tagsError" label="重试" @click="retry" />
       <p class="mb-2 text-sm text-surface-600 dark:text-surface-300">
         最近修改者是最后编辑核心配置的人。修改时间是题目记录最近更新的时间，也会随测试点维护更新。
@@ -199,7 +196,7 @@ const {
   changeVisibility,
 } = useAdminProblemList();
 const { data, loading, error: loadError } = request;
-const { busy: changing, error: changeError } = change;
+const { busy: changing } = change;
 const { data: tagOptions, error: tagsError } = tags;
 const problems = computed(() => data.value?.items ?? []);
 const totalRecords = computed(() => data.value?.total ?? 0);
