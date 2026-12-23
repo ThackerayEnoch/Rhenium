@@ -3,7 +3,8 @@
 to Rhenium PostgreSQL 16+.
 
 Design highlights:
-  - Streams rows from MySQL via server-side unbuffered cursors (SSCursor) for O(1) RAM.
+  - Streams large tables from MySQL via server-side unbuffered cursors (SSCursor).
+    Buffers testcases one problem at a time for natural sorting.
   - Bulk-loads into PostgreSQL via COPY FROM STDIN (psycopg v3) with parallel workers.
   - Preserves primary keys, password hashes ({bcrypt}/{md5}/raw MD5), and timestamps.
   - Handles legacy data quirks losslessly (MySQL zero dates, NUL bytes in code,
@@ -17,8 +18,7 @@ Usage:
   pip install -r db/legacy-migration/requirements.txt
   python3 db/legacy-migration/migrate_mysql_to_pg.py \\
       --mysql-host 127.0.0.1 --mysql-port 3306 --mysql-user root --mysql-password secret --mysql-db online_judge \\
-      --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium" \\
-      --truncate
+      --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
 """
 
 from __future__ import annotations
@@ -33,7 +33,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import cmp_to_key
+from itertools import groupby
+from pathlib import Path
 from typing import Any, Callable, Iterable
+from urllib.parse import unquote
 
 try:
     import pymysql
@@ -45,6 +49,10 @@ try:
     import psycopg
 except ImportError as exc:
     sys.exit(f"Missing dependency 'psycopg': {exc}. Run: pip install -r db/legacy-migration/requirements.txt")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from convert_problem_html_to_md import html_to_markdown
+from rewrite_media_urls import BASE_REPLACEMENTS, load_json_manifest
 
 
 logging.basicConfig(
@@ -61,6 +69,10 @@ log = logging.getLogger("rhenium-migrate")
 
 EXAMPLE_INPUT_RE = re.compile(r"<input>(.*?)</input>", re.DOTALL | re.IGNORECASE)
 EXAMPLE_OUTPUT_RE = re.compile(r"<output>(.*?)</output>", re.DOTALL | re.IGNORECASE)
+NATURAL_CHUNKS = re.compile(rb"[0-9]+|[^0-9]+")
+DEFAULT_HTML_MAX_ID = 2501
+TARGET_INIT_HINT = "Initialize an empty database with db/DB_init.sql or scripts/rhenium.sh db-init."
+MediaRewriter = Callable[[str | None], str | None]
 
 # Map common legacy role codes (case-insensitive) to Rhenium seeded role codes.
 DEFAULT_ROLE_CODE_ALIASES: dict[str, str] = {
@@ -177,7 +189,7 @@ CACHE_EPOCH_SINGLETON_SCOPES: tuple[str, ...] = (
     "issue_create",
 )
 
-# Required schema columns introduced across migrations 0001..0010 verified before loading.
+# Required schema columns verified before loading into a 0001..0011 target.
 REQUIRED_SCHEMA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("user_account", "must_change_initial_password"),
     ("problem", "judge_case_mode"),
@@ -262,6 +274,199 @@ def clean_trimmed(val: Any) -> str | None:
         return None
     s = s.strip()
     return s if s else None
+
+
+MARKDOWN_URL_TOKEN = re.compile(r"""\\[^\r\n]|[()'"<>\r\n]""")
+MARKDOWN_LINK_END = re.compile(
+    r"""[ \t]*(?:(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\((?:\\.|[^()\\\r\n])*\))[ \t]*)?\)"""
+)
+BARE_URL_TOKEN = re.compile(r"""[()"'<>[\]{}，。；：！\s]""")
+BARE_WORD_START = re.compile(r"""[ \t]+(?=[^/\s)"'<>[\]{}?#.,;:!，。；：！])""")
+BARE_FILE_SUFFIX = re.compile(r"\.[A-Za-z0-9]+$")
+BARE_URL_PUNCTUATION = ".,;:!，。；：！"
+MEDIA_SEGMENT_END = re.compile(r"[/?#]")
+
+
+def markdown_media_bounds(text: str, start: int, angle: bool) -> tuple[int, int] | None:
+    """Return the URL end and the point after the Markdown link, including its title."""
+    if angle:
+        end = text.find(">", start)
+        if end < 0 or "\n" in text[start:end] or "\r" in text[start:end]:
+            return None
+        closing = MARKDOWN_LINK_END.match(text, end + 1)
+        return end, closing.end() if closing else end + 1
+
+    depth = 0
+    for token in MARKDOWN_URL_TOKEN.finditer(text, start):
+        char, index = token[0], token.start()
+        if char in ("\r", "\n", "<", ">"):
+            return None
+        if depth == 0 and char in ("(", '"', "'") and index > start and text[index - 1] in " \t":
+            if closing := MARKDOWN_LINK_END.match(text, index):
+                return start + len(text[start:index].rstrip(" \t")), closing.end()
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                return start + len(text[start:index].rstrip(" \t")), index + 1
+            depth -= 1
+    return None
+
+
+def bare_url_token_end(text: str, start: int) -> int:
+    depth = 0
+    first_open = None
+    end = len(text)
+    for token in BARE_URL_TOKEN.finditer(text, start):
+        char = token[0]
+        if char == "(":
+            if depth == 0:
+                first_open = token.start()
+            depth += 1
+        elif char == ")" and depth:
+            depth -= 1
+        elif depth and char in " \t":
+            continue
+        else:
+            end = token.start()
+            break
+    return first_open if depth and first_open is not None else end
+
+
+def bare_media_end(text: str, start: int) -> int:
+    end = bare_url_token_end(text, start)
+    # A short extensionless segment followed by a filename-like word is
+    # ambiguous in prose. Treat it as one filename, even if the manifest has
+    # no entry for it, so "a b.jpg" cannot accidentally take the rename for "a".
+    filename = text[start:end]
+    if filename and not MEDIA_SEGMENT_END.search(filename) and "." not in filename:
+        candidate = end
+        while gap := BARE_WORD_START.match(text, candidate):
+            start_word = gap.end()
+            candidate = bare_url_token_end(text, start_word)
+            if candidate == start_word:
+                break
+            segment_break = MEDIA_SEGMENT_END.search(text, start_word, candidate)
+            word_end = segment_break.start() if segment_break else candidate
+            word = text[start_word:word_end]
+            if BARE_FILE_SUFFIX.search(word.rstrip(BARE_URL_PUNCTUATION)):
+                end = candidate
+                break
+            if segment_break or word[-1] in BARE_URL_PUNCTUATION:
+                break
+    return start + len(text[start:end].rstrip(BARE_URL_PUNCTUATION))
+
+
+def build_media_rewriter(legacy_origins: Iterable[str], manifest: Iterable[Any]) -> MediaRewriter:
+    canonical_paths = {path.split("/")[-2]: path for _, path in BASE_REPLACEMENTS}
+    prefixes = dict(BASE_REPLACEMENTS)
+    prefixes.update((path, path) for path in canonical_paths.values())
+    paths = tuple(prefixes.items())
+    for origin in legacy_origins:
+        base = origin.strip().rstrip("/")
+        if base:
+            prefixes.update((base + path, canonical) for path, canonical in paths)
+
+    names = {}
+    destinations = {}
+    for index, item in enumerate(manifest, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"entry {index}: expected an object")
+        category, old_name, new_name = (item.get(key) for key in ("category", "old_name", "new_name"))
+        if not isinstance(category, str) or category not in canonical_paths:
+            raise ValueError(f"entry {index}: invalid category {category!r}, expected problem, contest or issue")
+        if (
+            not isinstance(old_name, str)
+            or not old_name
+            or old_name in (".", "..")
+            or "/" in old_name
+            or "\x00" in old_name
+        ):
+            raise ValueError(f"entry {index}: old_name must be a single filename")
+        if (
+            not isinstance(new_name, str)
+            or len(new_name) > 128
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*\.[A-Za-z0-9]+", new_name)
+        ):
+            raise ValueError(f"entry {index}: new_name must be a safe Rhenium filename")
+        if names.setdefault((category, old_name), new_name) != new_name:
+            raise ValueError(f"entry {index}: conflicting renames for {category}/{old_name}")
+        if destinations.setdefault((category, new_name), old_name) != old_name:
+            raise ValueError(f"entry {index}: multiple source filenames map to {category}/{new_name}")
+
+    categories = {path: category for category, path in canonical_paths.items()}
+    alternatives = "|".join(re.escape(path) for path in sorted(prefixes, key=len, reverse=True))
+    url_start = re.compile(
+        r"""(?:(?:\b(?i:src|href)\s*=\s*(?P<quote>["'])[ \t]*)|(?P<markdown>\]\([ \t]*(?P<angle><)?[ \t]*))?"""
+        rf"(?P<prefix>{alternatives})"
+    )
+
+    def rewrite(text: str | None) -> str | None:
+        if text is None:
+            return None
+        parts = []
+        cursor = 0
+        # Read only from the original text so a renamed filename never matches again.
+        while match := url_start.search(text, cursor):
+            start = match.end()
+            bounds = None
+            if match["quote"]:
+                end = text.find(match["quote"], start)
+                if end >= 0:
+                    bounds = end, end + 1
+            elif match["markdown"]:
+                bounds = markdown_media_bounds(text, start, match["angle"] is not None)
+            if bounds is None:
+                end = bare_media_end(text, start)
+                bounds = end, end
+            end, resume = bounds
+
+            segment_break = MEDIA_SEGMENT_END.search(text, start, end)
+            filename_end = segment_break.start() if segment_break else end
+            filename = text[start:filename_end]
+            if filename:
+                canonical = prefixes[match["prefix"]]
+                original = unquote(filename, errors="surrogateescape")
+                renamed = names.get((categories[canonical], original), filename)
+                parts.extend((
+                    text[cursor:match.start("prefix")],
+                    canonical,
+                    renamed,
+                    text[filename_end:resume],
+                ))
+            else:
+                parts.append(text[cursor:resume])
+            cursor = resume
+        parts.append(text[cursor:])
+        return "".join(parts)
+
+    return rewrite
+
+
+DEFAULT_MEDIA_REWRITER = build_media_rewriter((), ())
+
+
+def digit_chunk_key(chunk: bytes) -> tuple[int, bytes, int]:
+    digits = chunk.lstrip(b"0")
+    return len(digits), digits, len(chunk)
+
+
+def natural_cmp(a: str, b: str) -> int:
+    """Match rhenium-problem's natural_cmp on UTF-8 bytes."""
+    a_bytes, b_bytes = a.encode("utf-8"), b.encode("utf-8")
+    a_chunks = NATURAL_CHUNKS.findall(a_bytes)
+    b_chunks = NATURAL_CHUNKS.findall(b_bytes)
+    for left, right in zip(a_chunks, b_chunks):
+        if left.isdigit() and right.isdigit():
+            left_key, right_key = digit_chunk_key(left), digit_chunk_key(right)
+            order = (left_key > right_key) - (left_key < right_key)
+        else:
+            order = (left > right) - (left < right)
+        if order:
+            return order
+    if len(a_chunks) != len(b_chunks):
+        return (len(a_chunks) > len(b_chunks)) - (len(a_chunks) < len(b_chunks))
+    return (a_bytes > b_bytes) - (a_bytes < b_bytes)
 
 
 def clean_dt(val: Any, src_tz: timezone, fallback: datetime | None = None) -> datetime | None:
@@ -448,7 +653,7 @@ def require_canonical_languages(pg: psycopg.Connection) -> dict[str, int]:
 
 
 def verify_target_schema(pg_dsn: str) -> None:
-    """Verify the target PostgreSQL database matches migrations 0001..0010."""
+    """Verify the target PostgreSQL database matches migrations 0001..0011."""
     with open_pg(pg_dsn) as pg:
         with pg.cursor() as cur:
             cur.execute(
@@ -467,9 +672,23 @@ def verify_target_schema(pg_dsn: str) -> None:
             ]
             if missing:
                 raise RuntimeError(
-                    "Target PostgreSQL schema is missing required columns/tables from migrations 0001..0010: "
-                    + ", ".join(missing)
-                    + ". Initialize with db/DB_init.sql (or apply db/migrations/0001..0010 + db/seed/001_init_rbac_languages.sql) first."
+                    "Target PostgreSQL schema is missing required columns/tables from migrations 0001..0011: "
+                    + ", ".join(missing) + ". " + TARGET_INIT_HINT
+                )
+
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'public.problem'::regclass
+                      AND conname = 'chk_problem_visibility' AND contype = 'c'
+                )
+                """
+            )
+            if not cur.fetchone()[0]:
+                raise RuntimeError(
+                    "Target PostgreSQL schema is missing public.problem constraint chk_problem_visibility "
+                    "from migrations 0001..0011. " + TARGET_INIT_HINT
                 )
 
             cur.execute(
@@ -641,7 +860,13 @@ def build_language_mappings(
 # Phase 2: Per-Table Streaming Migrators
 # ---------------------------------------------------------------------------
 
-def migrate_user_account(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_user_account(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("user_account")
     now = datetime.now(timezone.utc)
@@ -675,7 +900,7 @@ def migrate_user_account(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) 
                     student_no = clean_trimmed(number)
                     if student_no:
                         student_no = student_no[:32]
-                    avatar_url = clean_trimmed(avatar)
+                    avatar_url = rewrite_media(clean_trimmed(avatar))
                     if avatar_url:
                         avatar_url = avatar_url[:255]
 
@@ -973,11 +1198,28 @@ def migrate_operation_log(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone)
     return stats
 
 
-def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_problem(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    html_max_id: int | None = DEFAULT_HTML_MAX_ID,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("problem")
     now = datetime.now(timezone.utc)
     normalized_spj_langs = 0
+    converted_html_fields = 0
+
+    def statement_text(raw: Any, pid: int) -> str | None:
+        nonlocal converted_html_fields
+        # HTML attribute quotes delimit filenames that Markdown would leave unquoted.
+        text = rewrite_media(clean_str(raw))
+        if html_max_id is not None and pid <= html_max_id:
+            text, changed = html_to_markdown(text)
+            converted_html_fields += changed
+        return text
 
     def gen() -> Iterable[tuple[Any, ...]]:
         nonlocal normalized_spj_langs
@@ -1018,18 +1260,19 @@ def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
                     if spj_changed:
                         normalized_spj_langs += 1
 
+                    pid = int(pid)
                     created_at = clean_dt(create_t, src_tz, now)
                     updated_at = clean_dt(update_t, src_tz, created_at)
 
                     yield (
-                        int(pid),
+                        pid,
                         clean_trimmed(display_id)[:32] if clean_trimmed(display_id) else None,
                         (clean_trimmed(title) or f"Problem {pid}")[:128],
-                        clean_str(desc),
-                        clean_str(inp),
-                        clean_str(outp),
+                        statement_text(desc, pid),
+                        statement_text(inp, pid),
+                        statement_text(outp, pid),
                         parse_problem_examples(inp_ex, out_ex),
-                        clean_str(hint),
+                        statement_text(hint, pid),
                         1 if auth == 1 else 2,
                         jm,
                         jcm,
@@ -1064,15 +1307,37 @@ def migrate_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
         )
     if normalized_spj_langs:
         stats.notes.append(f"{normalized_spj_langs} spj_language value(s) normalized to Rhenium SPJ language")
+    if html_max_id is not None:
+        stats.notes.append(f"{converted_html_fields} problem statement field(s) converted from HTML to Markdown")
     stats.elapsed_sec = time.monotonic() - t0
     return stats
 
 
-def migrate_problem_case(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_problem_case(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    testcase_renames: dict[tuple[int, str], str] | None = None,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("problem_case")
     now = datetime.now(timezone.utc)
-    per_problem_seq: dict[int, int] = {}
+    renames = testcase_renames or {}
+    stem_key = cmp_to_key(natural_cmp)
+
+    def testcase_filename(pid: int, raw: Any) -> str:
+        name = clean_str(raw) or ""
+        return renames.get((pid, name), name).strip()[:64]
+
+    def case_sort_key(case: tuple[int, str, str, Any, Any, Any]) -> tuple[Any, bytes, bytes, int]:
+        cid, input_file, output_file, *_ = case
+        return (
+            stem_key(input_file.removesuffix(".in")),
+            input_file.encode("utf-8"),
+            output_file.encode("utf-8"),
+            cid,
+        )
 
     def gen() -> Iterable[tuple[Any, ...]]:
         with open_mysql(mysql_cfg, streaming=True) as my:
@@ -1084,25 +1349,20 @@ def migrate_problem_case(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) 
                     ORDER BY pid ASC, id ASC
                     """
                 )
-                for cid, pid, inp, outp, status, create_t, update_t in cur:
-                    stats.source_rows += 1
-                    pid_i = int(pid)
-                    seq = per_problem_seq.get(pid_i, 0)
-                    per_problem_seq[pid_i] = seq + 1
-                    created_at = clean_dt(create_t, src_tz, now)
-                    updated_at = clean_dt(update_t, src_tz, created_at)
-                    # Legacy problem_case.status: 0=available, 1=disabled
-                    is_enabled = (int(status) == 0) if status is not None else True
-                    yield (
-                        int(cid),
-                        pid_i,
-                        (clean_trimmed(inp) or "")[:64],
-                        (clean_trimmed(outp) or "")[:64],
-                        seq,
-                        is_enabled,
-                        created_at,
-                        updated_at,
+                for pid, problem_rows in groupby(cur, key=lambda row: int(row[1])):
+                    cases = (
+                        (int(cid), testcase_filename(pid, inp), testcase_filename(pid, outp),
+                         status, create_t, update_t)
+                        for cid, _, inp, outp, status, create_t, update_t in problem_rows
                     )
+                    for seq, case in enumerate(sorted(cases, key=case_sort_key)):
+                        cid, input_file, output_file, status, create_t, update_t = case
+                        stats.source_rows += 1
+                        created_at = clean_dt(create_t, src_tz, now)
+                        updated_at = clean_dt(update_t, src_tz, created_at)
+                        # Legacy problem_case.status: 0=available, 1=disabled
+                        is_enabled = (int(status) == 0) if status is not None else True
+                        yield (cid, pid, input_file, output_file, seq, is_enabled, created_at, updated_at)
 
     with open_pg(pg_dsn) as pg:
         stats.target_rows = copy_rows(
@@ -1200,7 +1460,13 @@ def migrate_problem_tag(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -
     return stats
 
 
-def migrate_contest(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_contest(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("contest")
     now = datetime.now(timezone.utc)
@@ -1233,7 +1499,7 @@ def migrate_contest(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mi
                         int(cid),
                         int(uid),
                         (clean_trimmed(title) or f"Contest {cid}")[:128],
-                        clean_str(desc),
+                        rewrite_media(clean_str(desc)),
                         auth_map.get(int(auth if auth is not None else 0), "private"),
                         clean_trimmed(pwd)[:128] if clean_trimmed(pwd) else None,
                         bool(visible),
@@ -1394,7 +1660,13 @@ def migrate_contest_collaborator(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: ti
     return stats
 
 
-def migrate_contest_notification(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_contest_notification(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("contest_notification")
     now = datetime.now(timezone.utc)
@@ -1413,7 +1685,7 @@ def migrate_contest_notification(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: ti
                         int(cid),
                         int(uid),
                         (clean_trimmed(title) or "Notification")[:255],
-                        clean_str(content) or "",
+                        rewrite_media(clean_str(content)) or "",
                         created_at,
                         created_at,
                     )
@@ -1434,6 +1706,8 @@ def migrate_contest_clarifications(
     mysql_cfg: MysqlConfig,
     pg_dsn: str,
     src_tz: timezone,
+    *,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
 ) -> list[MigrationStats]:
     """Split legacy self-referencing `contest_clarification` into
     `contest_clarification_thread` and `contest_clarification_message`.
@@ -1521,7 +1795,7 @@ def migrate_contest_clarifications(
                     root_id,
                     int(it[3]),
                     bool(it[4]),
-                    clean_str(it[6]) or "",
+                    rewrite_media(clean_str(it[6])) or "",
                     clean_dt(it[7], src_tz, created_at),
                 )
             )
@@ -1709,7 +1983,13 @@ def migrate_user_solved_problem(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: tim
     return stats
 
 
-def migrate_notice(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_notice(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("notice")
     now = datetime.now(timezone.utc)
@@ -1730,7 +2010,7 @@ def migrate_notice(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mig
                     yield (
                         int(nid),
                         (clean_trimmed(title) or f"Notice {nid}")[:128],
-                        clean_str(content) or "",
+                        rewrite_media(clean_str(content)) or "",
                         int(author_id),
                         bool(visible),
                         False,
@@ -1755,7 +2035,13 @@ def migrate_notice(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Mig
     return stats
 
 
-def migrate_issue(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_issue(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("issue")
     now = datetime.now(timezone.utc)
@@ -1777,7 +2063,7 @@ def migrate_issue(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Migr
                         int(iid),
                         int(uid) if uid is not None else 1,
                         (clean_trimmed(title) or f"Issue {iid}")[:64],
-                        clean_str(desc),
+                        rewrite_media(clean_str(desc)),
                         int(status if status is not None else 0),
                         bool(visible),
                         int(priority if priority is not None else 0),
@@ -1797,7 +2083,13 @@ def migrate_issue(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> Migr
     return stats
 
 
-def migrate_issue_comment(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone) -> MigrationStats:
+def migrate_issue_comment(
+    mysql_cfg: MysqlConfig,
+    pg_dsn: str,
+    src_tz: timezone,
+    *,
+    rewrite_media: MediaRewriter = DEFAULT_MEDIA_REWRITER,
+) -> MigrationStats:
     t0 = time.monotonic()
     stats = MigrationStats("issue_comment")
     now = datetime.now(timezone.utc)
@@ -1810,7 +2102,11 @@ def migrate_issue_comment(mysql_cfg: MysqlConfig, pg_dsn: str, src_tz: timezone)
                     stats.source_rows += 1
                     created_at = clean_dt(create_t, src_tz, now)
                     updated_at = clean_dt(update_t, src_tz, created_at)
-                    yield (int(cid), int(iid), int(uid), clean_str(content) or "", created_at, updated_at)
+                    yield (
+                        int(cid), int(iid), int(uid),
+                        rewrite_media(clean_str(content)) or "",
+                        created_at, updated_at,
+                    )
 
     with open_pg(pg_dsn) as pg:
         stats.target_rows = copy_rows(
@@ -2123,6 +2419,18 @@ def parse_args() -> argparse.Namespace:
         metavar="OLD_CODE=NEW_CODE",
         help="Extra role code override, repeatable (e.g. --role-map root=sysadmin)",
     )
+    p.add_argument(
+        "--html-max-id", type=int, default=DEFAULT_HTML_MAX_ID,
+        help="Convert HTML in problem statements through this ID (default: %(default)s)",
+    )
+    p.add_argument("--skip-html-to-md", action="store_true", help="Skip HTML-to-Markdown statement conversion")
+    p.add_argument(
+        "--legacy-origin", action="append", default=[],
+        help="Strip this old site origin from legacy media URLs, repeatable",
+    )
+    p.add_argument("--media-rename-map", metavar="FILE", help="Media JSON manifest from migrate_data_dir.sh")
+    p.add_argument("--testcase-rename-map", metavar="FILE", help="Testcase JSON manifest from migrate_data_dir.sh")
+    p.add_argument("--skip-media-rewrite", action="store_true", help="Skip legacy media URL replacements")
     return p.parse_args()
 
 
@@ -2130,6 +2438,22 @@ def main() -> int:
     args = parse_args()
     total_t0 = time.monotonic()
     src_tz = parse_tz_offset(args.source_tz)
+
+    html_max_id = None if args.skip_html_to_md else args.html_max_id
+    if args.skip_media_rewrite:
+        rewrite_media: MediaRewriter = lambda text: text
+    else:
+        try:
+            media_renames = load_json_manifest(args.media_rename_map) if args.media_rename_map else []
+            rewrite_media = build_media_rewriter(args.legacy_origin, media_renames)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Invalid --media-rename-map {args.media_rename_map}: {exc}") from exc
+    testcase_renames = {}
+    if args.testcase_rename_map:
+        testcase_renames = {
+            (int(item["problem_id"]), str(item["old_name"])): str(item["new_name"])
+            for item in load_json_manifest(args.testcase_rename_map)
+        }
 
     custom_role_map: dict[str, str] = {}
     for item in args.role_map:
@@ -2164,14 +2488,22 @@ def main() -> int:
         ("user_solved_problem", lambda: migrate_user_solved_problem(mysql_cfg, args.pg_dsn, src_tz)),
         ("contest_user", lambda: migrate_contest_user(mysql_cfg, args.pg_dsn, src_tz)),
         ("submission_case", lambda: migrate_submission_case(mysql_cfg, args.pg_dsn, src_tz)),
-        ("user_account", lambda: migrate_user_account(mysql_cfg, args.pg_dsn, src_tz)),
+        ("user_account", lambda: migrate_user_account(
+            mysql_cfg, args.pg_dsn, src_tz, rewrite_media=rewrite_media,
+        )),
         ("login_log", lambda: migrate_login_log(mysql_cfg, args.pg_dsn, src_tz)),
-        ("problem_case", lambda: migrate_problem_case(mysql_cfg, args.pg_dsn, src_tz)),
+        ("problem_case", lambda: migrate_problem_case(
+            mysql_cfg, args.pg_dsn, src_tz, testcase_renames=testcase_renames,
+        )),
         ("contest_language", lambda: migrate_contest_language(mysql_cfg, args.pg_dsn, src_tz, old_lid_to_new)),
         ("contest_problem", lambda: migrate_contest_problem(mysql_cfg, args.pg_dsn, src_tz)),
         ("problem_language", lambda: migrate_problem_language(mysql_cfg, args.pg_dsn, src_tz, old_lid_to_new)),
-        ("problem", lambda: migrate_problem(mysql_cfg, args.pg_dsn, src_tz)),
-        ("contest", lambda: migrate_contest(mysql_cfg, args.pg_dsn, src_tz)),
+        ("problem", lambda: migrate_problem(
+            mysql_cfg, args.pg_dsn, src_tz, html_max_id=html_max_id, rewrite_media=rewrite_media,
+        )),
+        ("contest", lambda: migrate_contest(
+            mysql_cfg, args.pg_dsn, src_tz, rewrite_media=rewrite_media,
+        )),
         ("operation_log", lambda: migrate_operation_log(mysql_cfg, args.pg_dsn, src_tz)),
         ("tag", lambda: migrate_tag(mysql_cfg, args.pg_dsn)),
         ("problem_tag", lambda: migrate_problem_tag(mysql_cfg, args.pg_dsn, src_tz)),
@@ -2179,11 +2511,19 @@ def main() -> int:
         ("user_ip_strategy", lambda: migrate_user_ip_strategy(mysql_cfg, args.pg_dsn, src_tz)),
         ("user_ip_whitelist", lambda: migrate_user_ip_whitelist(mysql_cfg, args.pg_dsn, src_tz)),
         ("contest_collaborator", lambda: migrate_contest_collaborator(mysql_cfg, args.pg_dsn, src_tz)),
-        ("contest_notification", lambda: migrate_contest_notification(mysql_cfg, args.pg_dsn, src_tz)),
-        ("contest_clarification", lambda: migrate_contest_clarifications(mysql_cfg, args.pg_dsn, src_tz)),
-        ("notice", lambda: migrate_notice(mysql_cfg, args.pg_dsn, src_tz)),
-        ("issue", lambda: migrate_issue(mysql_cfg, args.pg_dsn, src_tz)),
-        ("issue_comment", lambda: migrate_issue_comment(mysql_cfg, args.pg_dsn, src_tz)),
+        ("contest_notification", lambda: migrate_contest_notification(
+            mysql_cfg, args.pg_dsn, src_tz, rewrite_media=rewrite_media,
+        )),
+        ("contest_clarification", lambda: migrate_contest_clarifications(
+            mysql_cfg, args.pg_dsn, src_tz, rewrite_media=rewrite_media,
+        )),
+        ("notice", lambda: migrate_notice(
+            mysql_cfg, args.pg_dsn, src_tz, rewrite_media=rewrite_media,
+        )),
+        ("issue", lambda: migrate_issue(mysql_cfg, args.pg_dsn, src_tz, rewrite_media=rewrite_media)),
+        ("issue_comment", lambda: migrate_issue_comment(
+            mysql_cfg, args.pg_dsn, src_tz, rewrite_media=rewrite_media,
+        )),
         ("issue_tag", lambda: migrate_issue_tag(mysql_cfg, args.pg_dsn)),
     ]
     if args.include_legacy_errors:

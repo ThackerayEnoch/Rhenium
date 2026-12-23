@@ -1,99 +1,61 @@
-# Legacy Data Migration (`db/legacy-migration/`)
+# Legacy Data Migration
 
-本目录用于存放从旧版 **MariaDB / MySQL（UJNOJ / HOJ）** 无损高速迁移到 **Rhenium PostgreSQL 16+** 的迁移脚本与旧库结构基线。
+从旧版 MariaDB / MySQL（UJNOJ / HOJ）迁移到 Rhenium PostgreSQL 16+。文件迁移先生成重命名清单，数据库导入随后一次完成题面转换、媒体链接改写和测试点排序。
 
-## 文件说明
+## 新库迁移
 
-- `database_structrue.sql`：旧库结构基线（MariaDB 10.11）。
-- `migrate_mysql_to_pg.py`：基于 `pymysql` 服务端流式游标（`SSCursor`）+ `psycopg` v3 `COPY FROM STDIN` + 多线程并行的无损数据库迁移脚本。
-- `migrate_data_dir.sh`：旧数据目录（测试点与图片文件夹）无损清洗复制脚本：自动跳过嵌套无关子目录/归档文件/旧 `info` 与非合法图片（含伪装 PHP/损坏图），按真实魔数修正错配图片扩展名、规范非法测试点文件名并输出重命名清单，统一修正目录/文件权限（`0755`/`0644`）并执行落盘校验。
-- `rewrite_media_urls.py` / `rewrite_media_urls.sql`：PostgreSQL 图片 URL 与测试点文件名批量改写脚本（支持 `--dry-run`、`--legacy-origin`、`--media-rename-map`、`--testcase-rename-map`，提交后自动推进 `cache_epoch`）。
-- `convert_problem_examples.py`：PostgreSQL `problem.examples` 存量样例格式原地转换脚本（将旧版 `{"0": "..."}` 索引 JSON 拆包为标准 `[{"input": "...", "output": "..."}]`，幂等、支持 `--dry-run`）。
-- `convert_problem_html_to_md.py`：PostgreSQL 旧版 HTML 题面转 Markdown 脚本（默认处理 `problem.id <= 2501` 的 `description`、`input_desc`、`output_desc`、`hint`，支持 `--dry-run`、幂等）。
-- `requirements.txt`：Python 脚本依赖（`pymysql`、`psycopg[binary]`）。
+1. 需要后续增量升级的新库，统一从 [DB_init.sql](../DB_init.sql) 或空库上的 [`scripts/rhenium.sh db-init`](../../scripts/rhenium.sh) 初始化。两者均将版本 1–11 记入 `public.schema_migrations`，并加载 RBAC 与语言种子。也可使用 [`scripts/lib/db-migrate.sh`](../../scripts/lib/db-migrate.sh) 的 `db_migrate_run` 对空库执行有序迁移，再加载种子。
 
-## 快速使用
+   [schema.sql](../schema.sql) 加 [001_init_rbac_languages.sql](../seed/001_init_rbac_languages.sql) 仅用于结构参考和独立初始化，不创建迁移账本。用这两个文件初始化后，不可再直接执行 `rhenium.sh db-init`。迁移器只认领 `0001`，随后执行 `0002` 时因 `submission.judge_version` 已存在而报错。
 
-1. 先用 [DB_init.sql](../DB_init.sql) 初始化目标 PostgreSQL 16+ 空库（或依次执行 [db/migrations/](../migrations/) `0001`–`0009` / [schema.sql](../schema.sql) + [001_init_rbac_languages.sql](../seed/001_init_rbac_languages.sql)）。
-2. 安装依赖：
+   已有数据的 PostgreSQL 库不要重建或使用 `--truncate`，也不要仅凭某一列存在就补记全部迁移版本。本次汇总不修复存量库的迁移账本。
+
+2. 安装 Python 依赖（PyMySQL 和 psycopg）。
+
    ```bash
-   pip install -r db/legacy-migration/requirements.txt
+   python3 -m pip install -r db/legacy-migration/requirements.txt
    ```
-3. 执行全量迁移（支持 `--truncate` 重跑、可调 `--workers` 并发数）：
+
+3. 复制测试点和图片并生成重命名清单。可先加 `--dry-run` 预览。挂载给以 UID/GID `10001:10001` 运行的容器时，可加 `--chown 10001:10001`。
+
+   ```bash
+   bash db/legacy-migration/migrate_data_dir.sh \
+     --source-dir "/path/to/legacy-oj" \
+     --target-dir "/data/rhenium"
+   ```
+
+4. 导入数据库，传入文件迁移生成的两份 JSON 清单。通过环境变量 `MYSQL_PASSWORD` 和 `PG_DSN` 提供连接凭据。
+
    ```bash
    python3 db/legacy-migration/migrate_mysql_to_pg.py \
      --mysql-host 127.0.0.1 --mysql-port 3306 \
-     --mysql-user root --mysql-password YOUR_PASS --mysql-db online_judge \
-     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium" \
-     --source-tz "+08:00" \
-     --workers 4 \
-     --truncate
-   ```
-4. 迁移测试点与图片文件目录（默认复制模式，不改动旧目录；Docker 容器 `rhenium-api`/`rhenium-judger` 运行用户为 UID `10001:10001`）：
-   ```bash
-   # 先 dry-run 预览（检查跳过项、图片后缀修正与测试点重命名计划）
-   bash db/legacy-migration/migrate_data_dir.sh \
-     --source-dir "/home/thackerayenoch/桌面/distributed-oj" \
-     --target-dir "/data/rhenium" \
-     --dry-run
-
-   # 确认后正式复制（Docker 容器挂载卷请加 --chown 10001:10001；脚本会自动生成重命名清单到 <TARGET_DIR>/tmp/）
-   bash db/legacy-migration/migrate_data_dir.sh \
-     --source-dir "/home/thackerayenoch/桌面/distributed-oj" \
-     --target-dir "/data/rhenium" \
-     --chown 10001:10001
-   ```
-5. 同步改写 PostgreSQL 中的旧图片 URL（`/api/p/problem/upload/`、`/api/c/contest/upload/`、`/api/u/issue/upload/` → `/api/uploads/{problem,contest,issue}/`），并联动应用第 4 步生成的图片扩展名修正与测试点重命名清单：
-   ```bash
-   # 先 dry-run 预览受影响行数（如有旧绝对域名前缀可加 --legacy-origin https://old.domain）
-   python3 db/legacy-migration/rewrite_media_urls.py \
-     --pg-dsn "postgresql://rhenium:rhenium_dev_pass@127.0.0.1:5432/rhenium" \
-     --media-rename-map "/data/rhenium/tmp/media_rename_map.json" \
-     --testcase-rename-map "/data/rhenium/tmp/testcase_rename_map.json" \
-     --dry-run
-
-   # 正式单事务提交改写（自动推进 cache_epoch）
-   python3 db/legacy-migration/rewrite_media_urls.py \
-     --pg-dsn "postgresql://rhenium:rhenium_dev_pass@127.0.0.1:5432/rhenium" \
+     --mysql-user root --mysql-db online_judge \
+     --source-tz "+08:00" --workers 4 \
      --media-rename-map "/data/rhenium/tmp/media_rename_map.json" \
      --testcase-rename-map "/data/rhenium/tmp/testcase_rename_map.json"
    ```
-6. 如 PostgreSQL 中已存在旧版迁移脚本导入的 `problem.examples`（`[{"input": "{\"0\":\"...\"}", "output": "{\"0\":\"...\"}"}]`），可运行原地转换脚本无损拆包（新版 `migrate_mysql_to_pg.py` 已在迁移时直接自动拆包）：
-   ```bash
-   # 先 dry-run 预览转换效果
-   python3 db/legacy-migration/convert_problem_examples.py \
-     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium" \
-     --dry-run
 
-   # 确认后单事务正式提交
-   python3 db/legacy-migration/convert_problem_examples.py \
-     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
-   ```
-7. 将旧版 HTML 格式题面（`id <= 2501` 的 `description`、`input_desc`、`output_desc`、`hint`）转换为 Markdown（兼容 Rhenium `markdown-it` + KaTeX，无额外依赖，幂等）：
-   ```bash
-   # 先 dry-run 预览受影响题目与转换前后对比
-   python3 db/legacy-migration/convert_problem_html_to_md.py \
-     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium" \
-     --dry-run
+   旧链接包含站点域名时，可重复添加 `--legacy-origin https://old.example.com`，剥离指定域名。
 
-   # 确认后单事务正式提交
-   python3 db/legacy-migration/convert_problem_html_to_md.py \
-     --pg-dsn "postgresql://rhenium:rhenium@127.0.0.1:5432/rhenium"
-   ```
+## 导入规则
 
-## 无损迁移与性能优化要点
+- 预检校验迁移 `0001`–`0011` 所需的表和列、`public.problem.chk_problem_visibility` 约束及全部 12 个已启用的规范语言。缺少 `0009` 的 `system_config` 默认键时会输出警告。
+- 依据 `0011`，仅当旧版 `problem.auth = 1` 时设为公开（`visibility = 1`），其他值（含 `NULL`）均设为隐藏（`visibility = 2`）。
+- 规范语言为 C++ 11、C++ 17、C++ 20 及各自的 With O2 版本，C 11、C 11 With O2、Python 3、Java 17、Rust、Go。旧名 `C++` / `C++ With O2` 分别映射为 `C++ 11` / `C++ 11 With O2`，C++ 14 别名归入相应的 C++ 17 版本，`C` / `C With O2` 映射为 `C 11` / `C 11 With O2`。SPJ 采用六个规范 C++ 名称，未识别的历史 SPJ 值保留。独有的历史提交语言以禁用状态补录。
+- `problem_case` 以 `pid, id` 顺序流式读取，每次缓冲一道题。按题目 ID 应用输入和输出文件的重命名，再按输入文件去掉 `.in` 的 stem 自然排序（如 `1.in`、`01.in`、`2.in`、`10.in`），同 stem 按完整输入名、输出名和测试点 ID 依次比较。每题的 `sort_order` 从 0 连续编号，原有启用状态和主键保留。
+- 题目样例统一为 `[{"input": "...", "output": "..."}]`。默认将 `problem.id <= 2501` 的题面正文、输入描述、输出描述和提示中的旧 HTML 转为 Markdown，并在摘要中记录转换字段数。用 `--html-max-id` 调整边界，或用 `--skip-html-to-md` 跳过转换。
+- 默认改写题面、比赛描述、比赛公告、答疑消息、站内公告、工单描述和评论、用户头像中的旧媒体路径，将 `/api/p/problem/upload/`、`/api/c/contest/upload/`、`/api/u/issue/upload/` 分别改为 `/api/uploads/problem/`、`/api/uploads/contest/`、`/api/uploads/issue/`。先在原始题面中按链接边界改写媒体路径，再对适用题号执行 HTML 转 Markdown；转换后不再二次改名。`--media-rename-map` 按类别和完整原文件名匹配，每个链接只应用一次重命名，保留查询串和锚点。`--skip-media-rewrite` 跳过媒体改写，测试点重命名清单仍生效。
+- MySQL 大表通过服务端流式游标读取，PostgreSQL 用 `COPY FROM STDIN` 并行导入。导入保留主键和密码哈希，处理重复邮箱及零值日期，拆分旧比赛答疑树，重算用户和题目统计，推进缓存纪元，重置序列并执行 `ANALYZE`。
+- `database_structrue.sql` 保存旧库结构基线。旧组、站内信、Remote Judge、冗余排名与统计、旧 RBAC 权限表不导入。如需迁入 `log_error`，使用 `--include-legacy-errors`。
 
-- **零内存爆炸**：MySQL 侧全部采用 `SSCursor` 流式读取，100 万+ 行的 `judge`（`submission`）与 50 万行的 `user_solved_problem` 保持常量内存占用。
-- **批量高速写入**：PostgreSQL 侧全程使用 `COPY ... FROM STDIN` + `synchronous_commit = off` + 多表并行搬运，大表优先调度减少长尾耗时。
-- **密码与主键原样保留**：`user_info.password` 原样写入 `user_account.password_hash`（兼容 `{bcrypt}` / `{md5}` / 32 位裸 MD5）；历史账号显式写入 `must_change_initial_password = FALSE`（遵循迁移 `0008` 约束）；所有实体主键 ID 原样保留，迁移结束后自动重置全部 `IDENTITY` / `SERIAL` 序列（保持 `problem.id >= 1000`，遵循迁移 `0005`）、推进 `cache_epoch` 版本纪元（遵循迁移 `0006`）并执行 `ANALYZE`。
-- **结构预检与安全重跑**：启动前自动校验目标库已包含 `0001`–`0009` 所需表与列（`user_account.must_change_initial_password`、`problem.judge_case_mode`、`submission.judge_version`、`system_config.revision`、`cache_epoch`、`session_revocation_outbox`）；`--truncate` 会清理业务表、`session_revocation_outbox` 与实体级 `cache_epoch`（`entity_id <> 0`），同时保留 RBAC、`system_config`、`cache_epoch` 全局单例与种子语言。
-- **脏数据无损兜底**：
-  - `user_info` 重复邮箱保留最小 ID 行的 `email`，其余行置空并将原邮箱归档到 `profile.legacy_duplicate_email`；扩展字段（`school`/`course`→`major`/`realname`→`real_name`/`signature`/`title_name`/`title_color`）全部写入 `profile JSONB`。
-  - `problem.input_examples` / `output_examples` 自动识别旧版索引 JSON 对象（`{"0": "...", "1": "..."}`）、`<input>`/`<output>` 标签或纯文本，转换为 `problem.examples` JSONB 数组；`problem.spj_language` 自动将旧值（如 `C++` / `C++17` / `C++ With O2` / `C++20`）规范映射为 Rhenium `rhenium-judger` 识别的 `C++ 17` / `C++ 20`。
-  - `problem_case.status` 按旧语义（`0=可用, 1=不可用`）准确翻转映射为 `is_enabled`。
-  - `contest_problem` 遇到同比赛重复 `display_id` 自动顺延重排，避免触发 `uk_contest_problem_seq` 唯一约束冲突。
-  - `contest_clarification` 自关联树无损拆分为 `contest_clarification_thread` 与 `contest_clarification_message`。
-  - `language` 保留 Rhenium 种子语言（确保 `go-judge` 编译命令可用），自动映射别名并为历史独有语言自动补录（`is_enabled = FALSE`），保证 `submission` / `problem_language` / `contest_language` 零丢行。
-  - 文本字段自动清洗 PostgreSQL 不允许的 `\x00` 字节，MySQL 零值日期（`0000-00-00 00:00:00`）安全兜底。
-  - `user_statistics` 与 `problem_statistics` 迁移后在库内按 `submission` 与 `user_solved_problem` 事实表一次性精准重算（口径与后端重判一致，排除未终态/提交失败状态 `5, 6, 7, 10`）。
-- **按一期需求主动裁剪的旧表**：`group`、`group_user`、`contest_group`、`mail_message`、`remote_judge_account`、`contest_record`、`contest_solved_problem`、`log_db_metrics`、`judge_server`、`user_record`、`perm`、`role_perm`（RBAC 权限使用 Rhenium 种子）；旧 `log_error` 默认跳过，如需迁入 `system_error_log` 可加 `--include-legacy-errors`。
+## 已迁移库的独立工具
+
+- [convert_problem_examples.py](convert_problem_examples.py) 将已导入的旧版索引 JSON 样例拆为标准样例数组，支持 `--dry-run`。
+- [convert_problem_html_to_md.py](convert_problem_html_to_md.py) 原地转换旧 HTML 题面，默认截至题号 2501，支持 `--dry-run`。
+- [rewrite_media_urls.py](rewrite_media_urls.py) 和 [rewrite_media_urls.sql](rewrite_media_urls.sql) 改写已导入的旧媒体链接。Python 版本支持重复指定 `--legacy-origin`、两份重命名清单和 `--dry-run`，并推进缓存纪元。
+- [repair_language_history.py](repair_language_history.py) 从旧 MySQL 只读核对已合并的历史语言，支持预览、回滚清单，并报告来源缺失或歧义。
+- [test_language_migration.py](test_language_migration.py) 包含离线迁移与修复测试，以及需要独立数据库夹具的语言历史集成测试。
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s db/legacy-migration -p "test_*.py" -v
+```

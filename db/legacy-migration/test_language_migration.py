@@ -4,10 +4,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext, redirect_stdout
 from datetime import timezone
+from functools import cmp_to_key
+from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -130,6 +133,403 @@ class ImportLanguageTest(unittest.TestCase):
                     self.assertEqual(migration.normalize_spj_language(raw)[0], canonical)
         self.assertNotIn("unknown", migration.DEFAULT_LANG_NAME_ALIASES)
         self.assertEqual(migration.normalize_spj_language("Unknown"), ("Unknown", False))
+
+
+class TargetSchemaTest(unittest.TestCase):
+    def test_visibility_constraint_required_by_preflight(self):
+        for has_constraint in (True, False):
+            with self.subTest(has_constraint=has_constraint):
+                pg = MagicMock()
+                cursor = pg.cursor.return_value.__enter__.return_value
+                cursor.fetchone.return_value = (has_constraint,)
+                cursor.fetchall.side_effect = [
+                    migration.REQUIRED_SCHEMA_COLUMNS,
+                    [("site.basic",), ("auth.policy",), ("home.banners",), ("site.features",)],
+                    [(name, i) for i, name in enumerate(sorted(migration.CANONICAL_LANGUAGES), 1)],
+                ]
+                with patch.object(migration, "open_pg", return_value=nullcontext(pg)):
+                    if has_constraint:
+                        migration.verify_target_schema("unused")
+                    else:
+                        with self.assertRaisesRegex(
+                            RuntimeError, r"public\.problem constraint chk_problem_visibility.*0001\.\.0011",
+                        ):
+                            migration.verify_target_schema("unused")
+
+                queries = [call.args[0] for call in cursor.execute.call_args_list]
+                self.assertIn("FROM pg_constraint", queries[1])
+                self.assertIn("'public.problem'::regclass", queries[1])
+                self.assertIn("'chk_problem_visibility'", queries[1])
+                self.assertEqual(len(queries), 4 if has_constraint else 2)
+
+
+class TestcaseMigrationTest(unittest.TestCase):
+    def test_natural_cmp_uses_utf8_bytes_and_unbounded_ascii_digit_runs(self):
+        names = [
+            "1.in", "01.in", "2.in", "10.in", "10000000000000000000001.in", "10000000000000000000002.in",
+            "case2.in", "case2part2.in", "case2part10.in", "case10.in", "case２.in",
+        ]
+        self.assertEqual(sorted(reversed(names), key=cmp_to_key(migration.natural_cmp)), names)
+        self.assertEqual(migration.natural_cmp("case02.in", "case02.in"), 0)
+        self.assertLess(migration.natural_cmp("0", "00"), 0)
+        self.assertLess(migration.natural_cmp("case", "case2"), 0)
+        self.assertGreater(migration.natural_cmp("casea2", "case2"), 0)
+
+    def test_problem_cases_are_sorted_with_file_and_id_ties_and_streamed_per_problem(self):
+        cases = [
+            (1, 5, "10.in", "10.out"), (2, 5, "01.in", "01.out"),
+            (3, 5, "2.in", "2.out"), (4, 5, "1.in", "z.out"),
+            (5, 5, "1", "z.out"), (6, 5, "1.in", "a.out"), (7, 5, "1.in", "a.out"),
+            (8, 6, "case10.in", "case10.out"), (9, 6, "case2.in", "case2.out"),
+            (10, 7, "1.in", "1.out"),
+        ]
+        read_ids = []
+
+        def source_rows():
+            for row in cases:
+                read_ids.append(row[0])
+                yield (*row, int(row[0] == 4), None, None)
+
+        mysql = MagicMock()
+        source = mysql.cursor.return_value.__enter__.return_value
+        source.__iter__.return_value = source_rows()
+
+        def verify_copy(_pg, table, columns, copied_rows, **_):
+            self.assertEqual(table, "problem_case")
+            first = next(copied_rows)
+            self.assertEqual(read_ids, list(range(1, 9)))
+            fields = ("id", "problem_id", "sort_order")
+            actual = [tuple(row[columns.index(f)] for f in fields) for row in (first, *copied_rows)]
+            self.assertEqual(actual, [
+                (5, 5, 0), (6, 5, 1), (7, 5, 2), (4, 5, 3), (2, 5, 4), (3, 5, 5), (1, 5, 6),
+                (9, 6, 0), (8, 6, 1), (10, 7, 0),
+            ])
+            return len(actual)
+
+        with (
+            patch.object(migration, "open_mysql", return_value=nullcontext(mysql)) as open_mysql,
+            patch.object(migration, "open_pg", return_value=nullcontext(None)),
+            patch.object(migration, "copy_rows", side_effect=verify_copy),
+        ):
+            cfg = MagicMock()
+            stats = migration.migrate_problem_case(cfg, "unused", timezone.utc)
+        open_mysql.assert_called_once_with(cfg, streaming=True)
+        self.assertIn("ORDER BY pid ASC, id ASC", source.execute.call_args.args[0])
+        self.assertEqual((stats.source_rows, stats.target_rows), (10, 10))
+
+
+class ImportContentTest(unittest.TestCase):
+    def run_import(self, sources, *args):
+        copied = {}
+
+        def open_mysql(*_args, **_kwargs):
+            mysql = MagicMock()
+            cursor = mysql.cursor.return_value.__enter__.return_value
+
+            def select(query):
+                table = query.split("FROM `", 1)[1].split("`", 1)[0]
+                rows = sources.get(table, [])
+                cursor.__iter__.return_value = iter(rows)
+                cursor.fetchall.return_value = rows
+
+            cursor.execute.side_effect = select
+            return nullcontext(mysql)
+
+        def copy_rows(_pg, table, columns, rows, **_kwargs):
+            copied[table] = [dict(zip(columns, row)) for row in rows]
+            return len(copied[table])
+
+        active = {
+            "migrate_problem", "migrate_problem_case", "migrate_user_account", "migrate_contest",
+            "migrate_contest_notification", "migrate_contest_clarifications", "migrate_notice",
+            "migrate_issue", "migrate_issue_comment",
+        }
+        output = StringIO()
+        with ExitStack() as stack:
+            for name in vars(migration):
+                if name.startswith("migrate_") and name not in active:
+                    stack.enter_context(patch.object(
+                        migration, name, return_value=migration.MigrationStats(name.removeprefix("migrate_")),
+                    ))
+            stack.enter_context(patch.multiple(
+                migration,
+                open_mysql=open_mysql,
+                open_pg=MagicMock(return_value=nullcontext(None)),
+                copy_rows=copy_rows,
+                verify_target_schema=MagicMock(),
+                build_role_mapping=MagicMock(return_value={}),
+                build_language_mappings=MagicMock(return_value=({}, {})),
+                recompute_statistics=MagicMock(return_value=[]),
+                sync_cache_epochs=MagicMock(),
+                reset_sequences_and_analyze=MagicMock(),
+            ))
+            stack.enter_context(patch.object(sys, "argv", ["migrate_mysql_to_pg.py", "--workers", "1", *args]))
+            stack.enter_context(redirect_stdout(output))
+            stack.enter_context(self.assertLogs(migration.log, level="INFO"))
+            self.assertEqual(migration.main(), 0)
+        return copied, output.getvalue()
+
+    @staticmethod
+    def problem(pid, description):
+        row = [None] * 24
+        row[0] = pid
+        row[8:11] = [description, "<p>Input</p>", "<p>Output</p>"]
+        row[13] = "<strong>Hint</strong>"
+        return row
+
+    def test_default_html_boundary_and_media_rewrite(self):
+        html = '<p><img src="/api/p/problem/upload/p.png" alt="Diagram"></p>'
+        copied, summary = self.run_import({"problem": [self.problem(pid, html) for pid in (2501, 2502)]})
+        old, newer = copied["problem"]
+        self.assertEqual(old["description"], "![Diagram](/api/uploads/problem/p.png)")
+        self.assertEqual((old["input_desc"], old["output_desc"], old["hint"]), ("Input", "Output", "**Hint**"))
+        self.assertEqual(newer["description"], html.replace("/api/p/problem/upload/", "/api/uploads/problem/"))
+        self.assertEqual(newer["hint"], "<strong>Hint</strong>")
+        self.assertIn("4 problem statement field(s) converted from HTML to Markdown", summary)
+
+    def test_cli_skip_flags_and_custom_html_limit(self):
+        url = "/api/p/problem/upload/p.png"
+        html = f'<p><img src="{url}"></p>'
+        sources = {"problem": [self.problem(2501, html)]}
+        copied, summary = self.run_import(sources, "--skip-html-to-md")
+        self.assertEqual(copied["problem"][0]["description"], html.replace("/api/p/problem/upload/", "/api/uploads/problem/"))
+        self.assertNotIn("converted from HTML", summary)
+        copied, _ = self.run_import(sources, "--skip-media-rewrite")
+        self.assertEqual(copied["problem"][0]["description"], f"![]({url})")
+        copied, summary = self.run_import(sources, "--html-max-id", "2500")
+        self.assertTrue(copied["problem"][0]["description"].startswith("<p><img"))
+        self.assertIn("0 problem statement field(s) converted from HTML to Markdown", summary)
+
+    def test_cli_applies_media_options_to_all_target_tables_and_renames_cases_before_sorting(self):
+        first_origin = "https://old.example"
+        second_origin = "https://other.example"
+        issue = f"{first_origin}/api/u/issue/upload/img.png"
+        contest = f"{second_origin}/api/c/contest/upload/img.png"
+        avatar = f"{first_origin}/api/p/problem/upload/avatar.png"
+        sources = {
+            "problem": [self.problem(1, f'<p><img src="{issue}" alt="Issue"></p>')],
+            "problem_case": [
+                (1, 1, "old.in", "old.out", 0, None, None),
+                (2, 1, "2.in", "2.out", 1, None, None),
+                (3, 2, "old.in", "old.out", None, None, None),
+            ],
+            "user_info": [(1, None, None, None, None, None, None, None, None, avatar, *([None] * 8))],
+            "contest": [(1, 1, None, contest, *([None] * 10))],
+            "contest_notifications": [(1, 1, 1, None, contest, None)],
+            "contest_clarification": [(1, None, 1, 1, False, False, contest, None)],
+            "notices": [(1, None, issue, 1, None, None, None, None)],
+            "issues": [(1, 1, None, issue, None, None, None, None, None)],
+            "comments": [(1, 1, 1, issue, None, None)],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            media_map = Path(tmp) / "media.json"
+            media_map.write_text(json.dumps([
+                {"category": "issue", "old_name": "img.png", "new_name": "img.webp"},
+            ]), encoding="utf-8")
+            testcase_map = Path(tmp) / "testcases.json"
+            testcase_map.write_text(json.dumps([
+                {"problem_id": 1, "old_name": "old.in", "new_name": "1.in"},
+                {"problem_id": 1, "old_name": "old.out", "new_name": "1.out"},
+            ]), encoding="utf-8")
+            copied, _ = self.run_import(
+                sources, "--legacy-origin", first_origin, "--legacy-origin", second_origin + "/",
+                "--media-rename-map", str(media_map), "--testcase-rename-map", str(testcase_map),
+            )
+            skipped, _ = self.run_import(
+                sources, "--skip-media-rewrite", "--legacy-origin", first_origin,
+                "--media-rename-map", str(media_map), "--testcase-rename-map", str(testcase_map),
+            )
+
+        self.assertEqual(copied["problem"][0]["description"], "![Issue](/api/uploads/issue/img.webp)")
+        self.assertEqual(copied["user_account"][0]["avatar_url"], "/api/uploads/problem/avatar.png")
+        self.assertEqual(copied["contest"][0]["description"], "/api/uploads/contest/img.png")
+        self.assertEqual(copied["issue"][0]["description"], "/api/uploads/issue/img.webp")
+        for table in ("notice", "issue_comment"):
+            self.assertEqual(copied[table][0]["content"], "/api/uploads/issue/img.webp")
+        for table in ("contest_notification", "contest_clarification_message"):
+            self.assertEqual(copied[table][0]["content"], "/api/uploads/contest/img.png")
+        self.assertEqual(skipped["notice"][0]["content"], issue)
+        columns = ("id", "input_file", "output_file", "sort_order", "is_enabled")
+        expected_cases = [
+            (1, "1.in", "1.out", 0, True),
+            (2, "2.in", "2.out", 1, False),
+            (3, "old.in", "old.out", 0, True),
+        ]
+        for result in (copied, skipped):
+            self.assertEqual([tuple(row[col] for col in columns) for row in result["problem_case"]], expected_cases)
+
+    def test_media_renames_match_landed_files_once_independent_of_manifest_order(self):
+        png, webp, jpeg = b"\x89PNG\r\n\x1a\n", b"RIFF\x00\x00\x00\x00WEBP", b"\xff\xd8\xff"
+        files = {
+            "upload/problem/p.jpg": png,
+            "upload/problem/p.png": webp,
+            "upload/problem/a": png,
+            "upload/problem/a b.jpg": png + b"space",
+            "upload/problem/diagram(1).png": png + b"parentheses",
+            "upload/problem/abc.jpg": jpeg,
+            "upload/problem/a.jpg": webp,
+            "upload/problem/space name.png": png,
+            "upload/contest/a.jpg": jpeg,
+            "upload/contest/a": png,
+            "issue/file/a.jpg": jpeg,
+            "judge/testcase/problem_2502/case 1.in": b"input",
+            "judge/testcase/problem_2502/case 1.out": b"output",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target = Path(tmp) / "legacy", Path(tmp) / "rhenium"
+            for name, contents in files.items():
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(contents)
+            command = [
+                "bash", str(Path(migration.__file__).with_name("migrate_data_dir.sh")),
+                "--source-dir", str(source), "--target-dir", str(target),
+            ]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            media_map = target / "tmp" / "media_rename_map.json"
+            testcase_map = target / "tmp" / "testcase_rename_map.json"
+            manifest = json.loads(media_map.read_text(encoding="utf-8"))
+            problem_names = {row["old_name"]: row["new_name"] for row in manifest if row["category"] == "problem"}
+            self.assertEqual((problem_names["p.jpg"], problem_names["p.png"], problem_names["a"]),
+                             ("p.png", "p.webp", "a.png"))
+            self.assertEqual(
+                (problem_names["a b.jpg"], problem_names["diagram(1).png"]),
+                ("a_b_c8687a08.png", "diagram_1_2d45776d.png"),
+            )
+            space = "/api/uploads/problem/" + problem_names["a b.jpg"]
+            diagram = "/api/uploads/problem/" + problem_names["diagram(1).png"]
+            old_space = "/api/p/problem/upload/a b.jpg"
+            old_diagram = "/api/p/problem/upload/diagram(1).png"
+            old_unlisted = "/api/c/contest/upload/a b.jpg"
+            unlisted = "/api/uploads/contest/a b.jpg"
+            self.assertEqual(
+                [(row["old_name"], row["new_name"]) for row in manifest if row["category"] == "contest"],
+                [("a", "a.png")],
+            )
+            links = [
+                ("/api/p/problem/upload/p.jpg?v=1#top", "/api/uploads/problem/p.png?v=1#top", "upload/problem/p.jpg"),
+                ("https://old.example/api/p/problem/upload/p.jpg?w=200#sec",
+                 "/api/uploads/problem/p.png?w=200#sec", "upload/problem/p.jpg"),
+                ("/api/uploads/problem/p.png", "/api/uploads/problem/p.webp", "upload/problem/p.png"),
+                ("/api/p/problem/upload/a", "/api/uploads/problem/a.png", "upload/problem/a"),
+                ("/api/p/problem/upload/abc.jpg", "/api/uploads/problem/abc.jpg", "upload/problem/abc.jpg"),
+                ("/api/uploads/problem/a.jpg", "/api/uploads/problem/a.webp", "upload/problem/a.jpg"),
+                ("/api/p/problem/upload/space%20name.png", "/api/uploads/problem/" + problem_names["space name.png"],
+                 "upload/problem/space name.png"),
+                ("https://old.example/api/p/problem/upload/api/c/contest/upload/a.jpg",
+                 "/api/uploads/contest/a.jpg", "upload/contest/a.jpg"),
+                ("https://issue.example/api/u/issue/upload/a.jpg?next=/api/p/problem/upload/p.jpg#issue",
+                 "/api/uploads/issue/a.jpg?next=/api/p/problem/upload/p.jpg#issue", "issue/file/a.jpg"),
+            ]
+            markdown = (
+                ' | ![chart]({diagram}) | ![space]({space})'
+                ' | [angle](<{space}?w=2#detail> "view /api/p/problem/upload/a (original)")'
+                ' | [plain]({diagram}?v=(1)#top (title)) (after link) and trailing text.'
+            )
+            original = "Before " + " | ".join(f"[image]({old})" for old, _, _ in links)
+            original += markdown.format(diagram=old_diagram, space=old_space)
+            expected = "Before " + " | ".join(f"[image]({new})" for _, new, _ in links)
+            expected += markdown.format(diagram=diagram, space=space)
+            html = (
+                '<p><img src="{space}"> | <img src=\'{diagram}?v=2#top\'>'
+                ' | <img SRC="{short}"> | <a href=\'{unlisted}\'>unlisted</a>'
+                ' | <a HREF="{chain}?q=6#fig">first rename</a></p>'
+            )
+            html_input = html.format(
+                space=old_space, diagram=old_diagram, short="/api/p/problem/upload/a",
+                unlisted=old_unlisted, chain="/api/p/problem/upload/p.jpg",
+            )
+            rewritten_html = html.format(
+                space=space, diagram=diagram, short="/api/uploads/problem/a.png",
+                unlisted=unlisted, chain="/api/uploads/problem/p.png",
+            )
+            converted_html = (
+                f"![]({space}) | ![]({diagram}?v=2#top) | ![](/api/uploads/problem/a.png)"
+                f" | [unlisted]({unlisted}) | [first rename](/api/uploads/problem/p.png?q=6#fig)"
+            )
+            bare = (
+                f"Chart {old_diagram}. Then {old_space}?next=/api/p/problem/upload/p.jpg#detail"
+                f" and {old_unlisted}; after punctuation ({old_diagram}). {old_diagram}。后文"
+                " /api/c/contest/upload/a (unlisted).jpg"
+            )
+            rewritten_bare = (
+                f"Chart {diagram}. Then {space}?next=/api/p/problem/upload/p.jpg#detail"
+                f" and {unlisted}; after punctuation ({diagram}). {diagram}。后文"
+                " /api/uploads/contest/a (unlisted).jpg"
+            )
+            sources = {
+                "problem": [self.problem(2501, html_input), self.problem(2502, original)],
+                "problem_case": [(1, 2502, "case 1.in", "case 1.out", 0, None, None)],
+                "notices": [(1, None, bare, 1, None, None, None, None)],
+            }
+            args = [
+                "--media-rename-map", str(media_map), "--testcase-rename-map", str(testcase_map),
+                "--legacy-origin", "https://old.example",
+                "--legacy-origin", "https://old.example/api/p/problem/upload/",
+                "--legacy-origin", "https://issue.example",
+            ]
+            for order in (manifest, manifest[::-1]):
+                with self.subTest(first_entry=order[0]):
+                    media_map.write_text(json.dumps(order), encoding="utf-8")
+                    copied, _ = self.run_import(sources, *args)
+                    self.assertEqual(
+                        [row["description"] for row in copied["problem"]], [converted_html, expected],
+                    )
+                    self.assertEqual(copied["notice"][0]["content"], rewritten_bare)
+                    landed_links = [(new, original_file) for _, new, original_file in links]
+                    landed_links += [(space, "upload/problem/a b.jpg"), (diagram, "upload/problem/diagram(1).png")]
+                    for url, original_file in landed_links:
+                        landed = target / "upload" / urlsplit(url).path.removeprefix("/api/uploads/")
+                        self.assertEqual(landed.read_bytes(), files[original_file], url)
+
+            skipped, _ = self.run_import(sources, *args, "--skip-media-rewrite")
+            self.assertEqual(
+                skipped["problem"][0]["description"],
+                f"![]({old_space}) | ![]({old_diagram}?v=2#top) | ![](/api/p/problem/upload/a)"
+                f" | [unlisted]({old_unlisted}) | [first rename](/api/p/problem/upload/p.jpg?q=6#fig)",
+            )
+            self.assertEqual(skipped["problem"][1]["description"], original)
+            self.assertEqual(skipped["notice"][0]["content"], bare)
+            raw_html, _ = self.run_import(sources, *args, "--skip-html-to-md")
+            self.assertEqual(raw_html["problem"][0]["description"], rewritten_html)
+            testcase_names = {
+                row["old_name"]: row["new_name"] for row in json.loads(testcase_map.read_text(encoding="utf-8"))
+            }
+            for result in (copied, skipped):
+                case = result["problem_case"][0]
+                for column, old in (("input_file", "case 1.in"), ("output_file", "case 1.out")):
+                    landed = Path("judge/testcase/problem_2502") / case[column]
+                    self.assertEqual(case[column], testcase_names[old])
+                    self.assertEqual((target / landed).read_bytes(), files[str(landed.with_name(old))])
+
+    def test_invalid_media_manifest_fails_before_target_connection(self):
+        valid = {"category": "problem", "old_name": "p.jpg", "new_name": "p.png"}
+        cases = [
+            ("{", "Invalid --media-rename-map"),
+            (json.dumps([None]), "entry 1: expected an object"),
+            (json.dumps([dict(valid, category="avatar")]), "invalid category"),
+            (json.dumps([dict(valid, old_name="")]), "old_name must be a single filename"),
+            (json.dumps([dict(valid, new_name="../p.png")]), "new_name must be a safe Rhenium filename"),
+            (json.dumps([valid, dict(valid, new_name="p.webp")]), "conflicting renames for problem/p.jpg"),
+            (json.dumps([valid, dict(valid, old_name="other.jpg")]), "multiple source filenames map to problem/p.png"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "media_rename_map.json"
+            args = ["migrate_mysql_to_pg.py", "--media-rename-map", str(manifest), "--truncate"]
+            for body, expected in cases:
+                with self.subTest(body=body):
+                    manifest.write_text(body, encoding="utf-8")
+                    with (
+                        patch.object(sys, "argv", args),
+                        patch.object(migration, "verify_target_schema") as verify,
+                        patch.object(migration, "truncate_target_tables") as truncate,
+                        self.assertRaisesRegex(SystemExit, expected),
+                    ):
+                        migration.main()
+                    verify.assert_not_called()
+                    truncate.assert_not_called()
 
 
 class RepairLanguageTest(unittest.TestCase):
