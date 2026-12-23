@@ -1,5 +1,5 @@
 import { useNotify } from '@/shared/notify';
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, apiErrorMessage } from '@/api/errors';
 import { authErrorMessage } from '@/features/auth/messages';
@@ -21,6 +21,8 @@ export function formatSolveRate(stats: PublicProfile['stats']) {
   return ((stats.solved_count / stats.submission_count) * 100).toFixed(1);
 }
 
+const EXEMPT_ROLES = new Set(['sysadmin', 'admin', 'problem_editor', 'teacher']);
+
 export function usePublicProfile() {
   const route = useRoute();
   const auth = useAuthSession();
@@ -41,274 +43,250 @@ export function usePublicProfile() {
     () => profile.value !== null && auth.state.user?.id === profile.value.id,
   );
 
+  let request = 0;
   async function loadProfile() {
+    const version = ++request;
+    const id = userId.value;
     loading.value = true;
     failed.value = false;
     notFound.value = false;
     profile.value = null;
-    if (userId.value === null) {
+    if (id === null) {
       notFound.value = true;
       loading.value = false;
       return;
     }
     try {
-      profile.value = await getPublicProfile(userId.value);
+      const result = await getPublicProfile(id);
+      if (version === request) profile.value = result;
     } catch (error) {
+      if (version !== request) return;
       if (error instanceof ApiError && error.status === 404) notFound.value = true;
       else failed.value = true;
       notify.error(apiErrorMessage(error, notFound.value ? '用户不存在。' : '个人资料加载失败。'));
     } finally {
-      loading.value = false;
+      if (version === request) loading.value = false;
     }
   }
 
   watch(userId, () => void loadProfile(), { immediate: true });
 
-  return { profile, loading, failed, notFound, avatarUrl, isOwnProfile, loadProfile };
+  function updateProfile(user: CurrentUser) {
+    if (profile.value?.id !== user.id) return;
+    const { nickname, email, avatar_url, profile: fields, roles } = user;
+    profile.value = { ...profile.value, nickname, email, avatar_url, profile: fields, roles };
+  }
+
+  return {
+    profile,
+    loading,
+    failed,
+    notFound,
+    avatarUrl,
+    isOwnProfile,
+    loadProfile,
+    updateProfile,
+  };
 }
 
-export function useProfileSettings() {
+export function useProfileSettings(
+  profile: () => PublicProfile,
+  editMode: Ref<boolean>,
+  onUpdated: (user: CurrentUser) => void,
+) {
   const auth = useAuthSession();
-  const policy = useFeaturePolicy();
-  const profileBlocked = computed(() => policy.blocked('allow_profile_update'));
-  const avatarBlocked = computed(() => policy.blocked('allow_avatar_upload'));
   const router = useRouter();
-  const current = ref<CurrentUser | null>(null);
-  const loading = ref(true);
-  const loadFailed = ref(false);
+  const route = useRoute();
+  const policy = useFeaturePolicy();
   const notify = useNotify();
-  const editMode = ref(false);
+  const current = computed(() => {
+    const user = auth.state.user;
+    return auth.state.status === 'authenticated' && user?.id === profile().id ? user : null;
+  });
+  const isPolicyExempt = computed(
+    () =>
+      current.value?.roles.some((role) =>
+        EXEMPT_ROLES.has(typeof role === 'string' ? role : role.code),
+      ) ?? false,
+  );
+  const profileBlocked = computed(
+    () => !isPolicyExempt.value && policy.blocked('allow_profile_update'),
+  );
+  const avatarBlocked = computed(
+    () => !isPolicyExempt.value && policy.blocked('allow_avatar_upload'),
+  );
+  const policyFailed = computed(() => !isPolicyExempt.value && policy.failed.value);
   const saving = ref(false);
   const uploading = ref(false);
-  const errorMessage = ref('');
-  const successMessage = ref('');
-  watch(
-    errorMessage,
-    (message) => {
-      if (message) notify.error(message);
-    },
-    { flush: 'sync' },
-  );
-  watch(
-    successMessage,
-    (message) => {
-      if (message) notify.success(message);
-    },
-    { flush: 'sync' },
-  );
-  watch(profileBlocked, (closed) => {
-    if (closed && !errorMessage.value) notify.warn('当前暂不允许修改个人资料。');
-    if (!closed && errorMessage.value === '当前暂不允许修改个人资料。') errorMessage.value = '';
-  });
-  watch(avatarBlocked, (closed) => {
-    if (closed && !errorMessage.value) notify.warn('当前暂不允许上传头像。');
-    if (!closed && errorMessage.value === '当前暂不允许上传头像。') errorMessage.value = '';
-  });
-  watch(
-    policy.failed,
-    (failed) => {
-      if (failed) notify.error('暂时无法读取个人资料设置。');
-    },
-    { immediate: true },
-  );
+  const busy = computed(() => saving.value || uploading.value);
   const selectedFile = ref<File | null>(null);
   const previewUrl = ref<string | null>(null);
-  const draft = reactive({
-    nickname: '',
-    email: '',
-    school: '',
-    major: '',
-    realName: '',
-    signature: '',
-  });
-  const hasNicknamePermission = computed(() => {
-    const user = current.value;
-    if (!user) return false;
-    return user.perms.includes('user:update:nickname');
-  });
-  const displayedAvatar = computed(
-    () => previewUrl.value || safeAvatarUrl(current.value?.avatar_url),
+  const draft = reactive({ nickname: '', email: '', school: '', real_name: '', signature: '' });
+  const hasNicknamePermission = computed(
+    () => current.value?.perms.includes('user:update:nickname') ?? false,
   );
   const maxAvatarBytes = 10 * 1024 * 1024;
   const acceptedAvatarTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+  const editableFields = ['school', 'real_name', 'signature'] as const;
+  const profileClosed = '当前暂不允许修改个人资料。';
+  const avatarClosed = '当前暂不允许上传头像。';
 
-  function fillDraft(user: CurrentUser) {
-    draft.nickname = user.nickname;
-    draft.email = user.email ?? '';
-    draft.school = user.profile.school ?? '';
-    draft.major = user.profile.major ?? '';
-    draft.realName = user.profile.real_name ?? '';
-    draft.signature = user.profile.signature ?? '';
-  }
-
-  function releasePreview() {
-    if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
-    previewUrl.value = null;
-  }
-
-  function failExpiredSession() {
-    auth.invalidateSession();
-    void router.replace({ path: '/login', query: { redirect: '/settings/profile' } });
-  }
-
-  async function loadProfile(preserveDraft = false) {
-    loading.value = true;
-    loadFailed.value = false;
-    try {
-      const user = await getCurrentProfile();
-      current.value = user;
-      auth.state.user = user;
-      if (!preserveDraft) fillDraft(user);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) failExpiredSession();
-      else loadFailed.value = true;
-      notify.error(apiErrorMessage(error, '个人资料加载失败。'));
-    } finally {
-      loading.value = false;
-    }
-  }
+  watch(policyFailed, (failed) => {
+    if (failed) notify.error('暂时无法读取个人资料设置。');
+  });
+  watch(policy.state('allow_profile_update'), (status) => {
+    if (status === 'closed' && !isPolicyExempt.value) notify.warn(profileClosed);
+  });
+  watch(policy.state('allow_avatar_upload'), (status) => {
+    if (status === 'closed' && !isPolicyExempt.value) notify.warn(avatarClosed);
+  });
 
   function beginEdit() {
-    if (!current.value || profileBlocked.value) return;
-    fillDraft(current.value);
-    errorMessage.value = '';
-    successMessage.value = '';
+    if (!current.value || profileBlocked.value || busy.value) return;
+    const user = profile();
+    draft.nickname = user.nickname;
+    draft.email = user.email ?? '';
+    for (const key of editableFields) draft[key] = user.profile[key] ?? '';
     editMode.value = true;
   }
 
   function cancelEdit() {
-    if (current.value) fillDraft(current.value);
-    errorMessage.value = '';
     editMode.value = false;
   }
 
+  async function refreshCurrentUser(user: NonNullable<typeof current.value>) {
+    const updated = await getCurrentProfile();
+    if (
+      auth.state.status !== 'authenticated' ||
+      auth.state.user !== user ||
+      updated.id !== user.id
+    ) {
+      return false;
+    }
+    auth.state.user = updated;
+    onUpdated(updated);
+    return true;
+  }
+
+  function handleWriteError(
+    error: unknown,
+    user: NonNullable<typeof current.value>,
+    field: 'allow_profile_update' | 'allow_avatar_upload',
+  ) {
+    if (auth.state.user !== user) return;
+    if (error instanceof ApiError && error.status === 401) {
+      const redirect = route.fullPath;
+      auth.invalidateSession();
+      void router.replace({ path: '/login', query: { redirect } });
+    } else if (
+      error instanceof ApiError &&
+      error.status === 403 &&
+      error.code === 'FEATURE_DISABLED'
+    ) {
+      // A non-exempt account gets its warning from the policy status transition.
+      if (isPolicyExempt.value || policy.state(field).value === 'closed') {
+        notify.warn(field === 'allow_profile_update' ? profileClosed : avatarClosed);
+      }
+      void policy.reject(field);
+    } else {
+      if (error instanceof ApiError && error.status === 503) policy.retry();
+      notify.error(
+        field === 'allow_profile_update'
+          ? authErrorMessage(error, 'profile')
+          : apiErrorMessage(error, '头像上传失败，请确认图片有效后重试。'),
+      );
+    }
+  }
+
   async function saveProfile() {
-    if (!current.value || saving.value || profileBlocked.value) return;
-    errorMessage.value = '';
-    successMessage.value = '';
-    const nickname = draft.nickname.trim();
-    if (hasNicknamePermission.value && nickname !== current.value.nickname && nickname.length < 2) {
-      errorMessage.value = '昵称须至少为 2 个字符。';
-      return;
-    }
+    const user = current.value;
+    if (!user || busy.value || profileBlocked.value || !editMode.value) return;
+    const saved = profile();
     const body: ProfileUpdate = {};
-    const email = draft.email.trim();
-    if (email !== (current.value.email ?? '')) body.email = email;
-    if (hasNicknamePermission.value && nickname !== current.value.nickname)
+    const nickname = draft.nickname.trim();
+    if (hasNicknamePermission.value && nickname !== saved.nickname) {
+      if (nickname.length < 2) {
+        notify.error('昵称须至少为 2 个字符。');
+        return;
+      }
       body.nickname = nickname;
-
-    const profile: NonNullable<ProfileUpdate['profile']> = {};
-    const fields = [
-      ['school', draft.school, current.value.profile.school ?? ''],
-      ['major', draft.major, current.value.profile.major ?? ''],
-      ['real_name', draft.realName, current.value.profile.real_name ?? ''],
-      ['signature', draft.signature, current.value.profile.signature ?? ''],
-    ] as const;
-    for (const [key, value, savedValue] of fields) {
-      if (value !== savedValue) profile[key] = value;
     }
-    if (Object.keys(profile).length > 0) body.profile = profile;
+    const email = draft.email.trim();
+    if (email !== (saved.email ?? '')) body.email = email;
 
+    const fields: NonNullable<ProfileUpdate['profile']> = {};
+    for (const key of editableFields) {
+      if (draft[key] !== (saved.profile[key] ?? '')) fields[key] = draft[key];
+    }
+    if (Object.keys(fields).length > 0) body.profile = fields;
     if (Object.keys(body).length === 0) {
-      editMode.value = false;
+      cancelEdit();
       return;
     }
+
     saving.value = true;
     try {
       await updateCurrentProfile(body);
-      current.value = await getCurrentProfile();
-      auth.state.user = current.value;
-      fillDraft(current.value);
-      editMode.value = false;
-      successMessage.value = '资料已保存。';
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) failExpiredSession();
-      else if (
-        error instanceof ApiError &&
-        error.status === 403 &&
-        error.code === 'FEATURE_DISABLED'
-      ) {
-        errorMessage.value = '当前暂不允许修改个人资料。';
-        void policy.reject('allow_profile_update');
-      } else {
-        errorMessage.value = authErrorMessage(error, 'profile');
-        if (error instanceof ApiError && error.status === 503) policy.retry();
+      if (await refreshCurrentUser(user)) {
+        cancelEdit();
+        notify.success('资料已保存。');
       }
+    } catch (error) {
+      handleWriteError(error, user, 'allow_profile_update');
     } finally {
       saving.value = false;
     }
   }
 
+  function cancelAvatar() {
+    if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+    previewUrl.value = null;
+    selectedFile.value = null;
+  }
+
   function selectAvatar(file: File) {
-    if (avatarBlocked.value) return;
+    if (!current.value || busy.value || avatarBlocked.value) return;
     if (!acceptedAvatarTypes.has(file.type)) {
-      errorMessage.value = '头像仅支持 JPEG、PNG、GIF 或 WebP 图片。';
+      notify.error('头像仅支持 JPEG、PNG、GIF 或 WebP 图片。');
       return;
     }
     if (file.size > maxAvatarBytes) {
-      errorMessage.value = '头像文件不能超过 10 MiB。';
+      notify.error('头像文件不能超过 10 MiB。');
       return;
     }
-    releasePreview();
+    cancelAvatar();
     selectedFile.value = file;
     previewUrl.value = URL.createObjectURL(file);
-    errorMessage.value = '';
-    successMessage.value = '';
   }
 
   async function saveAvatar() {
-    if (!selectedFile.value || uploading.value || avatarBlocked.value) return;
+    const user = current.value;
+    if (!user || !selectedFile.value || busy.value || avatarBlocked.value) return;
     uploading.value = true;
-    errorMessage.value = '';
-    successMessage.value = '';
     try {
       await uploadAvatar(selectedFile.value);
-      releasePreview();
-      selectedFile.value = null;
-      await loadProfile(editMode.value);
-      successMessage.value = '头像已更新。';
+      cancelAvatar();
+      if (await refreshCurrentUser(user)) notify.success('头像已更新。');
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) failExpiredSession();
-      else if (
-        error instanceof ApiError &&
-        error.status === 403 &&
-        error.code === 'FEATURE_DISABLED'
-      ) {
-        errorMessage.value = '当前暂不允许上传头像。';
-        void policy.reject('allow_avatar_upload');
-      } else if (error instanceof ApiError && error.status === 503) {
-        errorMessage.value = '暂时无法确认头像上传设置，请稍后重试。';
-        policy.retry();
-      } else errorMessage.value = '头像上传失败，请确认图片有效后重试。';
+      handleWriteError(error, user, 'allow_avatar_upload');
     } finally {
       uploading.value = false;
     }
   }
 
-  function cancelAvatar() {
-    releasePreview();
-    selectedFile.value = null;
-  }
-
-  onMounted(() => void loadProfile());
-  onBeforeUnmount(releasePreview);
+  onBeforeUnmount(cancelAvatar);
 
   return {
-    current,
-    loading,
-    loadFailed,
-    editMode,
     saving,
     uploading,
-    errorMessage,
-    successMessage,
+    busy,
     selectedFile,
+    previewUrl,
     draft,
     hasNicknamePermission,
-    displayedAvatar,
     profileBlocked,
     avatarBlocked,
-    policyFailed: policy.failed,
+    policyFailed,
     policyPending: policy.pending,
     retryPolicy: policy.retry,
     beginEdit,

@@ -133,14 +133,7 @@ async function copySample(value: string) {
         <Tag v-if="problem.judge_mode" class="mr-2" severity="info">
           判题模式: {{ judgeModeLabel(problem.judge_mode) }}
         </Tag>
-        <Tag class="mr-2" severity="danger">类型: ACM</Tag>
-        <Tag
-          v-if="contestId !== undefined && problem.stack_limit_mb != null"
-          class="mr-2"
-          severity="info"
-        >
-          栈限制: {{ problem.stack_limit_mb }}MiB
-        </Tag>
+        <Tag class="mr-2" severity="warn">类型: ACM</Tag>
       </div>
       <div class="mb-4">
         <h2 class="text-xl font-semibold mb-2 text-blue-500">题目描述</h2>

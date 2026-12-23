@@ -59,6 +59,7 @@ function stack() {
   expect(containers).toHaveLength(1);
   const [toast] = containers;
   expect(toast?.classList.contains('p-toast-top-center')).toBe(true);
+  expect(toast?.classList.contains('rhenium-toast-root')).toBe(true);
   if (!toast) throw new Error('Toast did not mount');
   return toast;
 }

@@ -335,3 +335,15 @@ it('rejects invalid scalars, collection limits, and disabled language IDs', () =
   ];
   for (const value of invalid) expect(validateProblemDraft({ ...draft, ...value })).not.toBeNull();
 });
+
+it('selects only the canonical C and C++ languages for a new problem in catalog order', async () => {
+  fetchResponse.mockImplementation(async (request) =>
+    response(
+      request.url.endsWith('/api/languages')
+        ? [{ id: 5, name: 'C 11', is_spj: false, sort_order: 0 }, ...enabled]
+        : [],
+    ),
+  );
+  const editor = await mountEditor('default');
+  await vi.waitFor(() => expect(editor.draft.value.language_ids).toEqual([5, 1]));
+});

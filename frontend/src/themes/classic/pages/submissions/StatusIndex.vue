@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
+import Card from 'primevue/card';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Paginator from 'primevue/paginator';
@@ -86,7 +87,28 @@ const pageReport = computed(() => {
           </div>
         </template>
         <template #empty>
-          <span v-if="!loading && !failed">暂无提交记录。</span>
+          <Card
+            v-if="!loading && !failed"
+            class="mx-auto my-6 w-fit max-w-full border border-surface text-center"
+          >
+            <template #content>
+              <div class="flex flex-col items-center gap-2">
+                <span
+                  class="grid h-12 w-12 place-items-center rounded-full bg-surface-100 text-primary dark:bg-surface-800"
+                >
+                  <i class="pi pi-inbox text-xl" aria-hidden="true"></i>
+                </span>
+                <h2 class="font-bold text-surface-900 dark:text-surface-0">暂无提交记录</h2>
+                <p class="text-surface-600 dark:text-surface-300">
+                  {{
+                    contestId === undefined
+                      ? '试试清除筛选条件，或从题目列表选择一道题提交。'
+                      : '试试清除筛选条件，或在比赛题目中选择一道题提交。'
+                  }}
+                </p>
+              </div>
+            </template>
+          </Card>
         </template>
         <template #header>
           <div class="flex flex-row space-x-4 items-center">

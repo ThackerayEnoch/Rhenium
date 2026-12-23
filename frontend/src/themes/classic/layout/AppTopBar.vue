@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import MegaMenu from 'primevue/megamenu';
 import type { MegaMenuPassThroughOptions } from 'primevue/megamenu';
 import type { MenuItem } from 'primevue/menuitem';
 import StyleClass from 'primevue/styleclass';
 import { useAuthSession } from '@/features/auth/injection';
+import { safeAvatarUrl } from '@/features/portal/api';
 import { useSitePresentation } from '@/features/site/sitePresentation';
 import { useLayout } from './layout';
 import { useAdminMenu } from './admin/menu';
@@ -74,13 +75,72 @@ const menuAttributes: MegaMenuPassThroughOptions = {
   item: ({ context }) => (context?.item?.reserved ? { 'aria-hidden': 'true' } : {}),
 };
 
+const topbar = ref<HTMLDivElement>();
 const accountButton = ref<HTMLButtonElement>();
 const accountMenu = ref<HTMLDivElement>();
 const accountMenuOpen = ref(false);
 const signingOut = ref(false);
 const user = computed(() => (auth.state.status === 'authenticated' ? auth.state.user : null));
+const avatarUrl = computed(() => {
+  const account = user.value;
+  return safeAvatarUrl(account && 'avatar_url' in account ? account.avatar_url : null);
+});
+const avatarFailed = ref(false);
+watch(avatarUrl, () => (avatarFailed.value = false));
+
 const accountLinkClass =
   'flex w-full items-center px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors';
+
+const arrowKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+
+function openMobileMenuButton() {
+  return topbar.value?.querySelector<HTMLElement>('.p-megamenu-button[aria-expanded="true"]');
+}
+
+function menuKeydown(event: KeyboardEvent) {
+  if (!(event.target instanceof Element)) return;
+  if (event.target.closest('input, textarea, select, [contenteditable]')) return;
+
+  const menuList = event.target.closest('.p-megamenu-root-list');
+  if (arrowKeys.has(event.key) || (event.key === 'Tab' && menuList)) {
+    // Keep native scrolling and Tab traversal without PrimeVue moving focus or closing the menu.
+    event.stopPropagation();
+  } else if (event.key === 'Escape' && (menuList || event.target.closest('.p-megamenu-button'))) {
+    const button = openMobileMenuButton();
+    if (!button) return;
+    event.stopPropagation();
+    button.click();
+    button.focus();
+  }
+}
+
+function menuFocusout(event: FocusEvent) {
+  const list = event.target instanceof Element && event.target.closest('.p-megamenu-root-list');
+  const next = event.relatedTarget;
+  if (list && next instanceof Node && !list.contains(next)) {
+    const button = openMobileMenuButton();
+    if (button && !button.contains(next)) button.click();
+  }
+}
+
+function blurMenuFocus() {
+  const activeElement = document.activeElement;
+  if (activeElement instanceof HTMLElement && topbar.value?.contains(activeElement)) {
+    activeElement.blur();
+  }
+}
+
+function onMenuClick(event: MouseEvent) {
+  const link = event.target instanceof Element && event.target.closest('a[href]');
+  if (!link) return;
+  if (link.closest('.p-megamenu-root-list')) {
+    // Close before the item handler can schedule a return of focus to the mobile trigger.
+    openMobileMenuButton()?.click();
+  }
+  blurMenuFocus();
+}
+
+watch(() => route.fullPath, blurMenuFocus);
 
 let accountObserver: MutationObserver | undefined;
 onMounted(() => {
@@ -112,12 +172,15 @@ async function logout() {
 </script>
 
 <template>
-  <div class="fixed top-0 left-0 w-full z-50">
+  <div ref="topbar" class="fixed top-0 left-0 w-full z-50">
     <MegaMenu
       :model="items"
       :pt="menuAttributes"
       class="p-4 bg-surface-0 layout-topbar"
       aria-label="主导航"
+      @keydown.capture="menuKeydown"
+      @focusout="menuFocusout"
+      @click.capture="onMenuClick"
     >
       <template #start>
         <div
@@ -144,6 +207,7 @@ async function logout() {
           <a
             :href="href"
             @click="navigate"
+            @keydown.enter.stop
             data-pc-section="itemlink"
             :aria-current="activeMenu === item.name ? 'page' : undefined"
             class="flex items-center w-[7rem] cursor-pointer px-4 py-2 overflow-hidden relative font-semibold text-lg uppercase"
@@ -193,7 +257,14 @@ async function logout() {
               aria-controls="classic-account-menu"
               :aria-expanded="accountMenuOpen"
             >
-              <i class="pi pi-user"></i>
+              <img
+                v-if="avatarUrl && !avatarFailed"
+                :src="avatarUrl"
+                alt=""
+                class="h-8 w-8 rounded-full object-cover"
+                @error="avatarFailed = true"
+              />
+              <i v-else class="pi pi-user" aria-hidden="true"></i>
             </button>
             <div
               id="classic-account-menu"
@@ -202,7 +273,22 @@ async function logout() {
             >
               <div class="layout-topbar-menu-content flex flex-col p-2">
                 <template v-if="user">
-                  <span class="px-4 text-sm">{{ user.nickname || user.username }}</span>
+                  <div class="mb-1 flex items-center gap-2 border-b border-surface px-3 py-2.5">
+                    <img
+                      v-if="avatarUrl && !avatarFailed"
+                      :src="avatarUrl"
+                      alt=""
+                      class="h-8 w-8 shrink-0 rounded-full object-cover"
+                      @error="avatarFailed = true"
+                    />
+                    <i v-else class="pi pi-user shrink-0" aria-hidden="true"></i>
+                    <div class="flex min-w-0 flex-col">
+                      <strong class="truncate text-sm">{{ user.nickname || user.username }}</strong>
+                      <small class="truncate text-surface-500 dark:text-surface-400"
+                        >@{{ user.username }}</small
+                      >
+                    </div>
+                  </div>
                   <RouterLink
                     :to="`/users/${user.id}`"
                     :class="accountLinkClass"
@@ -212,18 +298,11 @@ async function logout() {
                     <span>个人主页</span>
                   </RouterLink>
                   <RouterLink
-                    to="/settings/profile"
+                    :to="{ path: `/users/${user.id}`, query: { tab: 'security' } }"
                     :class="accountLinkClass"
                     @click="closeAccountMenu()"
                   >
-                    <span>个人资料</span>
-                  </RouterLink>
-                  <RouterLink
-                    to="/change-password"
-                    :class="accountLinkClass"
-                    @click="closeAccountMenu()"
-                  >
-                    <span>账户安全</span>
+                    <span>安全设置</span>
                   </RouterLink>
                   <button
                     type="button"

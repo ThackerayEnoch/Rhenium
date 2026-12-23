@@ -1,6 +1,7 @@
 import { useNotify } from '@/shared/notify';
 import { computed, ref } from 'vue';
 import { ApiError } from '@/api/errors';
+import { defaultAllowedLanguageIds } from '@/features/problems/languages';
 import { listLanguages } from '@/features/submissions/api';
 import {
   addContestParticipants,
@@ -156,7 +157,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
           resetParticipants();
         }
       } else if (languages.data.value) {
-        languageIds.value = languages.data.value.map((language) => language.id);
+        languageIds.value = defaultAllowedLanguageIds(languages.data.value);
       }
     } catch (reason) {
       error.value = errorMessage(reason);

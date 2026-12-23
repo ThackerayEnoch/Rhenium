@@ -184,8 +184,9 @@ it('shows contest-specific metadata and uses only the matching contest statistic
   await vi.waitFor(() => expect(acPercent(page)).toBe('30.00%'));
   expect(page.querySelector('dl dd')?.textContent?.trim()).toBe('setter');
   expect(
-    [...page.querySelectorAll('h1 + div .p-tag')].slice(-3).map((tag) => tag.textContent?.trim()),
-  ).toEqual(['判题模式: 交互', '类型: ACM', '栈限制: 64MiB']);
+    [...page.querySelectorAll('h1 + div .p-tag')].slice(-2).map((tag) => tag.textContent?.trim()),
+  ).toEqual(['判题模式: 交互', '类型: ACM']);
+  expect(page.textContent).not.toContain('栈限制');
   expect(card(page)?.textContent).not.toContain('比赛 1 题目 1');
   expect(statistics.mock.calls).toEqual([[1]]);
 });

@@ -266,3 +266,27 @@ it('reports a load failure remotely from the layout and preserves retry and back
   retry.click();
   await vi.waitFor(() => expect(page.textContent).toContain(legacyLanguage));
 });
+
+it.each([
+  { path: '/submissions', hint: '从题目列表选择一道题提交' },
+  { path: '/contests/2/submissions', contestId: 2, hint: '在比赛题目中选择一道题提交' },
+])(
+  'shows an empty submissions card with contextual guidance on $path',
+  async ({ path, contestId, hint }) => {
+    const page = await mountStatus(
+      path,
+      {
+        '/api/submissions': { items: [], has_more: false },
+        '/api/contests/2/problems': [],
+        '/api/languages': [],
+      },
+      contestId,
+    );
+    await vi.waitFor(() => {
+      const empty = page.querySelector('tbody .p-card');
+      expect(empty?.querySelector('h2')?.textContent).toBe('暂无提交记录');
+      expect(empty?.querySelector('.pi-inbox')).not.toBeNull();
+      expect(empty?.textContent).toContain(hint);
+    });
+  },
+);

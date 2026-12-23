@@ -26,7 +26,7 @@ function acRate({ ac_count, submission_count }: RankingPage['items'][number]) {
 
 <template>
   <section
-    class="overflow-hidden rounded-xl border border-surface bg-white shadow-sm dark:bg-gray-800"
+    class="mx-auto w-full max-w-7xl overflow-hidden rounded-xl border border-surface bg-white shadow-sm dark:bg-gray-800"
     aria-labelledby="ranking-title"
     :aria-busy="loading"
   >
@@ -67,10 +67,7 @@ function acRate({ ac_count, submission_count }: RankingPage['items'][number]) {
               class="shrink-0"
               :pt="{ image: { alt: '', width: 32, height: 32 } }"
             />
-            <span class="flex min-w-0 flex-col break-words">
-              <strong>{{ data.nickname }}</strong>
-              <small class="text-surface-500 dark:text-surface-400">@{{ data.username }}</small>
-            </span>
+            <strong class="min-w-0 break-words">{{ data.nickname }}</strong>
           </RouterLink>
         </template>
       </Column>

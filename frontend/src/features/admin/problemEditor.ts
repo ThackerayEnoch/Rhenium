@@ -3,6 +3,7 @@ import { useRouter } from 'vue-router';
 import { useNotify } from '@/shared/notify';
 import { ApiError } from '@/api/errors';
 import { listProblemTags } from '@/features/problems/api';
+import { defaultAllowedLanguageIds } from '@/features/problems/languages';
 import { listLanguages } from '@/features/submissions/api';
 import { canUpdateProblem } from './access';
 import {
@@ -322,7 +323,7 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
     watch(
       languages.data,
       (items) => {
-        if (items) draft.value.language_ids = items.map((language) => language.id);
+        if (items) draft.value.language_ids = defaultAllowedLanguageIds(items);
       },
       { once: true },
     );

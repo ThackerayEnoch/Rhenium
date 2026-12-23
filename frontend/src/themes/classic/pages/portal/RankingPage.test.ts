@@ -37,7 +37,6 @@ function rankResponse(page: number, total = 60) {
   const row = {
     rank: (page - 1) * 20 + 1,
     id: page,
-    username: `candidate_${page}`,
     nickname: `Candidate ${page}`,
     avatar_url: page === 1 ? '/api/uploads/avatar/candidate.png' : null,
     solved_count: 9,
@@ -90,7 +89,8 @@ it('renders ranked public profiles and metrics with PrimeVue without legacy role
     '50',
   );
   expect(page.querySelector('time')?.dateTime).toBe('2026-12-20T10:00:00Z');
-  expect(page.textContent).not.toMatch(/角色|管理员|sysadmin/);
+  expect(page.textContent).not.toMatch(/@|角色|管理员|sysadmin/);
+  expect(page.querySelector('section')?.classList.contains('max-w-7xl')).toBe(true);
 });
 
 it.each(['success', 'error', 'while page 3 loads'])(

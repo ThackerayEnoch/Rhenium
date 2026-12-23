@@ -43,7 +43,7 @@ onErrorCaptured(() => {
     position="top-center"
     :auto-z-index="false"
     :close-button-props="{ autofocus: false }"
-    class="rhenium-toast"
+    :pt="{ root: { class: 'rhenium-toast-root', style: { top: '5.25rem' } } }"
   >
     <template #message="{ message }">
       <component
@@ -86,8 +86,8 @@ onErrorCaptured(() => {
   </component>
 </template>
 
-<style scoped>
-.rhenium-toast {
+<style>
+.p-toast.p-toast-top-center.rhenium-toast-root {
   z-index: 2000;
   max-width: calc(100vw - 2rem);
   overflow-wrap: anywhere;

@@ -22,6 +22,7 @@ const problem = {
   tags: [],
   time_limit_ms: 1000,
   memory_limit_mb: 128,
+  stack_limit_mb: 512,
   judge_mode: 'spj',
   judge_case_mode: 'fail_fast',
   creator_nickname: '  王小明  ',
@@ -101,13 +102,10 @@ it('preserves ordered tag colors, renders the creator, and shows six bars withou
     '判题模式: 特判',
     '类型: ACM',
   ]);
-  expect(metadata.map((tag) => tag.className.match(/p-tag-(info|success|danger)/)?.[1])).toEqual([
-    'info',
-    'success',
-    'danger',
-    'info',
-    'danger',
-  ]);
+  expect(
+    metadata.map((tag) => tag.className.match(/p-tag-(info|success|danger|warn)/)?.[1]),
+  ).toEqual(['info', 'success', 'danger', 'info', 'warn']);
+  expect(page.textContent).not.toContain('栈限制');
   expect(page.textContent).not.toContain('测试点模式');
   expect(page.querySelector('dl dt')?.textContent).toBe('出题人');
   expect(page.querySelector('dl dd')?.textContent?.trim()).toBe('王小明');
@@ -183,6 +181,7 @@ it('polls only while visible and discards responses from older requests or probl
 
   contestId.value = 7;
   await vi.advanceTimersByTimeAsync(0);
+  expect(page.textContent).not.toContain('栈限制');
   expect(urls()[5]).toBe('/api/contests/7/problems/statistics');
   expect(acPercent(page)).toBe('40.00%');
   await vi.advanceTimersByTimeAsync(60_000);
