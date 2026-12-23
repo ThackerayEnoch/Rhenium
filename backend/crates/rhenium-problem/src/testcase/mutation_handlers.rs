@@ -193,6 +193,43 @@ pub async fn update(
     populate_file_sizes(&directory, &mut row).await?;
     Ok(Json(ApiResponse::ok(row)))
 }
+#[utoipa::path(
+    put, operation_id = "testcase_reorder", path = "/api/admin/problems/{id}/testcases/reorder",
+    tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])),
+    params(("id" = i64, Path)), request_body = dto::TestcaseReorderRequest,
+    responses(
+        (status = 200, body = ApiResponse<Vec<dto::TestcaseDto>>),
+        (status = 400, description = "Invalid testcase permutation or file path", body = crate::shared::EmptyResponse),
+        (status = 401, description = "Authentication required", body = crate::shared::EmptyResponse),
+        (status = 403, description = "Testcase management forbidden", body = crate::shared::EmptyResponse),
+        (status = 404, description = "Problem or testcase file not found", body = crate::shared::EmptyResponse),
+        (status = 422, description = "Invalid reorder request body"),
+        (status = 500, description = "Internal error", body = crate::shared::EmptyResponse)
+    )
+)]
+pub async fn reorder(
+    State(pool): State<PgPool>,
+    State(storage): State<StoragePaths>,
+    Path(problem_id): Path<i64>,
+    CurrentUser(actor): CurrentUser,
+    Extension(context): Extension<RequestContext>,
+    Json(request): Json<dto::TestcaseReorderRequest>,
+) -> AppResult<Json<ApiResponse<Vec<dto::TestcaseDto>>>> {
+    let problem_id = ProblemId::try_from(problem_id)
+        .map_err(|_| AppError::biz(ErrorCode::ProblemNotFound, "题目不存在"))?;
+    let directory = storage.problem_testcase_dir(problem_id);
+    let rows = reorder_cases(
+        &pool,
+        &directory,
+        problem_id,
+        &actor,
+        &context,
+        &request.case_ids,
+    )
+    .await?;
+    Ok(Json(ApiResponse::ok(rows)))
+}
+
 #[utoipa::path(delete, operation_id = "testcase_remove", path = "/api/admin/problems/{id}/testcases/{case_id}", tag = "problem", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = i64, Path), ("case_id" = i64, Path)), responses((status = 200, body = crate::shared::EmptyResponse)))]
 pub async fn remove(
     State(pool): State<PgPool>,

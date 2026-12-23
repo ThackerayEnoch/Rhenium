@@ -1,6 +1,7 @@
 use rhenium_core::{AppError, AppResult, ErrorCode};
 use rhenium_infra::storage::{validate_archive_entry_path, validate_safe_filename};
 use std::{
+    cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     io::{Cursor, Read},
     path::Path,
@@ -10,6 +11,38 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 pub const TESTCASE_PREVIEW_MAX_BYTES: usize = 64 * 1024;
 pub const TESTCASE_INLINE_MAX_BYTES: usize = 1024 * 1024;
 pub const TESTCASE_ZIP_MAX_ENTRIES: usize = 1000;
+
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let mut a_chunks = a
+        .as_bytes()
+        .chunk_by(|left, right| left.is_ascii_digit() == right.is_ascii_digit());
+    let mut b_chunks = b
+        .as_bytes()
+        .chunk_by(|left, right| left.is_ascii_digit() == right.is_ascii_digit());
+    loop {
+        match (a_chunks.next(), b_chunks.next()) {
+            (Some(left), Some(right)) => {
+                let order = if left[0].is_ascii_digit() && right[0].is_ascii_digit() {
+                    digit_chunk_key(left).cmp(&digit_chunk_key(right))
+                } else {
+                    left.cmp(right)
+                };
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (None, None) => return a.cmp(b),
+        }
+    }
+}
+
+fn digit_chunk_key(chunk: &[u8]) -> (usize, &[u8], usize) {
+    let leading_zeros = chunk.iter().take_while(|&&byte| byte == b'0').count();
+    let digits = &chunk[leading_zeros..];
+    (digits.len(), digits, chunk.len())
+}
 
 fn testcase_error() -> AppError {
     AppError::biz(ErrorCode::ProblemTestcaseInvalid, "测试数据包无效")

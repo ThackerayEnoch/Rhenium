@@ -51,14 +51,19 @@ pub async fn upload_zip(
     })
     .await
     .map_err(AppError::internal)??;
-    let pairs: Vec<_> = files
+    let mut pairs: Vec<_> = files
         .keys()
         .filter_map(|filename| {
             filename
                 .strip_suffix(".in")
-                .map(|stem| (filename.clone(), format!("{stem}.out")))
+                .map(|stem| (stem, filename.clone(), format!("{stem}.out")))
         })
         .collect();
+    pairs.sort_by(|(a, _, _), (b, _, _)| service::natural_cmp(a, b));
+    let (inputs, outputs): (Vec<_>, Vec<_>) = pairs
+        .into_iter()
+        .map(|(_, input, output)| (input, output))
+        .unzip();
     let directory = storage.problem_testcase_dir(problem);
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     lock_problem(&mut tx, problem_id).await?;
@@ -90,9 +95,7 @@ pub async fn upload_zip(
             .collect();
         let mut start = 0;
         if query.mode == "append" {
-            if pairs.iter().any(|(input, output)| {
-                filenames.contains(input.as_str()) || filenames.contains(output.as_str())
-            }) {
+            if inputs.iter().chain(&outputs).any(|name| filenames.contains(name.as_str())) {
                 return Err(AppError::biz(ErrorCode::ProblemTestcaseInvalid, "测试点文件名与现有数据冲突"));
             }
             start = old.iter().map(|row| row.sort_order).max().unwrap_or(-1).saturating_add(1);
@@ -100,7 +103,6 @@ pub async fn upload_zip(
             sqlx::query("DELETE FROM problem_case WHERE problem_id=$1")
                 .bind(problem_id).execute(&mut *tx).await.map_err(AppError::internal)?;
         }
-        let (inputs, outputs): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
         let orders: Vec<_> = (0..inputs.len()).map(|offset| {
             start.saturating_add(i32::try_from(offset).unwrap_or(i32::MAX))
         }).collect();

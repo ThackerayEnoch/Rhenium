@@ -6,13 +6,14 @@ mod service;
 mod service_helpers;
 
 pub use dto::{
-    DownloadQuery, TestcaseDto, TestcasePreviewDto, TestcaseReplaceFilesForm, TestcaseUpdate,
-    TestcaseWrite, TestcaseZipUploadForm, UploadQuery,
+    DownloadQuery, TestcaseDto, TestcasePreviewDto, TestcaseReorderRequest,
+    TestcaseReplaceFilesForm, TestcaseUpdate, TestcaseWrite, TestcaseZipUploadForm, UploadQuery,
 };
 
 pub use service::{
-    export_zip, extract_zip, next_preview_boundary, preview_bytes, validate_testcase_filename,
-    TESTCASE_INLINE_MAX_BYTES, TESTCASE_PREVIEW_MAX_BYTES, TESTCASE_ZIP_MAX_ENTRIES,
+    export_zip, extract_zip, natural_cmp, next_preview_boundary, preview_bytes,
+    validate_testcase_filename, TESTCASE_INLINE_MAX_BYTES, TESTCASE_PREVIEW_MAX_BYTES,
+    TESTCASE_ZIP_MAX_ENTRIES,
 };
 
 use axum::{
@@ -29,8 +30,8 @@ use rhenium_infra::{db::PgPool, storage::StoragePaths};
 
 pub use archive_handlers::{__path_replace_files, __path_upload_zip};
 pub use archive_handlers::{replace_files, upload_zip};
-pub use mutation_handlers::{__path_create, __path_remove, __path_update};
-pub use mutation_handlers::{create, remove, update};
+pub use mutation_handlers::{__path_create, __path_remove, __path_reorder, __path_update};
+pub use mutation_handlers::{create, remove, reorder, update};
 pub use read_handlers::{__path_download, __path_export, __path_list, __path_preview};
 pub use read_handlers::{download, export, list, preview};
 pub(crate) use service_helpers::testcase_file_error;
@@ -44,6 +45,7 @@ where
     crate::shared::gated_permission_prefix(
         Router::new()
             .route("/problems/{id}/testcases", get(list).post(create))
+            .route("/problems/{id}/testcases/reorder", put(reorder))
             .route(
                 "/problems/{id}/testcases/{case_id}",
                 get(preview).put(update).delete(remove),

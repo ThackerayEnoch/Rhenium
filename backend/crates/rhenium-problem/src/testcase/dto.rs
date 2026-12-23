@@ -73,6 +73,12 @@ pub struct TestcaseUpdate {
     pub is_enabled: Option<bool>,
 }
 
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TestcaseReorderRequest {
+    pub case_ids: Vec<i64>,
+}
+
 #[derive(Debug, Clone, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct DownloadQuery {

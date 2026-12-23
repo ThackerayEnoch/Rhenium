@@ -143,6 +143,84 @@ pub(super) async fn bump_problem_version(
     Ok(())
 }
 
+pub(super) async fn reorder_cases(
+    pool: &PgPool,
+    directory: &std::path::Path,
+    problem: ProblemId,
+    actor: &AuthSession,
+    context: &RequestContext,
+    case_ids: &[i64],
+) -> AppResult<Vec<dto::TestcaseDto>> {
+    let requested: HashSet<_> = case_ids.iter().copied().collect();
+    if case_ids.is_empty()
+        || requested.len() != case_ids.len()
+        || case_ids.iter().any(|&id| id <= 0)
+    {
+        return Err(invalid_case_order());
+    }
+    let count = i32::try_from(case_ids.len()).map_err(|_| invalid_case_order())?;
+    crate::problem::cached_owner(actor, problem, true).await?;
+    let problem_id = i64::from(problem);
+    let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    lock_problem(&mut tx, problem_id).await?;
+    require_locked_case_owner(&mut tx, problem_id, actor).await?;
+    let existing: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM problem_case WHERE problem_id=$1 ORDER BY sort_order, id",
+    )
+    .bind(problem_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    if existing.len() != requested.len() || existing.iter().any(|id| !requested.contains(id)) {
+        return Err(invalid_case_order());
+    }
+
+    let positions: Vec<i32> = (0..count).collect();
+    sqlx::query(
+        "UPDATE problem_case AS pc SET sort_order = ord.pos, updated_at = NOW()
+         FROM unnest($2::bigint[], $3::integer[]) AS ord(id, pos)
+         WHERE pc.problem_id = $1 AND pc.id = ord.id",
+    )
+    .bind(problem_id)
+    .bind(case_ids)
+    .bind(positions)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    bump_problem_version(&mut tx, problem_id).await?;
+    crate::shared::record_admin_operation(
+        &mut tx,
+        actor.user_id,
+        "UPDATE",
+        "problem",
+        Some(problem_id),
+        "调整测试点顺序",
+        Some(&serde_json::json!({"count": existing.len()})),
+        context,
+    )
+    .await?;
+    let mut rows = sqlx::query_as::<_, dto::TestcaseDto>(
+        "SELECT id,problem_id,input_file,output_file,sort_order,is_enabled,created_at,updated_at
+         FROM problem_case WHERE problem_id=$1 ORDER BY sort_order, id",
+    )
+    .bind(problem_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    for row in &mut rows {
+        populate_file_sizes(directory, row).await?;
+    }
+    tx.commit().await.map_err(AppError::internal)?;
+    Ok(rows)
+}
+
+fn invalid_case_order() -> AppError {
+    AppError::biz(
+        ErrorCode::ProblemTestcaseInvalid,
+        "必须提供该题目的全部测试点且不得重复",
+    )
+}
+
 pub(super) async fn write_named_file(
     directory: &std::path::Path,
     filename: &str,
@@ -304,4 +382,5 @@ pub(super) async fn read_preview(
     Ok((text, size, truncated || size > bytes.len() as u64))
 }
 use super::*;
+use std::collections::HashSet;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

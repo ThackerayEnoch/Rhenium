@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 116);
+    assert_eq!(operation_counts.values().sum::<usize>(), 117);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -102,8 +102,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(document["paths"].as_object().unwrap().len(), 95);
-    assert_eq!(operation_count, 116);
+    assert_eq!(paths.len(), 96);
+    assert_eq!(operation_count, 117);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");
@@ -123,6 +123,27 @@ fn security_schemes_and_operation_requirements_are_declared() {
     );
     assert!(schemas["LoginUserDto"]["properties"]["first_password_required"].is_object());
     assert!(document["paths"].get("/api/admin/monitor/ping").is_none());
+}
+
+#[test]
+fn testcase_reorder_documents_the_protected_put_and_strict_request() -> serde_json::Result<()> {
+    let document = serde_json::to_value(ApiDoc::openapi())?;
+    let reorder = &document["paths"]["/api/admin/problems/{id}/testcases/reorder"]["put"];
+    assert_eq!(reorder["operationId"], "testcase_reorder");
+    assert_eq!(
+        reorder["security"],
+        serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}])
+    );
+    assert_eq!(
+        reorder["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/TestcaseReorderRequest"
+    );
+    assert!(reorder["responses"]["200"]["content"]["application/json"].is_object());
+    let schema = &document["components"]["schemas"]["TestcaseReorderRequest"];
+    assert_eq!(schema["required"], serde_json::json!(["case_ids"]));
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(schema["properties"]["case_ids"]["items"]["format"], "int64");
+    Ok(())
 }
 
 #[test]

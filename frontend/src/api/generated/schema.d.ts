@@ -597,6 +597,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/problems/{id}/testcases/reorder': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['testcase_reorder'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/problems/{id}/testcases/upload': {
     parameters: {
       query?: never;
@@ -4320,6 +4336,9 @@ export interface components {
       output_size_bytes: number;
       output_truncated: boolean;
     };
+    TestcaseReorderRequest: {
+      case_ids: number[];
+    };
     TestcaseReplaceFilesForm: {
       /** Format: binary */
       input_file?: string | null;
@@ -5605,6 +5624,83 @@ export interface operations {
         };
         content: {
           'application/zip': number[];
+        };
+      };
+    };
+  };
+  testcase_reorder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TestcaseReorderRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_Vec_TestcaseDto'];
+        };
+      };
+      /** @description Invalid testcase permutation or file path */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Testcase management forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Problem or testcase file not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Invalid reorder request body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };
