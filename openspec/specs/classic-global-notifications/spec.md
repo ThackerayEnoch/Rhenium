@@ -7,11 +7,11 @@ Defines the Classic and Admin frontend global notification contract using a sing
 ## Requirements
 
 ### Requirement: Classic and Admin user feedback uses a single PrimeVue TopCenter Toast stack with severity presets
-`App.vue` MUST mount a single PrimeVue `<Toast position="top-center" />` shared by `useNotify()` (`success`, `info`, `warn`, `error`) and persistent session recovery alerts (removing any second overlapping TopCenter stack). Operation and API feedback across Auth, Portal, Classic, and Admin views MUST fire once via TopCenter Toast rather than injecting layout-shifting inline text alerts or action-feedback `<Message>` banners, while preserving page-level recovery buttons.
+`App.vue` MUST mount a single PrimeVue `<Toast position="top-center" />` shared by `useNotify()` (`success`, `info`, `warn`, `error`) and persistent session recovery alerts, offset below the fixed topbar (`top >= 5rem`, `z-index >= 2000`) across Classic, Admin, and Auth layouts. Operation and API feedback MUST fire once via TopCenter Toast rather than layout-shifting inline text alerts, while preserving page-level recovery buttons.
 
 #### Scenario: Simultaneous session recovery alert and ordinary error toast stack without overlap or cross-clearing
 - **WHEN** a persistent session restore/logout warning (with retry button) and an ordinary operation error toast are active simultaneously on narrow mobile or desktop viewports
-- **THEN** both messages render vertically inside the single TopCenter `<Toast position="top-center" />` stack with zero overlap and the session retry button remains visible and clickable
+- **THEN** both messages render vertically inside the single TopCenter `<Toast position="top-center" />` stack below the fixed top navigation bar with zero overlap against the navbar or each other and the session retry button remains visible and clickable
 - **AND** resolving or clearing the session warning removes only the session message instance without dismissing ordinary operation toasts
 
 #### Scenario: Admin and Classic mutation feedback fires once in TopCenter Toast without inline layout text
