@@ -31,9 +31,13 @@ export function timeLabel(value: string | number): string {
   return date.toLocaleString('zh-CN', { hour12: false });
 }
 
-export function utcOffset(offset: number): string {
-  const absolute = Math.abs(offset);
-  const hours = String(Math.floor(absolute / 60)).padStart(2, '0');
-  const minutes = String(absolute % 60).padStart(2, '0');
-  return `UTC${offset < 0 ? '−' : '+'}${hours}:${minutes}`;
+export function acceptanceRate(submissions?: number | null, accepted?: number | null): string {
+  if (
+    submissions == null ||
+    accepted == null ||
+    !Number.isFinite(submissions) ||
+    !Number.isFinite(accepted)
+  )
+    return unavailable;
+  return `${(submissions === 0 ? 0 : (100 * accepted) / submissions).toFixed(1)}%`;
 }

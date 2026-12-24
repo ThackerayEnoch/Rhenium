@@ -59,7 +59,7 @@ async function mountUserList() {
     nickname: '管理员',
     password_initialized: true,
     roles: [],
-    perms: ['user:view:all', 'role:view', 'role:assign', 'user:update'],
+    perms: ['user:view:all', 'role:view', 'role:assign', 'user:update', 'user:create'],
   };
   const page = document.createElement('div');
   root = page;
@@ -104,7 +104,17 @@ it('retries the failed second page with the submitted search and shows empty onl
   const { page, toast } = await mountUserList();
   const search = page.querySelector<HTMLInputElement>('input[aria-label="用户关键词"]');
   if (!search) throw new Error('Missing user keyword filter');
-  expect(search.closest('.p-inputgroup')?.querySelector('button[type="submit"]')).toBeTruthy();
+  const group = search.closest('.p-inputgroup');
+  expect(group?.querySelector('button[type="submit"]')).toBeTruthy();
+  expect(group?.classList).toContain('sm:w-[19rem]');
+  expect(group?.classList).toContain('shrink-0');
+  const toolbar = group?.closest('#functionArea form');
+  expect(toolbar?.classList).toContain('sm:flex-nowrap');
+  expect(toolbar?.querySelector('button[type="button"]')?.textContent?.trim()).toBe('+ 创建');
+  const detail = control(page, '[aria-label="查看 student 的详情"]');
+  expect(detail.classList).not.toContain('p-button-text');
+  expect(detail.classList).toContain('h-9');
+  expect(detail.getAttribute('aria-haspopup')).toBe('dialog');
   search.value = '  student  ';
   search.dispatchEvent(new Event('input'));
   control(page, '[aria-label="搜索用户"]').click();

@@ -2,9 +2,7 @@
 import { useNotify } from '@/shared/notify';
 import { watch } from 'vue';
 import Button from 'primevue/button';
-import Card from 'primevue/card';
 import { useAdminDashboard } from '@/features/admin/monitor';
-import { quantity, utcOffset } from '@/features/admin/monitorPresentation';
 import DashboardSummary from './DashboardSummary.vue';
 import DashboardTrends from './DashboardTrends.vue';
 import DashboardContests from './DashboardContests.vue';
@@ -14,7 +12,6 @@ import DashboardDiagnostics from './DashboardDiagnostics.vue';
 import MonitorStatus from './MonitorStatus.vue';
 
 const {
-  calendar,
   isToday,
   denied,
   permitted,
@@ -42,13 +39,10 @@ watch(
 
 <template>
   <div class="monitor-dashboard flex w-full min-w-0 flex-col gap-4 pb-8 pr-3 pt-2 md:px-4">
-    <header class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-      <div class="min-w-0">
-        <h1 class="text-xl font-semibold md:text-2xl">管理仪表盘</h1>
-        <p v-if="!denied" class="mt-1 text-sm text-muted-color">
-          本地日 {{ calendar.day }} · {{ utcOffset(calendar.offset) }}
-        </p>
-      </div>
+    <header class="flex min-w-0 items-center justify-between gap-2">
+      <h1 class="flex min-w-0 items-center gap-2 text-xl font-semibold md:text-2xl">
+        <i class="pi pi-objects-column text-primary" aria-hidden="true" /> 管理仪表盘
+      </h1>
       <Button
         v-if="!denied"
         label="刷新仪表盘"
@@ -76,47 +70,19 @@ watch(
         :data="overview.data.value"
         :current-day="isToday"
       />
-      <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div class="grid min-w-0 items-stretch gap-4 lg:grid-cols-3">
         <DashboardContests
           v-if="overview.data.value"
           :contests="overview.data.value.active_contests"
           :total="overview.data.value.summary.active_contest_count"
         />
         <DashboardHealth
+          :class="overview.data.value ? 'lg:col-span-2' : 'lg:col-span-3'"
           :system="system.data.value"
           :state="system.state.value"
           @retry="system.load"
         />
       </div>
-      <Card v-if="overview.data.value" class="min-w-0">
-        <template #content>
-          <details>
-            <summary class="w-fit cursor-pointer font-semibold">站点规模</summary>
-            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-3 xl:grid-cols-5">
-              <div>
-                <dt class="text-muted-color">账户总数</dt>
-                <dd>{{ quantity(overview.data.value.summary.total_users, '个') }}</dd>
-              </div>
-              <div>
-                <dt class="text-muted-color">题目总数</dt>
-                <dd>{{ quantity(overview.data.value.summary.total_problems, '道') }}</dd>
-              </div>
-              <div>
-                <dt class="text-muted-color">公开题目</dt>
-                <dd>{{ quantity(overview.data.value.summary.public_problems, '道') }}</dd>
-              </div>
-              <div>
-                <dt class="text-muted-color">累计提交</dt>
-                <dd>{{ quantity(overview.data.value.summary.total_submissions, '份') }}</dd>
-              </div>
-              <div>
-                <dt class="text-muted-color">累计通过</dt>
-                <dd>{{ quantity(overview.data.value.summary.total_accepted, '份') }}</dd>
-              </div>
-            </dl>
-          </details>
-        </template>
-      </Card>
 
       <DashboardLogs
         :errors="errors.data.value?.items"

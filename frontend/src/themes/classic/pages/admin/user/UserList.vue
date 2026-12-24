@@ -76,16 +76,19 @@ function onPage(event: { page: number }) {
       <div class="p-4 space-x-4 flex items-center">
         <h2 class="text-2xl font-bold text-blue-500">用户列表</h2>
       </div>
-      <form class="flex flex-wrap items-center gap-3 p-2 sm:p-4" @submit.prevent="onSearch">
+      <form
+        class="flex flex-wrap items-center gap-3 p-2 sm:flex-nowrap sm:p-4"
+        @submit.prevent="onSearch"
+      >
         <button
           v-if="permits('user:create')"
           type="button"
           @click="open('create')"
-          class="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded shadow-md"
+          class="shrink-0 bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded shadow-md"
         >
           + 创建
         </button>
-        <InputGroup class="w-full sm:w-72">
+        <InputGroup class="w-full shrink-0 sm:w-[19rem] sm:max-w-[19rem]">
           <InputText
             placeholder="输入关键词"
             v-model="content"
@@ -211,7 +214,7 @@ function onPage(event: { page: number }) {
                 label="详情"
                 :aria-label="`查看 ${slotProps.data.username} 的详情`"
                 aria-haspopup="dialog"
-                text
+                class="h-9 shrink-0"
                 @click="openDetails(slotProps.data.id, $event)"
               />
               <button

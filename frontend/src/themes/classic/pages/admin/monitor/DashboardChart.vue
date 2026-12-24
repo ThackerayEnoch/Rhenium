@@ -38,9 +38,6 @@ const option = computed(() =>
 const hasMissing = computed(() =>
   props.rows.some((row) => props.series.some((_, index) => !Number.isFinite(row.values[index]))),
 );
-const height = computed(() =>
-  props.kind === 'line' ? 244 : Math.max(140, props.rows.length * 26 + 40),
-);
 
 function readTheme() {
   dark.value = document.documentElement.classList.contains('app-dark');
@@ -155,12 +152,7 @@ onScopeDispose(() => {
       </tbody>
     </table>
     <template v-if="!tabular">
-      <div
-        ref="container"
-        class="relative w-full min-w-0"
-        :style="{ height: `${height}px` }"
-        aria-hidden="true"
-      />
+      <div ref="container" class="relative h-56 w-full min-w-0" aria-hidden="true" />
       <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-color" aria-label="图例">
         <li v-for="(label, index) in series" :key="label" class="flex items-center gap-1">
           <span

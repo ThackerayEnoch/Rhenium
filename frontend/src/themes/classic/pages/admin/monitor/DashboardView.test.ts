@@ -1,0 +1,195 @@
+import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { createApp } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import PrimeVue from 'primevue/config';
+import ToastService from 'primevue/toastservice';
+import { authApi } from '@/features/auth/api';
+import { authSessionKey } from '@/features/auth/injection';
+import { createAuthSession } from '@/features/auth/session';
+import { acceptanceRate } from '@/features/admin/monitorPresentation';
+import type { ErrorSummary, OperationLog } from '@/features/admin/monitorApi';
+import DashboardView from './DashboardView.vue';
+
+const { api, init, dispose } = vi.hoisted(() => {
+  const disposeChart = vi.fn();
+  return {
+    api: {
+      getMonitorOverview: vi.fn(),
+      getSystemHealth: vi.fn(),
+      getMonitorError: vi.fn(),
+      listMonitorErrors: vi.fn(),
+      listOperationLogs: vi.fn(),
+      listStuckSubmissions: vi.fn(),
+    },
+    init: vi.fn(() => ({ setOption: vi.fn(), dispose: disposeChart, resize: vi.fn() })),
+    dispose: disposeChart,
+  };
+});
+
+vi.mock('@/features/admin/monitorApi', () => api);
+vi.mock('echarts/core', () => ({ use: vi.fn(), init }));
+vi.mock('echarts/charts', () => ({ LineChart: {}, BarChart: {} }));
+vi.mock('echarts/components', () => ({ GridComponent: {}, TooltipComponent: {} }));
+vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
+
+const createdAt = '2026-12-24T00:00:00Z';
+const healthy = { postgres: { healthy: true }, judgers: [] };
+const overview = {
+  summary: { today_submissions: 0, today_accepted: 0, total_users: 54, total_judgers: 0 },
+  active_contests: [],
+  today_languages: [],
+  hourly_trend: [{ hour_start: createdAt, submissions: 1, accepted: 0, system_errors: 1 }],
+};
+let app: ReturnType<typeof createApp> | undefined;
+let root: HTMLElement | undefined;
+
+afterEach(() => {
+  app?.unmount();
+  root?.remove();
+  vi.clearAllMocks();
+  for (const mock of Object.values(api)) mock.mockReset();
+});
+
+async function mountDashboard(size = 0) {
+  const errors: ErrorSummary[] = Array.from({ length: size }, (_, index) => ({
+    id: 100 + index,
+    message: `错误摘要 ${index + 1}`,
+    level: 'ERROR',
+    service: 'api',
+    is_resolved: false,
+    created_at: createdAt,
+  }));
+  const operations: OperationLog[] = Array.from({ length: size }, (_, index) => ({
+    id: 1000 + index,
+    summary: `维护操作 ${index + 1}`,
+    op_type: 'notice.create',
+    user_id: 7,
+    is_success: true,
+    created_at: createdAt,
+  }));
+  api.getMonitorOverview.mockResolvedValue(overview);
+  api.listMonitorErrors.mockResolvedValue({ items: errors, has_more: false });
+  api.listOperationLogs.mockResolvedValue({ items: operations, has_more: false });
+  api.getMonitorError.mockImplementation(async (id: number) => ({
+    ...errors.find((item) => item.id === id),
+    detail: `详细信息 ${id}`,
+  }));
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: DashboardView }],
+  });
+  await router.push('/');
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 7,
+    username: 'operator',
+    nickname: '值班员',
+    roles: [],
+    password_initialized: true,
+    perms: ['monitor:view'],
+  };
+  const page = document.createElement('div');
+  root = page;
+  document.body.append(page);
+  app = createApp(DashboardView)
+    .use(router)
+    .use(PrimeVue)
+    .use(ToastService)
+    .provide(authSessionKey, auth);
+  app.mount(page);
+  return { page, auth, errors, operations };
+}
+
+function control(label: string, container: ParentNode) {
+  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!button) throw new Error(`Missing button ${label}`);
+  return button;
+}
+
+it('offers a resource retry on initial failure without creating stale status', async () => {
+  api.getSystemHealth.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(healthy);
+  const { page } = await mountDashboard();
+  const retry = await vi.waitFor(() => control('重试系统健康', page));
+  expect(page.textContent).not.toContain('数据已陈旧');
+  expect(page.textContent).not.toContain('上次收到');
+  retry.click();
+  await vi.waitFor(() => expect(page.textContent).toContain('PostgreSQL'));
+  expect(page.querySelector('[aria-label="重试系统健康"]')).toBeNull();
+  expect(api.getSystemHealth).toHaveBeenCalledTimes(2);
+  expect(api.getMonitorOverview).toHaveBeenCalledTimes(1);
+});
+
+it('keeps prior data, shows stale and retry together, and retries only the failed resource', async () => {
+  api.getSystemHealth.mockResolvedValue(healthy);
+  const { page } = await mountDashboard();
+  await vi.waitFor(() => expect(page.textContent).toContain('PostgreSQL'));
+  api.getSystemHealth.mockRejectedValueOnce(new Error('offline'));
+  control('刷新仪表盘', page).click();
+  const retry = await vi.waitFor(() => control('重试系统健康', page));
+  expect(page.textContent).toContain('PostgreSQL');
+  expect(page.textContent).toContain('数据已陈旧');
+  expect(page.textContent).not.toContain('上次收到');
+  expect(page.textContent).not.toContain('本地日');
+  const overviewCalls = api.getMonitorOverview.mock.calls.length;
+  const errorCalls = api.listMonitorErrors.mock.calls.length;
+  const operationCalls = api.listOperationLogs.mock.calls.length;
+  retry.click();
+  await vi.waitFor(() => expect(page.querySelector('[aria-label="重试系统健康"]')).toBeNull());
+  expect(page.textContent).not.toContain('数据已陈旧');
+  expect(api.getSystemHealth).toHaveBeenCalledTimes(3);
+  expect(api.getMonitorOverview).toHaveBeenCalledTimes(overviewCalls);
+  expect(api.listMonitorErrors).toHaveBeenCalledTimes(errorCalls);
+  expect(api.listOperationLogs).toHaveBeenCalledTimes(operationCalls);
+});
+
+it.each([55, 3])('renders exactly the first 50 entries or all %i shorter entries', async (size) => {
+  api.getSystemHealth.mockResolvedValue(healthy);
+  const { page, errors, operations } = await mountDashboard(size);
+  const errorIds = () =>
+    Array.from(page.querySelectorAll('[data-error-id]'), (row) =>
+      Number(row.getAttribute('data-error-id')),
+    );
+  const operationIds = () =>
+    Array.from(page.querySelectorAll('[data-operation-id]'), (row) =>
+      Number(row.getAttribute('data-operation-id')),
+    );
+  await vi.waitFor(() => {
+    expect(errorIds()).toEqual(errors.slice(0, 50).map(({ id }) => id));
+    expect(operationIds()).toEqual(operations.slice(0, 50).map(({ id }) => id));
+  });
+  expect(new Set(errorIds()).size).toBe(Math.min(50, size));
+  expect(new Set(operationIds()).size).toBe(Math.min(50, size));
+  const lastId = 100 + Math.min(50, size) - 1;
+  control(`查看错误 ${lastId}`, page).click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(`详细信息 ${lastId}`),
+  );
+  expect(api.getMonitorError.mock.calls[0]?.[0]).toBe(lastId);
+});
+
+it('clears protected metrics and diagnostics and disposes charts on permission loss', async () => {
+  api.getSystemHealth.mockResolvedValue(healthy);
+  const { page, auth } = await mountDashboard(3);
+  await vi.waitFor(() => expect(init).toHaveBeenCalledOnce());
+  expect(page.textContent).toContain('错误摘要 1');
+  expect(page.textContent).toContain('0.0%');
+  control('查看错误 100', page).click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeTruthy());
+  if (!auth.state.user) throw new Error('Missing signed-in actor');
+  auth.state.user.perms = [];
+  await vi.waitFor(() => {
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(page.textContent).not.toContain('错误摘要 1');
+    expect(page.textContent).not.toContain('0.0%');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+it('formats a measured AC ratio and preserves missing measurements', () => {
+  expect(acceptanceRate(0, 0)).toBe('0.0%');
+  expect(acceptanceRate(300, 82)).toBe('27.3%');
+  expect(acceptanceRate(null, 0)).toBe('不可用');
+  expect(acceptanceRate(0, undefined)).toBe('不可用');
+});

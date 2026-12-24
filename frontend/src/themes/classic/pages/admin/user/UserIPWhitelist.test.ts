@@ -97,8 +97,11 @@ it('uses one full-width toolbar and eight columns while exposing only read actio
   expect(page.querySelector('.container')).toBeNull();
   const toolbars = page.querySelectorAll('form[aria-label="IP 规则工具栏"]');
   expect(toolbars).toHaveLength(1);
-  expect(toolbars[0]?.querySelector('.p-inputgroup')).toBeTruthy();
-  expect(toolbars[0]?.querySelector('[role="combobox"]')).toBeTruthy();
+  expect(toolbars[0]?.classList).toContain('md:flex-nowrap');
+  expect(toolbars[0]?.querySelector('.p-inputgroup')?.classList).toContain('sm:w-[19rem]');
+  expect(
+    toolbars[0]?.querySelector('[role="combobox"]')?.closest('.p-select')?.classList,
+  ).toContain('w-28');
   expect([...page.querySelectorAll('th')].map((th) => th.textContent?.trim())).toEqual([
     '学号',
     '昵称',
@@ -129,6 +132,14 @@ it('distinguishes a failed listing from a successful empty listing', async () =>
   fetchResponse.mockResolvedValueOnce(Response.json({ code: 'UNAVAILABLE' }, { status: 503 }));
   fetchResponse.mockResolvedValueOnce(ok({ items: [], total: 0 }));
   const { page } = await mountIp();
+  const toolbar = page.querySelector('form[aria-label="IP 规则工具栏"]');
+  expect(
+    [...(toolbar?.children ?? [])].map(
+      (control) =>
+        control.getAttribute('aria-label') ??
+        control.querySelector('[aria-label]')?.getAttribute('aria-label'),
+    ),
+  ).toEqual(['IP 规则关键词', '策略状态', '新增IP规则', '刷新']);
   await vi.waitFor(() => expect(page.querySelector('button[aria-label="重试列表"]')).toBeTruthy());
   expect(page.textContent).not.toContain('没有已保存');
   button('重试列表', page).click();

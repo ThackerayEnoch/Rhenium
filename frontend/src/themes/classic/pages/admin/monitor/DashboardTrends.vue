@@ -56,11 +56,15 @@ const trend = computed(() =>
 </script>
 
 <template>
-  <div class="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+  <div class="grid min-w-0 items-stretch gap-4 lg:grid-cols-2">
     <Card class="min-w-0">
-      <template #title><h2 class="text-lg">提交趋势</h2></template>
+      <template #title>
+        <h2 class="flex items-center gap-2 text-lg">
+          <i class="pi pi-chart-line text-blue-500" aria-hidden="true" /> 近 24 小时提交趋势
+        </h2>
+      </template>
+      <template #subtitle>当前小时尚未结束。系统错误含提交失败。</template>
       <template #content>
-        <p class="mb-2 text-sm text-muted-color">当前小时尚未结束。系统错误含提交失败。</p>
         <DashboardChart
           v-if="trend?.length"
           title="近 24 小时"
@@ -74,10 +78,15 @@ const trend = computed(() =>
       </template>
     </Card>
     <Card class="min-w-0">
-      <template #title><h2 class="text-lg">今日分布</h2></template>
+      <template #title>
+        <h2 class="flex items-center gap-2 text-lg">
+          <i class="pi pi-chart-pie text-purple-500" aria-hidden="true" /> 今日提交分布
+        </h2>
+      </template>
+      <template #subtitle v-if="currentDay">按判定结果与语言统计</template>
       <template #content>
         <p v-if="!currentDay" role="status">等待本地日期的最新分布。</p>
-        <div v-else class="grid min-w-0 items-start gap-4 xl:grid-cols-2">
+        <div v-else class="grid min-w-0 items-start gap-3 sm:grid-cols-2">
           <DashboardChart
             v-if="data.today_verdicts && hasVerdicts"
             title="判定"

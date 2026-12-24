@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import Badge from 'primevue/badge';
 import Button from 'primevue/button';
@@ -45,6 +45,7 @@ const custom = ref('');
 const firstChange = ref(true);
 const expiry = ref<Date | null>(null);
 const expiryInvalid = ref(false);
+const selectingFiles = ref(false);
 const { user, permits } = useAdminActor();
 const blocked = computed(
   () =>
@@ -52,7 +53,7 @@ const blocked = computed(
     expiryInvalid.value ||
     isloading.value ||
     (mode.value === 'OWNER_DEFAULT' && unavailable.value) ||
-    (mode.value === 'CUSTOM_UNIFORM' && !custom.value),
+    (mode.value === 'CUSTOM_UNIFORM' && (generating.value || !custom.value)),
 );
 watch(
   entry,
@@ -80,11 +81,6 @@ watch(
   },
   { flush: 'sync' },
 );
-const fileUploadKey = ref(0);
-watch(uploadedFiles, (files) => {
-  if (files.length) fileUploadKey.value += 1;
-});
-
 function options() {
   return {
     mode: mode.value,
@@ -97,20 +93,42 @@ function previewGenerated(columns: { names: string; nicknames: string; passwords
   return !blocked.value && previewGenerator(columns, options());
 }
 function previewFiles() {
-  if (!blocked.value) void parseFiles(options());
+  if (!selectingFiles.value && !blocked.value) void parseFiles(options());
 }
 function cancelPreview() {
   closePreview();
   custom.value = '';
 }
 async function confirmPreview() {
+  if (expiryInvalid.value || (generating.value && preview.value?.mode === 'CUSTOM_UNIFORM')) return;
   const value = custom.value;
   custom.value = '';
   await save(value);
 }
 const notify = useNotify();
 const fileUpload = ref<InstanceType<typeof FileUpload>>();
-function handleFileSelect(event: { files: File | File[] }) {
+const fileKeys = new WeakMap<File, number>();
+let nextFileKey = 0;
+let pendingSelection = Promise.resolve();
+let selectionRevision = 0;
+onScopeDispose(() => {
+  selectionRevision += 1;
+});
+
+async function findQueuedFile(file: File) {
+  const matches = selectedFiles.value.filter(
+    (item) => item.name === file.name && item.size === file.size,
+  );
+  if (!matches.length) return;
+  if (matches.includes(file)) return file;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  for (const item of matches) {
+    const existing = new Uint8Array(await item.arrayBuffer());
+    if (bytes.every((byte, index) => byte === existing[index])) return item;
+  }
+}
+
+function handleFileSelect(event: { originalEvent: Event; files: File | File[] }) {
   const messages: unknown = fileUpload.value?.$data.messages;
   if (
     Array.isArray(messages) &&
@@ -119,20 +137,59 @@ function handleFileSelect(event: { files: File | File[] }) {
   ) {
     notify.error(messages.join('。'));
   }
-  const files = Array.isArray(event.files) ? event.files : [event.files];
-  selectedFiles.value = [...new Set([...selectedFiles.value, ...files])];
+  const accepted = Array.isArray(event.files) ? event.files : [event.files];
+  const source = event.originalEvent;
+  const nativeFiles =
+    source.target instanceof HTMLInputElement
+      ? source.target.files
+      : source.type === 'drop' && source instanceof DragEvent
+        ? source.dataTransfer?.files
+        : undefined;
+  // PrimeVue can suppress files with identical metadata in a single selection.
+  // Only recover files that match a candidate that passed its type and size checks.
+  const files = nativeFiles
+    ? Array.from(nativeFiles).filter((file) =>
+        accepted.some(
+          (item) => item.name === file.name && item.type === file.type && item.size === file.size,
+        ),
+      )
+    : accepted;
+  fileUpload.value?.clear();
+  if (!files.length) return;
+
+  const revision = selectionRevision;
+  selectingFiles.value = true;
+  const selection = pendingSelection
+    .then(async () => {
+      for (const file of files) {
+        if (revision !== selectionRevision) return;
+        const existing = await findQueuedFile(file);
+        if (revision !== selectionRevision) return;
+        if (existing && selectedFiles.value.includes(existing)) continue;
+        fileKeys.set(file, ++nextFileKey);
+        selectedFiles.value.push(file);
+      }
+    })
+    .catch(() => {
+      if (revision === selectionRevision) notify.error('无法读取所选文件，请重新选择。');
+    })
+    .finally(() => {
+      if (pendingSelection === selection) selectingFiles.value = false;
+    });
+  pendingSelection = selection;
 }
-function removeSelectedFile(index: number) {
-  selectedFiles.value.splice(index, 1);
-  fileUploadKey.value += 1;
+function removeSelectedFile(file: File) {
+  selectedFiles.value = selectedFiles.value.filter((item) => item !== file);
 }
 function removeUploadedFile(index: number) {
   uploadedFiles.value.splice(index, 1);
 }
 function clearAllFiles() {
+  selectionRevision += 1;
+  selectingFiles.value = false;
   selectedFiles.value = [];
   uploadedFiles.value = [];
-  fileUploadKey.value += 1;
+  fileUpload.value?.clear();
 }
 function formatSize(size: number) {
   return size < 1024 ? `${size} B` : `${(size / 1024).toFixed(2)} KB`;
@@ -159,7 +216,6 @@ watch(
   <UserGenerate
     v-if="generating"
     v-model:mode="mode"
-    v-model:custom="custom"
     :blocked="blocked"
     :busy="isloading || displayDialog"
     :unavailable="unavailable"
@@ -169,6 +225,7 @@ watch(
     <BulkUserSettings
       :key="entry"
       :entry="entry"
+      class="mb-6 mt-2"
       :unavailable="unavailable"
       :busy="isloading || isUploading || displayDialog"
       v-model:mode="mode"
@@ -182,7 +239,6 @@ watch(
     <h1 class="mb-2 text-xl font-bold">导入用户</h1>
     <FileUpload
       ref="fileUpload"
-      :key="fileUploadKey"
       name="inFile"
       :customUpload="true"
       @select="handleFileSelect"
@@ -192,18 +248,7 @@ watch(
       accept=".xls,.xlsx"
     >
       <template #header="{ chooseCallback }">
-        <div class="grid w-full min-w-0 gap-4">
-          <BulkUserSettings
-            :key="entry"
-            :entry="entry"
-            :unavailable="unavailable"
-            :busy="isloading || isUploading || displayDialog"
-            v-model:mode="mode"
-            v-model:custom="custom"
-            v-model:first-change="firstChange"
-            v-model:expiry="expiry"
-            v-model:expiry-invalid="expiryInvalid"
-          />
+        <div class="flex w-full min-w-0 flex-wrap items-center gap-3">
           <div class="flex flex-wrap gap-2">
             <Button
               @click="chooseCallback()"
@@ -219,7 +264,7 @@ watch(
               rounded
               outlined
               severity="success"
-              :disabled="!selectedFiles.length || isUploading || blocked"
+              :disabled="!selectedFiles.length || selectingFiles || isUploading || blocked"
             ></Button>
             <Button
               @click="clearAllFiles"
@@ -235,6 +280,17 @@ watch(
               "
             ></Button>
           </div>
+          <BulkUserSettings
+            :key="entry"
+            :entry="entry"
+            :unavailable="unavailable"
+            :busy="isloading || isUploading || displayDialog"
+            v-model:mode="mode"
+            v-model:custom="custom"
+            v-model:first-change="firstChange"
+            v-model:expiry="expiry"
+            v-model:expiry-invalid="expiryInvalid"
+          />
         </div>
       </template>
 
@@ -244,8 +300,8 @@ watch(
             <h5 class="text-lg font-semibold mb-4">待解析文件</h5>
             <div class="flex flex-wrap gap-4">
               <div
-                v-for="(file, index) of selectedFiles"
-                :key="file.name + file.type + file.size"
+                v-for="file of selectedFiles"
+                :key="fileKeys.get(file)"
                 class="p-4 rounded-lg border border-gray-200 flex flex-col items-center gap-2"
               >
                 <span
@@ -257,7 +313,7 @@ watch(
                 <Badge v-else value="待解析" severity="warn" />
                 <Button
                   label="移除"
-                  @click="removeSelectedFile(index)"
+                  @click="removeSelectedFile(file)"
                   outlined
                   rounded
                   severity="danger"
@@ -272,7 +328,7 @@ watch(
             <div class="flex flex-wrap gap-4">
               <div
                 v-for="(file, index) of uploadedFiles"
-                :key="file.name + file.type + file.size"
+                :key="fileKeys.get(file)"
                 class="p-4 rounded-lg border border-gray-200 flex flex-col items-center gap-2"
               >
                 <span
@@ -376,6 +432,7 @@ watch(
           @click="confirmPreview"
           :disabled="
             !!batchError ||
+            expiryInvalid ||
             isloading ||
             unknownOutcome ||
             (preview?.mode === 'MANUAL_PER_ROW' && !manualReady) ||

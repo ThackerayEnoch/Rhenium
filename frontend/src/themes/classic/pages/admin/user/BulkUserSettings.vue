@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import Button from 'primevue/button';
+import DatePicker, { type DatePickerBlurEvent } from 'primevue/datepicker';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import ToggleButton from 'primevue/togglebutton';
 import { useNotify } from '@/shared/notify';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
   workbookModeOptions,
   defaultBulkExpiry,
-  expiryLabel,
-  manualBulkExpiry,
+  formatBulkPickerText,
+  normalizePickerExpiry,
+  parseBulkPickerText,
   type BulkEntry,
   type BulkMode,
 } from '@/features/admin/bulkUserSettings';
@@ -21,31 +23,90 @@ const firstChange = defineModel<boolean>('firstChange', { required: true });
 const expiry = defineModel<Date | null>('expiry', { required: true });
 const expiryInvalid = defineModel<boolean>('expiryInvalid', { required: true });
 const initial = defaultBulkExpiry(props.entry);
-const input = ref(initial.input);
+const pickerModel = ref<Date | null>(initial.date);
+const pickerField = ref<HTMLElement>();
+const rawText = ref(formatBulkPickerText(initial.date, props.entry));
 const adjusted = ref(initial.adjusted);
-const zone = ref(initial.zone);
+let inputRevision = 0;
 expiry.value = initial.date;
 expiryInvalid.value = false;
 
-const summary = computed(() => expiryLabel(expiry.value, zone.value));
+function commitExpiry(date: Date | null) {
+  if (pickerModel.value?.getTime() !== date?.getTime()) pickerModel.value = date;
+  expiry.value = date;
+  expiryInvalid.value = false;
+}
 
-function readExpiry() {
+function rejectExpiry() {
+  expiry.value = null;
+  expiryInvalid.value = true;
+}
+
+function readText(text: string) {
+  inputRevision += 1;
+  rawText.value = text;
   adjusted.value = false;
-  zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
   try {
-    expiry.value = manualBulkExpiry(input.value, props.entry);
-    expiryInvalid.value = false;
+    commitExpiry(parseBulkPickerText(text, props.entry));
   } catch {
-    expiry.value = null;
-    expiryInvalid.value = true;
+    rejectExpiry();
   }
+}
+
+function onRawInput(event: Event) {
+  if (event.target instanceof HTMLInputElement) readText(event.target.value);
+}
+
+function onRawBlur({ value }: DatePickerBlurEvent) {
+  const modelText = pickerModel.value ? formatBulkPickerText(pickerModel.value, props.entry) : '';
+  if (value !== rawText.value && value !== modelText) readText(value);
+  // PrimeVue rewrites the field on blur, even when its last parse failed.
+  syncPickerText();
+}
+
+function syncPickerText() {
+  void nextTick(() => {
+    const input = pickerField.value?.querySelector('input');
+    if (input && input.value !== rawText.value) input.value = rawText.value;
+  });
+}
+
+function clearExpiry() {
+  readText('');
+  pickerModel.value = null;
+  syncPickerText();
+}
+
+function onModelUpdate(value: Date | Date[] | (Date | null)[] | null | undefined) {
+  const revision = inputRevision;
+  // An update emitted during typing precedes the picker's native input event.
+  void nextTick(() => {
+    if (revision === inputRevision && (value == null || value instanceof Date)) {
+      applyPickerValue(value);
+    }
+  });
+}
+
+function applyPickerValue(value?: Date | null) {
+  if (value == null) {
+    clearExpiry();
+    return;
+  }
+  adjusted.value = false;
+  rawText.value = formatBulkPickerText(value, props.entry);
+  try {
+    commitExpiry(normalizePickerExpiry(value, props.entry));
+  } catch {
+    rejectExpiry();
+  }
+  syncPickerText();
 }
 
 function resetExpiry() {
   const preset = defaultBulkExpiry(props.entry);
-  input.value = preset.input;
-  zone.value = preset.zone;
+  rawText.value = formatBulkPickerText(preset.date, props.entry);
   adjusted.value = preset.adjusted;
+  pickerModel.value = preset.date;
   expiry.value = preset.date;
   expiryInvalid.value = false;
 }
@@ -64,14 +125,11 @@ watch(
   },
   { immediate: true },
 );
-watch(expiryInvalid, (value) => {
-  if (value) notify.error('此本地时间无效，请重新选择。');
-});
 </script>
 
 <template>
-  <fieldset :disabled="busy" class="flex min-w-0 flex-wrap items-end gap-3 border-0 p-0">
-    <div v-if="entry === 'import'" class="grid min-w-0 gap-1">
+  <fieldset :disabled="busy" class="flex min-w-0 flex-wrap items-center gap-3 border-0 p-0">
+    <div v-if="entry === 'import'" class="flex min-w-0 flex-wrap items-center gap-2">
       <span id="import-user-mode-label">初始化方式</span>
       <Select
         v-model="mode"
@@ -84,7 +142,10 @@ watch(expiryInvalid, (value) => {
         :disabled="busy"
       />
     </div>
-    <div v-if="entry === 'import' && mode === 'CUSTOM_UNIFORM'" class="grid min-w-0 gap-1">
+    <div
+      v-if="entry === 'import' && mode === 'CUSTOM_UNIFORM'"
+      class="flex min-w-0 flex-wrap items-center gap-2"
+    >
       <label for="import-uniform-password">统一初始密码</label>
       <InputText
         id="import-uniform-password"
@@ -95,30 +156,63 @@ watch(expiryInvalid, (value) => {
         class="min-w-0"
       />
     </div>
-    <div class="grid min-w-0 gap-1">
+    <div ref="pickerField" class="flex min-w-0 flex-wrap items-center gap-2">
       <label for="bulk-user-expiry">过期时间</label>
-      <InputText
-        id="bulk-user-expiry"
+      <DatePicker
+        inputId="bulk-user-expiry"
         name="bulk-expiry"
-        v-model="input"
-        :type="entry === 'import' ? 'date' : 'datetime-local'"
+        :modelValue="pickerModel"
+        dateFormat="yy/mm/dd"
+        showIcon
+        iconDisplay="input"
+        showButtonBar
+        :showOnFocus="false"
+        :showTime="entry === 'generate'"
+        hourFormat="24"
         :disabled="busy"
         :invalid="expiryInvalid"
-        class="max-w-full"
-        @input="readExpiry"
+        class="min-w-0 max-w-full"
+        inputClass="w-full min-w-0"
+        :pt="{
+          pcInputText: {
+            root: {
+              value: rawText,
+              inputmode: 'text',
+              'aria-describedby': expiryInvalid ? 'bulk-user-expiry-error' : undefined,
+            },
+          },
+        }"
+        @input="onRawInput"
+        @blur="onRawBlur"
+        @update:modelValue="onModelUpdate"
+        @date-select="applyPickerValue"
+        @clear-click="clearExpiry"
       />
     </div>
     <Button type="button" label="恢复默认到期" severity="secondary" text @click="resetExpiry" />
-    <ToggleButton
-      v-if="entry === 'generate'"
-      v-model="firstChange"
-      onLabel="首次登录需要修改密码"
-      offLabel="首次登录无需修改密码"
-      aria-label="首次登录需要修改密码"
-      :disabled="busy || mode === 'OWNER_DEFAULT'"
-    />
-    <p class="w-full text-sm text-surface-600 dark:text-surface-300">
-      {{ summary }}{{ adjusted ? '（已顺延至首个有效分钟）' : '' }}
+    <div v-if="entry === 'generate'" class="flex flex-wrap items-center gap-2">
+      <span>首次登录需要修改密码</span>
+      <ToggleButton
+        :modelValue="mode === 'OWNER_DEFAULT' || firstChange"
+        onLabel="是"
+        offLabel="否"
+        onIcon="pi pi-check"
+        offIcon="pi pi-times"
+        aria-label="首次登录需要修改密码"
+        :disabled="busy || mode === 'OWNER_DEFAULT'"
+        @update:modelValue="firstChange = $event"
+      />
+    </div>
+    <p v-if="adjusted" class="w-full text-sm text-muted-color" role="status">
+      已顺延至首个有效分钟
+    </p>
+    <p
+      v-if="expiryInvalid"
+      id="bulk-user-expiry-error"
+      class="w-full text-sm text-red-700 dark:text-red-300"
+      role="status"
+    >
+      此本地时间无效，请重新选择。
     </p>
   </fieldset>
 </template>

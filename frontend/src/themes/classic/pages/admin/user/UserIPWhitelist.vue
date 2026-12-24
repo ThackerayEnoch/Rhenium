@@ -99,11 +99,11 @@ watch(status, search);
   <UserIPImportBatch v-if="batch" />
   <div v-else-if="listActive" class="w-full min-w-0 p-4">
     <form
-      class="mb-4 flex min-w-0 flex-wrap items-center gap-2"
+      class="mb-4 flex min-w-0 flex-wrap items-center gap-2 md:flex-nowrap"
       aria-label="IP 规则工具栏"
       @submit.prevent="search"
     >
-      <InputGroup class="w-full sm:w-72">
+      <InputGroup class="w-full shrink-0 sm:w-[19rem] sm:max-w-[19rem]">
         <InputText
           v-model="keyword"
           maxlength="100"
@@ -119,13 +119,14 @@ watch(status, search);
         optionLabel="label"
         optionValue="value"
         aria-label="策略状态"
-        class="w-28"
+        class="w-28 shrink-0"
       />
       <Button
         v-if="mayWrite"
         type="button"
         label="新增IP规则"
         icon="pi pi-plus"
+        class="shrink-0"
         @click="openCreate"
       />
       <Button
@@ -133,6 +134,7 @@ watch(status, search);
         label="刷新"
         icon="pi pi-refresh"
         severity="secondary"
+        class="shrink-0"
         @click="list.load()"
       />
     </form>

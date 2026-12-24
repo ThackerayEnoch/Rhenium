@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import Button from 'primevue/button';
 import type { MonitorPanelState } from '@/features/admin/monitorResource';
-import { timeLabel } from '@/features/admin/monitorPresentation';
 
 defineProps<{ state: MonitorPanelState; label: string }>();
 defineEmits<{ retry: [] }>();
@@ -9,25 +8,17 @@ defineEmits<{ retry: [] }>();
 
 <template>
   <div
-    v-if="state.receivedAt !== undefined || state.error || state.loading"
+    v-if="(state.loading && state.receivedAt === undefined) || state.stale || state.error"
     class="mb-3 space-y-2 text-sm"
   >
-    <p v-if="state.receivedAt !== undefined" class="text-muted-color">
-      上次收到
-      <time :datetime="new Date(state.receivedAt).toISOString()">{{
-        timeLabel(state.receivedAt)
-      }}</time>
-    </p>
-    <p v-else-if="state.loading && !state.error" role="status" class="text-muted-color">
+    <p
+      v-if="state.loading && state.receivedAt === undefined && !state.error"
+      role="status"
+      class="text-muted-color"
+    >
       正在加载{{ label }}…
     </p>
-    <p
-      v-if="state.stale && !state.error"
-      role="status"
-      class="text-orange-700 dark:text-orange-300"
-    >
-      数据已陈旧
-    </p>
+    <p v-if="state.stale" role="status" class="text-orange-700 dark:text-orange-300">数据已陈旧</p>
     <div v-if="state.error" class="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Button
         :label="`重试${label}`"

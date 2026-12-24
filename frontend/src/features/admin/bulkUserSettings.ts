@@ -2,6 +2,7 @@ import type { components } from '@/api/generated/schema';
 
 export type BulkMode = components['schemas']['InitialPasswordMode'];
 export type WorkbookMode = Exclude<BulkMode, 'MANUAL_PER_ROW'>;
+export type GeneratorMode = Exclude<BulkMode, 'CUSTOM_UNIFORM'>;
 export type BulkEntry = 'import' | 'generate';
 
 const workbookModeLabels = {
@@ -18,9 +19,8 @@ export const bulkModeLabels = {
 export const generatorModeOptions = [
   { value: 'RANDOM_ALPHANUMERIC_10', label: '随机生成' },
   { value: 'OWNER_DEFAULT', label: '默认密码' },
-  { value: 'CUSTOM_UNIFORM', label: '统一自定义' },
   { value: 'MANUAL_PER_ROW', label: bulkModeLabels.MANUAL_PER_ROW },
-] satisfies { value: BulkMode; label: string }[];
+] satisfies { value: GeneratorMode; label: string }[];
 
 export const workbookModeOptions = [
   { value: 'RANDOM_ALPHANUMERIC_10', label: workbookModeLabels.RANDOM_ALPHANUMERIC_10 },
@@ -59,7 +59,9 @@ function localFields(date: Date) {
 }
 
 function fieldString(fields: number[]): string {
-  const [year, month, day, hour, minute] = fields.map((part) => String(part).padStart(2, '0'));
+  const [year, month, day, hour, minute] = fields.map((part, index) =>
+    String(part).padStart(index === 0 ? 4 : 2, '0'),
+  );
   return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
@@ -67,13 +69,35 @@ function readLocalMinute(value: string): Date | null {
   const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!parts) return null;
   const [year = 0, month = 0, day = 0, hour = 0, minute = 0] = parts.slice(1).map(Number);
-  const resolved = new Date(year, month - 1, day, hour, minute);
+  // Use calendar fields to select the earlier occurrence of an ambiguous minute.
+  // The 400-year cycle avoids the Date constructor's special handling of 0–99.
+  const resolved = new Date(year < 100 ? year + 400 : year, month - 1, day, hour, minute);
+  if (year < 100) resolved.setFullYear(year);
   return fieldString(localFields(resolved)) === value ? resolved : null;
 }
 
 export function manualBulkExpiry(value: string, entry: BulkEntry): Date | null {
   if (!value && entry === 'import') return null;
   const resolved = readLocalMinute(entry === 'import' ? `${value}T00:00` : value);
+  if (!resolved) throw new Error('此本地时间无效，请重新选择。');
+  return resolved;
+}
+
+export function parseBulkPickerText(value: string, entry: BulkEntry): Date | null {
+  const pattern =
+    entry === 'import' ? /^\d{4}\/\d{2}\/\d{2}$/ : /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/;
+  if (value && !pattern.test(value)) throw new Error('此本地时间无效，请重新选择。');
+  return manualBulkExpiry(value.replaceAll('/', '-').replace(' ', 'T'), entry);
+}
+
+export function formatBulkPickerText(date: Date, entry: BulkEntry): string {
+  const wall = fieldString(localFields(date));
+  return (entry === 'import' ? wall.slice(0, 10) : wall).replaceAll('-', '/').replace('T', ' ');
+}
+
+export function normalizePickerExpiry(date: Date, entry: BulkEntry): Date {
+  const wall = fieldString(localFields(date));
+  const resolved = manualBulkExpiry(entry === 'import' ? wall.slice(0, 10) : wall, entry);
   if (!resolved) throw new Error('此本地时间无效，请重新选择。');
   return resolved;
 }
