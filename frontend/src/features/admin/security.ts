@@ -1,14 +1,16 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import { getLoginLogStats, kickUser, listLoginLogs, listOnlineUsers } from './api';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 
 export function useOnlineUsers() {
+  const client = useApiClient();
   const notify = useNotify();
   const { user, permits } = useAdminActor();
   const page = ref(1);
   const pageSize = ref(10);
-  const query = useAdminQuery(() => listOnlineUsers(page.value, pageSize.value));
+  const query = useAdminQuery(() => listOnlineUsers(page.value, pageSize.value, client));
   const action = useAdminAction();
   const canView = computed(() => permits('online:view'));
   watch(
@@ -29,7 +31,7 @@ export function useOnlineUsers() {
 
   async function disconnect(id: number) {
     if (!permits('online:delete')) return;
-    if (await action.run(() => kickUser(id))) {
+    if (await action.run(() => kickUser(id, client))) {
       notify.success('已断开用户会话。');
       if (page.value > 1 && query.data.value?.items.length === 1) page.value -= 1;
       else void query.load();
@@ -40,6 +42,7 @@ export function useOnlineUsers() {
 }
 
 export function useLoginLogs() {
+  const client = useApiClient();
   const pageSize = ref(10);
   const searchContent = ref('');
   const search = ref('');
@@ -47,17 +50,20 @@ export function useLoginLogs() {
   const cursor = ref<number>();
   const trail = ref<(number | undefined)[]>([]);
 
-  const stats = useAdminQuery(getLoginLogStats);
+  const stats = useAdminQuery(() => getLoginLogStats(client));
   const query = useAdminQuery(() => {
     const value = search.value;
     const isIp = value.includes(':') || /^\d+(?:\.\d+){3}$/.test(value);
-    return listLoginLogs({
-      size: pageSize.value,
-      cursor: cursor.value,
-      username: !isIp && value ? value : undefined,
-      ip: isIp ? value : undefined,
-      is_success: statusFilter.value === 'all' ? undefined : statusFilter.value === 'success',
-    });
+    return listLoginLogs(
+      {
+        size: pageSize.value,
+        cursor: cursor.value,
+        username: !isIp && value ? value : undefined,
+        ip: isIp ? value : undefined,
+        is_success: statusFilter.value === 'all' ? undefined : statusFilter.value === 'success',
+      },
+      client,
+    );
   });
   const next = computed(() =>
     query.data.value?.has_more ? query.data.value.next_cursor : undefined,

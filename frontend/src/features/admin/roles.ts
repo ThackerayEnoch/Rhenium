@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import {
@@ -20,19 +21,20 @@ export function filterPermissions(rows: readonly Permission[], keyword: string) 
 }
 
 export function useRoleAdmin() {
+  const client = useApiClient();
   const { permits } = useAdminActor();
   const selectedRole = ref<Role>();
   const selectedPermissions = ref<Permission[]>([]);
   const editing = ref(false);
   const memberPage = ref(1);
-  const list = useAdminQuery(listRoles);
-  const catalog = useAdminQuery(listPermissions);
+  const list = useAdminQuery(() => listRoles(client));
+  const catalog = useAdminQuery(() => listPermissions(client));
   const bindings = useAdminQuery(() =>
-    selectedRole.value ? rolePermissions(selectedRole.value.id) : Promise.resolve([]),
+    selectedRole.value ? rolePermissions(selectedRole.value.id, client) : Promise.resolve([]),
   );
   const members = useAdminQuery(() =>
     selectedRole.value
-      ? listRoleMembers(selectedRole.value.id, memberPage.value, 10)
+      ? listRoleMembers(selectedRole.value.id, memberPage.value, 10, client)
       : Promise.resolve(undefined),
   );
   const action = useAdminAction();
@@ -83,6 +85,7 @@ export function useRoleAdmin() {
         replaceRolePermissions(
           role.id,
           selectedPermissions.value.map(({ id }) => id),
+          client,
         ),
       )
     ) {

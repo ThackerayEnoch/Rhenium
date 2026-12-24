@@ -1,3 +1,5 @@
+import { isAuthHandled } from '@/api/errors';
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -6,6 +8,7 @@ import { listProblemTags } from '@/features/problems/api';
 import { issueError, listIssues } from './api';
 
 export function useIssueTags() {
+  const client = useApiClient();
   const tags = shallowRef<Awaited<ReturnType<typeof listProblemTags>>>([]);
   const tagsFailed = ref(false);
   const notify = useNotify();
@@ -13,8 +16,9 @@ export function useIssueTags() {
   async function loadTags() {
     tagsFailed.value = false;
     try {
-      tags.value = await listProblemTags();
+      tags.value = await listProblemTags(undefined, client);
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       tagsFailed.value = true;
       notify.error(issueError(reason, '标签加载失败。'));
     }
@@ -25,6 +29,7 @@ export function useIssueTags() {
 }
 
 export function useIssueCatalog() {
+  const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
@@ -74,17 +79,21 @@ export function useIssueCatalog() {
       loading.value = true;
       error.value = '';
       try {
-        const response = await listIssues({
-          status: status.value >= 0 ? status.value : undefined,
-          exclude_closed: !showClosed.value && status.value !== 4 ? true : undefined,
-          priority: priority.value >= 0 ? priority.value : undefined,
-          tag_id: tagId.value >= 0 ? tagId.value : undefined,
-          mine: mine.value || undefined,
-          page: page.value,
-          page_size: pageSize.value,
-        });
+        const response = await listIssues(
+          {
+            status: status.value >= 0 ? status.value : undefined,
+            exclude_closed: !showClosed.value && status.value !== 4 ? true : undefined,
+            priority: priority.value >= 0 ? priority.value : undefined,
+            tag_id: tagId.value >= 0 ? tagId.value : undefined,
+            mine: mine.value || undefined,
+            page: page.value,
+            page_size: pageSize.value,
+          },
+          client,
+        );
         if (version === requestVersion.value) result.value = response;
       } catch (reason) {
+        if (isAuthHandled(reason)) return;
         if (version === requestVersion.value) {
           result.value = undefined;
           error.value = issueError(reason, '获取问题列表失败，请重试。');

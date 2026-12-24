@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { importUsers, type UserImport } from './api';
@@ -58,6 +59,7 @@ export async function parseUserWorkbook(file: File): Promise<DraftUser[]> {
 type PreviewUser = DraftUser & { id: number };
 
 export function useUserImport() {
+  const client = useApiClient();
   const selectedFiles = ref<File[]>([]);
   const uploadedFiles = ref<File[]>([]);
   const users = ref<PreviewUser[]>([]);
@@ -77,7 +79,7 @@ export function useUserImport() {
   const notify = useNotify();
   const { busy, error, run } = useAdminAction({ notifyError: false });
   const { user, permits } = useAdminActor();
-  const result = useBulkUserResult(() => user.value);
+  const result = useBulkUserResult(() => user.value, client);
   let revision = 0;
 
   function clear() {
@@ -220,13 +222,16 @@ export function useUserImport() {
         });
         manualPasswords.clear();
         manualReady.value = false;
-        confirmed = await importUsers({
-          items,
-          default_expire_at: options.expiry?.toISOString(),
-          need_change_password: options.firstChange,
-          initial_password_mode: options.mode,
-          ...(options.mode === 'CUSTOM_UNIFORM' ? { initial_password: custom } : {}),
-        });
+        confirmed = await importUsers(
+          {
+            items,
+            default_expire_at: options.expiry?.toISOString(),
+            need_change_password: options.firstChange,
+            initial_password_mode: options.mode,
+            ...(options.mode === 'CUSTOM_UNIFORM' ? { initial_password: custom } : {}),
+          },
+          client,
+        );
       } catch (reason) {
         if (attempt === revision) {
           if (reason instanceof ApiError && reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE')
@@ -236,7 +241,13 @@ export function useUserImport() {
           }
         }
         if (reason instanceof ApiError)
-          throw new ApiError(reason.status, reason.code, reason.traceId);
+          throw new ApiError(
+            reason.status,
+            reason.code,
+            reason.traceId,
+            undefined,
+            reason.authHandled,
+          );
         throw reason;
       } finally {
         if (attempt === revision) {

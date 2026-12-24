@@ -1,10 +1,12 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ApiError, apiErrorMessage } from '@/api/errors';
+import { ApiError, apiErrorMessage, isAuthHandled } from '@/api/errors';
 import { getProblem, type ProblemDetail } from './api';
 
 export function useProblemDetails() {
+  const client = useApiClient();
   const route = useRoute();
   const problem = ref<ProblemDetail | null>(null);
   const loading = ref(true);
@@ -29,9 +31,10 @@ export function useProblemDetails() {
       return;
     }
     try {
-      const result = await getProblem(problemId.value);
+      const result = await getProblem(problemId.value, client);
       if (version === requestVersion) problem.value = result;
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (version !== requestVersion) return;
       if (reason instanceof ApiError && reason.status === 403) error.value = 'forbidden';
       else if (reason instanceof ApiError && reason.status === 404) error.value = 'not-found';
@@ -54,7 +57,7 @@ export function useProblemDetails() {
   async function refreshCounts(id: number) {
     const version = requestVersion;
     try {
-      const result = await getProblem(id);
+      const result = await getProblem(id, client);
       if (version === requestVersion && problem.value?.id === id) {
         problem.value.submission_count = result.submission_count;
         problem.value.ac_count = result.ac_count;

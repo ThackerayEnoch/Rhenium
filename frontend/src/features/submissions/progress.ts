@@ -1,3 +1,4 @@
+import { useApiClient, type ApiClient } from '@/api/client';
 import { onScopeDispose, ref, watch, type Ref } from 'vue';
 import { useAuthSession } from '@/features/auth/injection';
 import type { AuthSession } from '@/features/auth/session';
@@ -15,13 +16,13 @@ export function positiveId(value: unknown): number | undefined {
 
 const reads = new WeakMap<AuthSession, Map<string, Promise<SubmissionStatus>>>();
 
-function readStatus(auth: AuthSession, id: number) {
+function readStatus(auth: AuthSession, id: number, client: ApiClient) {
   const requests = reads.get(auth) ?? new Map<string, Promise<SubmissionStatus>>();
   reads.set(auth, requests);
   const key = `${auth.state.user?.id ?? 'guest'}:${id}`;
   const pending = requests.get(key);
   if (pending) return pending;
-  const request = getSubmissionStatus(id).finally(() => requests.delete(key));
+  const request = getSubmissionStatus(id, client).finally(() => requests.delete(key));
   requests.set(key, request);
   return request;
 }
@@ -32,6 +33,7 @@ export function useSubmissionPolling(
   delay = 1000,
   onError?: (error: unknown) => void,
 ) {
+  const client = useApiClient();
   const auth = useAuthSession();
   const error = ref(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +51,7 @@ export function useSubmissionPolling(
     nextIndex += 1;
     const currentVersion = version;
     try {
-      const status = await readStatus(auth, id);
+      const status = await readStatus(auth, id, client);
       if (version !== currentVersion) return;
       onStatus(status);
       if (version === currentVersion && ids.value.length) timer = setTimeout(poll, delay);

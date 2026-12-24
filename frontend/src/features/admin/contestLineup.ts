@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { ref } from 'vue';
 import { getLineup } from '@/features/contests/api';
 import type { ContestWrite } from './contestApi';
@@ -11,10 +12,11 @@ function validLimit(value: number | null | undefined, min: number, max: number) 
 }
 
 export function useContestLineup(sourceId?: number) {
+  const client = useApiClient();
   const problems = ref<LineupEntry[]>([]);
   const chosenTitles = new Map<number, string>();
   const sourceTitles = useAdminQuery(() =>
-    sourceId === undefined ? Promise.resolve([]) : getLineup(sourceId),
+    sourceId === undefined ? Promise.resolve([]) : getLineup(sourceId, client),
   );
 
   function hydrate(entries: LineupEntry[]) {

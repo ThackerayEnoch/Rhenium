@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAuthHandled } from '@/api/errors';
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import Button from 'primevue/button';
@@ -23,16 +24,17 @@ async function submit() {
   }
   submitting.value = true;
   try {
-    await auth.changePassword({
+    const changed = await auth.changePassword({
       old_password: currentPassword.value,
       new_password: newPassword.value,
     });
+    if (!changed) return;
     currentPassword.value = '';
     newPassword.value = '';
     confirmPassword.value = '';
     await router.replace({ path: '/login', query: { passwordChanged: '1' } });
   } catch (error) {
-    notify.error(authErrorMessage(error, 'password'));
+    if (!isAuthHandled(error)) notify.error(authErrorMessage(error, 'password'));
   } finally {
     submitting.value = false;
   }

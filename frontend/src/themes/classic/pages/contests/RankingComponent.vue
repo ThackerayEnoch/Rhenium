@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useApiClient } from '@/api/client';
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
@@ -11,6 +12,8 @@ import { getContestRank } from '@/features/contests/api';
 import { useContestResource } from '@/features/contests/resource';
 import { sequenceLabel } from './presentation';
 import type { RankExportKind } from './rankExport';
+
+const client = useApiClient();
 
 type Row = components['schemas']['RankRowDto'];
 type Cell = components['schemas']['RankCellDto'];
@@ -31,7 +34,7 @@ const {
   reload,
 } = useContestResource(
   computed(() => contestId),
-  () => getContestRank(contestId),
+  () => getContestRank(contestId, client),
 );
 const rankedRows = computed(
   () => rank.value?.rows.map((row, index) => ({ ...row, rank: index + 1 })) ?? [],

@@ -1,14 +1,25 @@
 import type { ApiEnvelope } from './client';
 
+const handledAuthResponses = new WeakSet<Response>();
+
+export function markAuthResponseHandled(response: Response) {
+  handledAuthResponses.add(response);
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     readonly traceId?: string,
     readonly serverMessage?: string,
+    readonly authHandled = false,
   ) {
     super(messageFor(status, code));
   }
+}
+
+export function isAuthHandled(error: unknown): boolean {
+  return error instanceof ApiError && error.authHandled;
 }
 
 function messageFor(status: number, code: string) {
@@ -51,5 +62,11 @@ export function unwrap<T>(result: { response: Response; data?: ApiEnvelope<T>; e
     typeof body.message === 'string'
       ? body.message.trim() || undefined
       : undefined;
-  throw new ApiError(response.status, code, trace, serverMessage);
+  throw new ApiError(
+    response.status,
+    code,
+    trace,
+    serverMessage,
+    handledAuthResponses.has(response),
+  );
 }

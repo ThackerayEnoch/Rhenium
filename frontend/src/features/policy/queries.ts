@@ -1,6 +1,6 @@
 import { computed, onMounted, onScopeDispose, shallowReactive, watch } from 'vue';
-import { apiClient } from '@/api/client';
-import { unwrap } from '@/api/errors';
+import { apiClient, useApiClient, type ApiClient } from '@/api/client';
+import { isAuthHandled, unwrap } from '@/api/errors';
 import type { components } from '@/api/generated/schema';
 import { useAuthSession } from '@/features/auth/injection';
 import type { AuthSession } from '@/features/auth/session';
@@ -19,15 +19,18 @@ interface PolicyState<T> {
   generation: number;
 }
 
-async function getFeaturePolicy() {
+async function getFeaturePolicy(client: ApiClient) {
   const policy = unwrap<FeaturePolicy>(
-    await apiClient.GET('/api/system/feature-policy', { cache: 'no-store' }),
+    await client.GET('/api/system/feature-policy', { cache: 'no-store' }),
   );
   if (!policy) throw new Error('Missing feature policy');
   return policy;
 }
 
-function policyQuery<T>(load: () => Promise<T>, ownerFor: (auth: AuthSession) => string | null) {
+function policyQuery<T>(
+  load: (client: ApiClient) => Promise<T>,
+  ownerFor: (auth: AuthSession) => string | null,
+) {
   const sessions = new WeakMap<AuthSession, PolicyState<T>>();
   function forSession(auth: AuthSession) {
     const existing = sessions.get(auth);
@@ -42,7 +45,7 @@ function policyQuery<T>(load: () => Promise<T>, ownerFor: (auth: AuthSession) =>
     return state;
   }
 
-  function refresh(auth: AuthSession, force = false) {
+  function refresh(auth: AuthSession, client: ApiClient, force = false) {
     const state = forSession(auth);
     const owner = ownerFor(auth);
     if (state.owner !== owner) {
@@ -59,14 +62,14 @@ function policyQuery<T>(load: () => Promise<T>, ownerFor: (auth: AuthSession) =>
     state.request = Promise.resolve().then(async () => {
       const isCurrent = () => state.generation === generation && ownerFor(auth) === owner;
       try {
-        const value = await load();
+        const value = await load(client);
         if (!isCurrent()) return;
         state.value = value;
         state.failed = false;
         state.denied = new Set();
-      } catch {
+      } catch (reason) {
         // Keep confirmed closed flags on a read error, including recent write denials.
-        if (isCurrent()) state.failed = true;
+        if (isCurrent() && !isAuthHandled(reason)) state.failed = true;
       } finally {
         if (isCurrent()) state.request = undefined;
       }
@@ -74,12 +77,12 @@ function policyQuery<T>(load: () => Promise<T>, ownerFor: (auth: AuthSession) =>
     return state.request;
   }
 
-  function reject(auth: AuthSession, field: keyof T) {
+  function reject(auth: AuthSession, field: keyof T, client: ApiClient) {
     const state = forSession(auth);
     const owner = ownerFor(auth);
     if (!owner || state.owner !== owner) return;
     state.denied = new Set([...state.denied, field]);
-    return refresh(auth, true);
+    return refresh(auth, client, true);
   }
 
   function blockedFor(auth: AuthSession, field: keyof T) {
@@ -98,11 +101,12 @@ function policyQuery<T>(load: () => Promise<T>, ownerFor: (auth: AuthSession) =>
   }
 
   function usePolicy() {
+    const client = useApiClient();
     const auth = useAuthSession();
     const state = forSession(auth);
     const owner = computed(() => ownerFor(auth));
     const ownsState = computed(() => owner.value !== null && owner.value === state.owner);
-    const retry = () => void refresh(auth);
+    const retry = () => void refresh(auth, client);
     const onVisibility = () => {
       if (!document.hidden) retry();
     };
@@ -124,7 +128,7 @@ function policyQuery<T>(load: () => Promise<T>, ownerFor: (auth: AuthSession) =>
       reject(field: keyof T) {
         if (!ownsState.value) return;
         state.denied = new Set([...state.denied, field]);
-        return refresh(auth, true);
+        return refresh(auth, client, true);
       },
     };
   }
@@ -139,13 +143,13 @@ const features = policyQuery<FeaturePolicy>(getFeaturePolicy, (auth) =>
 export const useRegistrationPolicy = registration.usePolicy;
 export const useFeaturePolicy = features.usePolicy;
 
-export function refreshSavedPolicy(auth: AuthSession, key: string) {
-  if (key === 'auth.policy') return registration.refresh(auth, true);
-  if (key === 'site.features') return features.refresh(auth, true);
+export function refreshSavedPolicy(auth: AuthSession, key: string, client: ApiClient = apiClient) {
+  if (key === 'auth.policy') return registration.refresh(auth, client, true);
+  if (key === 'site.features') return features.refresh(auth, client, true);
 }
 
-export function rejectSubmissionPolicy(auth: AuthSession) {
-  return features.reject(auth, 'allow_submission');
+export function rejectSubmissionPolicy(auth: AuthSession, client: ApiClient = apiClient) {
+  return features.reject(auth, 'allow_submission', client);
 }
 
 export function submissionPolicyStatus(auth: AuthSession): PolicyStatus {

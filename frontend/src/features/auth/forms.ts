@@ -1,7 +1,7 @@
 import { useNotify } from '@/shared/notify';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useRegistrationPolicy } from '@/features/policy/queries';
 import { useAuthSession } from './injection';
 import { authErrorMessage } from './messages';
@@ -14,40 +14,68 @@ export function useLoginForm() {
   const router = useRouter();
   const username = ref('');
   const password = ref('');
-  const submitting = ref(false);
-  const errorMessage = ref('');
+  const policy = useRegistrationPolicy();
+  const registration = policy.state('allow_register');
+  const legacy = policy.state('allow_legacy_login');
+  const allowRegister = computed(() => registration.value === 'open');
+  const allowLegacyLogin = computed(() => legacy.value === 'open');
+  const submitting = ref<'password' | 'legacy'>();
   if (route.query.passwordChanged === '1') notify.success('密码已更新，请使用新密码登录。');
 
-  async function submit() {
-    if (submitting.value) return;
-    errorMessage.value = '';
-    if (!username.value.trim() || !password.value) {
-      errorMessage.value = '请输入用户名和密码。';
-      notify.error(errorMessage.value);
-      return;
-    }
-    submitting.value = true;
+  async function signIn(method: 'password' | 'legacy', login: () => Promise<boolean>) {
+    submitting.value = method;
     try {
-      await auth.login({ username: username.value.trim(), password: password.value });
+      if (!(await login())) return;
       password.value = '';
-      if (auth.state.status === 'authenticated') notify.success('登录成功。');
-      await router.replace(safeReturnPath(route.query.redirect) ?? '/');
+      const redirect = safeReturnPath(route.query.redirect);
+      if (
+        auth.state.status === 'first-password' ||
+        auth.state.user?.password_initialized === false
+      ) {
+        await router.replace({
+          name: 'ChangePassword',
+          query: redirect ? { redirect } : undefined,
+        });
+      } else {
+        notify.success('登录成功。');
+        await router.replace(redirect ?? '/');
+      }
     } catch (error) {
-      errorMessage.value = authErrorMessage(error, 'login');
-      notify.error(errorMessage.value);
+      if (isAuthHandled(error)) return;
+      if (method === 'legacy' && error instanceof ApiError && error.status === 401) {
+        notify.error('旧系统登录已失效，请先登录旧系统。');
+      } else {
+        notify.error(authErrorMessage(error, 'login'));
+      }
     } finally {
-      submitting.value = false;
+      submitting.value = undefined;
     }
   }
 
-  return { username, password, submitting, errorMessage, submit };
+  function submit() {
+    if (submitting.value) return;
+    const name = username.value.trim();
+    if (!name || !password.value) {
+      notify.error('请输入用户名和密码。');
+      return;
+    }
+    return signIn('password', () => auth.login({ username: name, password: password.value }));
+  }
+
+  function legacyLogin() {
+    if (submitting.value || !allowLegacyLogin.value) return;
+    return signIn('legacy', auth.legacyLogin);
+  }
+
+  return { username, password, submitting, allowRegister, allowLegacyLogin, submit, legacyLogin };
 }
 
 export function useRegisterForm() {
   const auth = useAuthSession();
   const notify = useNotify();
   const policy = useRegistrationPolicy();
-  const registrationClosed = computed(() => policy.blocked('allow_register'));
+  const registration = policy.state('allow_register');
+  const registrationClosed = computed(() => registration.value === 'closed');
   const studentNoRequired = computed(() => policy.value.value?.require_student_no === true);
   const username = ref('');
   const nickname = ref('');
@@ -61,7 +89,6 @@ export function useRegisterForm() {
   watch(
     registrationClosed,
     (closed) => {
-      if (closed && !errorMessage.value) notify.warn('当前暂不开放注册。');
       if (!closed && errorMessage.value === '当前暂不开放注册。') errorMessage.value = '';
     },
     { immediate: true },
@@ -75,7 +102,7 @@ export function useRegisterForm() {
   );
 
   async function submit() {
-    if (submitting.value || success.value || registrationClosed.value) return;
+    if (submitting.value || success.value || registration.value !== 'open') return;
     errorMessage.value = '';
     if (studentNoRequired.value && !studentNo.value.trim()) {
       errorMessage.value = '请输入学号。';
@@ -101,6 +128,7 @@ export function useRegisterForm() {
       success.value = true;
       notify.success('注册成功。请使用新账户登录。');
     } catch (error) {
+      if (isAuthHandled(error)) return;
       errorMessage.value = authErrorMessage(error, 'register');
       notify.error(errorMessage.value);
       if (error instanceof ApiError && error.status === 403 && error.code === 'PERM_FORBIDDEN') {
@@ -126,6 +154,7 @@ export function useRegisterForm() {
     errorMessage,
     success,
     registrationClosed,
+    registrationOpen: computed(() => registration.value === 'open'),
     studentNoRequired,
     policyFailed: policy.failed,
     policyPending: policy.pending,
@@ -139,79 +168,76 @@ export function usePasswordForm() {
   const notify = useNotify();
   const route = useRoute();
   const router = useRouter();
-  const currentPassword = ref('');
   const newPassword = ref('');
   const confirmPassword = ref('');
   const submitting = ref(false);
-  const errorMessage = ref('');
-  const successMessage = ref('');
+  const newPasswordError = ref('');
+  const confirmPasswordError = ref('');
   const restricted = computed(() => auth.state.status === 'first-password');
-  const firstChange = computed(
-    () => restricted.value || auth.state.user?.password_initialized === false,
+  watch(
+    newPassword,
+    () => {
+      newPasswordError.value = '';
+      confirmPasswordError.value = '';
+    },
+    { flush: 'sync' },
   );
-
-  function loginAfterChange(changed: boolean) {
-    const redirect = safeReturnPath(route.query.redirect);
-    return router.replace({
-      name: 'Login',
-      query: {
-        ...(changed ? { passwordChanged: '1' } : {}),
-        ...(redirect && router.resolve(redirect).name !== 'ChangePassword' ? { redirect } : {}),
-      },
-    });
-  }
+  watch(confirmPassword, () => (confirmPasswordError.value = ''), { flush: 'sync' });
 
   async function cancelFirstChange() {
-    if (submitting.value) return;
-    newPassword.value = '';
-    confirmPassword.value = '';
+    if (submitting.value || !restricted.value) return;
     await auth.logout();
-    await loginAfterChange(false);
+    const redirect = safeReturnPath(route.query.redirect);
+    await router.replace({ name: 'Login', query: redirect ? { redirect } : undefined });
   }
 
-  async function retrySession() {
-    await auth.initialize(true);
-    if (auth.state.status === 'anonymous') await router.replace('/login');
+  function validate() {
+    const password = newPassword.value;
+    const valid =
+      password.length >= 8 &&
+      password.length <= 64 &&
+      !/[^!-~]/.test(password) &&
+      /[a-z]/i.test(password) &&
+      /[0-9]/.test(password);
+    newPasswordError.value = valid
+      ? ''
+      : '密码须为 8–64 位可打印 ASCII 字符（不含空格），并包含字母和数字。';
+    confirmPasswordError.value =
+      password === confirmPassword.value ? '' : '两次输入的新密码不一致。';
+    return !newPasswordError.value && !confirmPasswordError.value;
   }
 
-  async function submit() {
+  async function submit(event: SubmitEvent) {
     if (submitting.value) return;
-    errorMessage.value = '';
-    successMessage.value = '';
-    if (newPassword.value !== confirmPassword.value) {
-      errorMessage.value = '两次输入的新密码不一致。';
-      notify.error(errorMessage.value);
+    if (!validate()) {
+      const form = event.currentTarget;
+      const field = newPasswordError.value ? 'new_password' : 'confirm_password';
+      await nextTick();
+      if (form instanceof HTMLFormElement) {
+        const input = form.elements.namedItem(field);
+        if (input instanceof HTMLInputElement) input.focus();
+      }
       return;
     }
+    const wasRestricted = restricted.value;
+    const redirect = safeReturnPath(route.query.redirect);
     submitting.value = true;
     try {
-      if (firstChange.value) {
-        const wasRestricted = restricted.value;
-        await auth.firstPassword({ new_password: newPassword.value });
-        newPassword.value = '';
-        confirmPassword.value = '';
-        if (wasRestricted) await loginAfterChange(true);
-        else {
-          successMessage.value = '密码已设置。当前登录状态保持有效。';
-          notify.success(successMessage.value);
-        }
+      if (!(await auth.firstPassword({ new_password: newPassword.value }))) return;
+      newPassword.value = '';
+      confirmPassword.value = '';
+      if (wasRestricted) {
+        await router.replace({ name: 'Login', query: { passwordChanged: '1' } });
       } else {
-        await auth.changePassword({
-          old_password: currentPassword.value,
-          new_password: newPassword.value,
-        });
-        currentPassword.value = '';
-        newPassword.value = '';
-        confirmPassword.value = '';
-        await router.replace({ path: '/login', query: { passwordChanged: '1' } });
+        notify.success('密码修改成功！');
+        await router.replace(redirect ?? '/');
       }
     } catch (error) {
-      errorMessage.value = authErrorMessage(error, 'password');
-      notify.error(errorMessage.value);
-      if (restricted.value && error instanceof ApiError && error.status === 401) {
+      if (isAuthHandled(error)) return;
+      notify.error(authErrorMessage(error, 'password'));
+      if (wasRestricted && error instanceof ApiError && error.status === 401) {
         auth.invalidateSession();
-        await loginAfterChange(false);
-        return;
+        await router.replace({ name: 'Login', query: redirect ? { redirect } : undefined });
       }
     } finally {
       submitting.value = false;
@@ -219,17 +245,13 @@ export function usePasswordForm() {
   }
 
   return {
-    auth,
-    currentPassword,
     newPassword,
     confirmPassword,
+    newPasswordError,
+    confirmPasswordError,
     submitting,
-    errorMessage,
-    successMessage,
-    firstChange,
     restricted,
     cancelFirstChange,
-    retrySession,
     submit,
   };
 }

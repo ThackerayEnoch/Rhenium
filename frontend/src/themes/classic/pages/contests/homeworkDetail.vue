@@ -40,7 +40,6 @@ const {
   joinFailure,
   password,
   join,
-  login,
   authenticated,
 } = useContest();
 const tabForPage = {
@@ -155,9 +154,8 @@ function getProgressBarColor(accuracy: number) {
       btnIcon="pi pi-book"
     />
     <div v-else-if="!homework" class="text-center">
-      <Button v-if="failure?.status === 401 && !authenticated" label="登录" @click="login" />
       <Button
-        v-else-if="failure && failure.status !== 404 && failure.status !== 403"
+        v-if="failure && failure.status !== 404 && failure.status !== 403"
         label="重试"
         @click="reload()"
       />

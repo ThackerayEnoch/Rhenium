@@ -1,4 +1,4 @@
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
 import type { components, operations } from '@/api/generated/schema';
 
@@ -20,46 +20,46 @@ function required<T>(data: T | null | undefined): T {
   return data;
 }
 
-export async function getMonitorOverview(tzOffsetMins: number) {
+export async function getMonitorOverview(tzOffsetMins: number, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/monitor/overview', {
+      await client.GET('/api/admin/monitor/overview', {
         params: { query: { tz_offset_mins: tzOffsetMins } },
       }),
     ),
   );
 }
 
-export async function getSystemHealth() {
-  return required(unwrap(await apiClient.GET('/api/admin/monitor/system')));
+export async function getSystemHealth(client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/monitor/system')));
 }
 
-export async function listMonitorErrors(query: MonitorErrorQuery) {
-  return required(unwrap(await apiClient.GET('/api/admin/monitor/errors', { params: { query } })));
+export async function listMonitorErrors(query: MonitorErrorQuery, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/monitor/errors', { params: { query } })));
 }
 
-export async function getMonitorError(id: number) {
+export async function getMonitorError(id: number, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/monitor/errors/{id}', {
+      await client.GET('/api/admin/monitor/errors/{id}', {
         params: { path: { id } },
       }),
     ),
   );
 }
 
-export async function listOperationLogs(query: OperationLogQuery) {
+export async function listOperationLogs(query: OperationLogQuery, client: ApiClient = apiClient) {
   return required(
-    unwrap(await apiClient.GET('/api/admin/monitor/operation-logs', { params: { query } })),
+    unwrap(await client.GET('/api/admin/monitor/operation-logs', { params: { query } })),
   );
 }
 
 export type StuckSubmission = Schemas['StuckSubmissionDto'];
 
-export async function listStuckSubmissions() {
+export async function listStuckSubmissions(client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/monitor/stuck-submissions', {
+      await client.GET('/api/admin/monitor/stuck-submissions', {
         params: { query: { threshold_secs: 300, limit: 50 } },
       }),
     ),

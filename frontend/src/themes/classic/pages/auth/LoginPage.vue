@@ -10,7 +10,8 @@ import Password from 'primevue/password';
 import { useLoginForm } from '@/features/auth/forms';
 
 const router = useRouter();
-const { username, password, submitting, submit } = useLoginForm();
+const { username, password, submitting, allowRegister, allowLegacyLogin, submit, legacyLogin } =
+  useLoginForm();
 const helpVisible = ref(false);
 </script>
 
@@ -42,12 +43,14 @@ const helpVisible = ref(false);
             </InputGroupAddon>
             <InputText
               id="login-username"
+              name="username"
               v-model="username"
               placeholder="用户名(学号)"
               aria-label="用户名"
               autocomplete="username"
+              spellcheck="false"
               required
-              :disabled="submitting"
+              :disabled="!!submitting"
               class="w-full"
             />
           </InputGroup>
@@ -59,13 +62,14 @@ const helpVisible = ref(false);
             </InputGroupAddon>
             <Password
               inputId="login-password"
+              name="password"
               v-model="password"
               placeholder="密码"
               aria-label="密码"
-              autocomplete="current-password"
+              :input-props="{ autocomplete: 'current-password' }"
               :feedback="false"
               toggleMask
-              :disabled="submitting"
+              :disabled="!!submitting"
               required
               class="w-full"
             />
@@ -74,16 +78,26 @@ const helpVisible = ref(false);
         <Button
           label="登录"
           class="w-full p-button-primary"
-          :loading="submitting"
-          :disabled="submitting"
+          :loading="submitting === 'password'"
+          :disabled="!!submitting"
           type="submit"
         />
         <Button
+          v-if="allowRegister"
           label="注册新账户"
           class="w-full mt-2 p-button-secondary"
-          :disabled="submitting"
+          :disabled="!!submitting"
           type="button"
           @click="router.push('/register')"
+        />
+        <Button
+          v-if="allowLegacyLogin"
+          label="通过旧系统登录"
+          class="w-full mt-2 p-button-secondary"
+          :loading="submitting === 'legacy'"
+          :disabled="!!submitting"
+          type="button"
+          @click="legacyLogin"
         />
       </form>
     </div>
@@ -98,9 +112,11 @@ const helpVisible = ref(false);
     :style="{ width: '90vw', maxWidth: '400px' }"
   >
     <div class="p-4">
-      <p class="text-lg text-gray-700 dark:text-gray-300 mb-2">
-        如果您还没有 Rhenium 账户，请使用注册入口创建账户。旧系统账户、密码和登录状态不会迁移。
+      <p class="text-lg text-gray-700 dark:text-gray-300 mb-2">请使用您的 Rhenium 账户登录。</p>
+      <p v-if="allowLegacyLogin" class="mb-2">
+        如果您已有旧系统账户，请先登录旧系统，再点击「通过旧系统登录」。
       </p>
+      <p v-if="allowRegister">如果您还没有 Rhenium 账户，可以选择「注册新账户」。</p>
     </div>
     <template #footer>
       <Button label="关闭" class="p-button-text" @click="helpVisible = false" />

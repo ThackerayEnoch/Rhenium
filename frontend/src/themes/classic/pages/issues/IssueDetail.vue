@@ -83,10 +83,6 @@ watch([id, () => user.value?.id], () => {
   deletion.value = undefined;
 });
 
-function signIn() {
-  void router.push({ name: 'Login', query: { redirect: route.fullPath } });
-}
-
 async function changeStatus(status: number) {
   if (await update({ status })) notify.success('已更新反馈状态');
 }
@@ -318,13 +314,7 @@ watch(
                     @click="changeStatus(0)"
                   />
                   <Button
-                    v-if="!user && !closed"
-                    label="登录后评论"
-                    icon="pi pi-sign-in"
-                    @click="signIn"
-                  />
-                  <Button
-                    v-else
+                    v-if="user"
                     label="提交评论"
                     icon="pi pi-send"
                     :loading="commenting"

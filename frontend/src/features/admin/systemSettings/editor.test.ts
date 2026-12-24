@@ -1,3 +1,4 @@
+import { apiClient } from '@/api/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, h, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -123,7 +124,7 @@ it('saves only its group and keeps a sibling draft and revision across a reload'
   await editor.save(site);
   await editor.load();
 
-  expect(mocks.save).toHaveBeenCalledWith(site, { site_name: '新站点' }, '101');
+  expect(mocks.save).toHaveBeenCalledWith(site, { site_name: '新站点' }, '101', apiClient);
   expect(editor.groups[site]?.row.revision).toBe('102');
   expect(editor.groups[banners]?.row.revision).toBe('202');
   expect(editor.groups[banners]?.draft).toEqual({ items: [newBanner] });
@@ -213,6 +214,7 @@ it('retains the draft after a failed conflict reread and writes only after expli
     site,
     expect.objectContaining({ site_name: '草稿', footer: '服务器页脚' }),
     '105',
+    apiClient,
   );
   expect(editor.groups[banners]?.draft).toEqual({ items: [newBanner] });
 });
@@ -232,7 +234,7 @@ it('requires explicit repair confirmation with the malformed group’s own revis
 
   mocks.save.mockResolvedValue({ kind: 'row', row: row(banners, { items: [] }, '203') });
   await editor.save(banners, 'repair', '202');
-  expect(mocks.save).toHaveBeenCalledWith(banners, { items: [] }, '202');
+  expect(mocks.save).toHaveBeenCalledWith(banners, { items: [] }, '202', apiClient);
   expect(editor.repairFor(banners)).toBeUndefined();
   expect(editor.groups[site]?.draft).toEqual({ site_name: '另一个面板的草稿' });
   expect(editor.groups[site]?.row.revision).toBe('101');

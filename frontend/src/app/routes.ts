@@ -1,6 +1,7 @@
 import {
   createRouter,
   createWebHistory,
+  stringifyQuery,
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router';
@@ -41,22 +42,41 @@ export function createAppRouter(
   });
 
   routes.push({ path: '/admin/system-settings', redirect: { name: 'AdminSiteBasics' } });
-  const router = createRouter({ history, routes });
+  routes.push(
+    { path: '/app/auth/password', redirect: { name: 'ChangePassword' } },
+    { path: '/auth/password', redirect: { name: 'ChangePassword' } },
+  );
+  const router = createRouter({
+    history,
+    routes,
+    stringifyQuery: (query) =>
+      stringifyQuery(query).replace(
+        /(^|&)redirect=([^&]*)/g,
+        (_, prefix: string, target: string) => `${prefix}redirect=${target.replaceAll('/', '%2F')}`,
+      ),
+  });
   router.beforeEach(async (to, from) => {
     await auth.initialize();
-    if (auth.state.status === 'first-password') {
+    if (
+      auth.state.status === 'first-password' ||
+      (auth.state.status === 'authenticated' && auth.state.user?.password_initialized === false)
+    ) {
       if (to.name === 'ChangePassword') return true;
       if (from.name === 'ChangePassword') return false;
-      const redirect = to.meta.guestOnly ? safeReturnPath(to.query.redirect) : to.fullPath;
+      const redirect = safeReturnPath(to.meta.guestOnly ? to.query.redirect : to.fullPath);
       return { name: 'ChangePassword', query: redirect ? { redirect } : undefined };
+    }
+    if (auth.state.status === 'authenticated' && auth.state.user && to.name === 'ChangePassword') {
+      return { name: 'User', params: { userId: auth.state.user.id }, query: { tab: 'security' } };
     }
     if (auth.state.status === 'authenticated' && to.meta.guestOnly) {
       return safeReturnPath(to.query.redirect) ?? '/';
     }
-    if (!to.meta.guestOnly && auth.state.status !== 'authenticated') {
+    if ((to.meta.requiresAuth ?? !to.meta.guestOnly) && auth.state.status !== 'authenticated') {
+      const redirect = safeReturnPath(to.fullPath);
       return {
         path: '/login',
-        query: to.fullPath !== '/' ? { redirect: to.fullPath } : undefined,
+        query: redirect && redirect !== '/' ? { redirect } : undefined,
       };
     }
     if (isAdminPage(to.meta.pageId) && !canOpenAdminPage(auth.state.user, to.meta.pageId)) {

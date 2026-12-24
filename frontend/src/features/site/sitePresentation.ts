@@ -1,6 +1,6 @@
 import { computed, onMounted, onScopeDispose, shallowReactive, watch } from 'vue';
-import { apiClient } from '@/api/client';
-import { unwrap } from '@/api/errors';
+import { useApiClient, type ApiClient } from '@/api/client';
+import { isAuthHandled, unwrap } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import type { AuthSession, AuthUser } from '@/features/auth/session';
 import { readSitePresentation } from './presentation';
@@ -38,7 +38,7 @@ function currentUser(auth: AuthSession) {
   return auth.state.status === 'authenticated' ? auth.state.user : null;
 }
 
-export function refreshSitePresentation(auth: AuthSession, force = false) {
+export function refreshSitePresentation(auth: AuthSession, client: ApiClient, force = false) {
   const state = getState(auth);
   const owner = currentUser(auth);
   if (owner !== state.owner) {
@@ -53,12 +53,13 @@ export function refreshSitePresentation(auth: AuthSession, force = false) {
   const generation = ++state.generation;
   state.request = Promise.resolve().then(async () => {
     try {
-      const value = unwrap(await apiClient.GET('/api/system/config', { cache: 'no-store' }));
+      const value = unwrap(await client.GET('/api/system/config', { cache: 'no-store' }));
       if (state.generation === generation && currentUser(auth) === owner) {
         state.value = readSitePresentation(value);
         state.failed = false;
       }
-    } catch {
+    } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (state.generation === generation && currentUser(auth) === owner) {
         state.value = fallback;
         state.failed = true;
@@ -71,9 +72,10 @@ export function refreshSitePresentation(auth: AuthSession, force = false) {
 }
 
 export function useSitePresentation() {
+  const client = useApiClient();
   const auth = useAuthSession();
   const state = getState(auth);
-  const refresh = () => void refreshSitePresentation(auth);
+  const refresh = () => void refreshSitePresentation(auth, client);
 
   watch(() => currentUser(auth), refresh);
   const onVisibility = () => {

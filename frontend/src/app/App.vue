@@ -16,10 +16,12 @@ import SessionAlerts from '@/themes/classic/layout/SessionAlerts.vue';
 import 'nprogress/nprogress.css';
 import ErrorState from '@/shared/ErrorState.vue';
 import LoadingState from '@/shared/LoadingState.vue';
+import { useToastGroup } from '@/shared/notify';
 import { appError } from './errors';
 
 const route = useRoute();
 const auth = useAuthSession();
+const toastGroup = useToastGroup();
 const toastIcons = {
   success: CheckIcon,
   info: InfoCircleIcon,
@@ -40,6 +42,7 @@ onErrorCaptured(() => {
 
 <template>
   <Toast
+    :group="toastGroup"
     position="top-center"
     :auto-z-index="false"
     :close-button-props="{ autofocus: false }"

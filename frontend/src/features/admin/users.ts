@@ -1,4 +1,5 @@
-import { ApiError } from '@/api/errors';
+import { useApiClient } from '@/api/client';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useNotify } from '@/shared/notify';
 import { computed, reactive, ref, watch } from 'vue';
 import { canOpenAdminPage, isSysadmin } from './access';
@@ -15,6 +16,7 @@ import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 type UserAction = 'create' | 'nickname' | 'password' | 'roles' | 'expire' | 'status';
 
 export function useAdminUsers() {
+  const client = useApiClient();
   const { user, permits } = useAdminActor();
   const pageSize = 15;
   const page = ref(1);
@@ -28,8 +30,10 @@ export function useAdminUsers() {
   const resetMode = ref<'custom' | 'owner_default'>('custom');
   const expireTime = ref<Date | null>(null);
   const form = reactive({ username: '', password: '', nickname: '', email: '', major: '' });
-  const query = useAdminQuery(() => listUsers(page.value, pageSize, keyword.value || undefined));
-  const roles = useAdminQuery(listRoles);
+  const query = useAdminQuery(() =>
+    listUsers(page.value, pageSize, keyword.value || undefined, client),
+  );
+  const roles = useAdminQuery(() => listRoles(client));
   let roleLoad: Promise<void> | undefined;
   const { busy, error, run, clear } = useAdminAction();
   const notify = useNotify();
@@ -149,20 +153,23 @@ export function useAdminUsers() {
       if (!permits('user:create') || !form.username.trim() || !form.password) return;
       if (
         !(await run(() =>
-          createUser({
-            username: form.username.trim(),
-            password: form.password,
-            nickname: form.nickname.trim() || undefined,
-            email: form.email.trim() || undefined,
-            profile: form.major.trim() ? { major: form.major.trim() } : undefined,
-            expire_at: expireTime.value?.toISOString(),
-          }),
+          createUser(
+            {
+              username: form.username.trim(),
+              password: form.password,
+              nickname: form.nickname.trim() || undefined,
+              email: form.email.trim() || undefined,
+              profile: form.major.trim() ? { major: form.major.trim() } : undefined,
+              expire_at: expireTime.value?.toISOString(),
+            },
+            client,
+          ),
         ))
       )
         return;
     } else if (row && action === 'roles') {
       if (!canAssign(row) || !roleSelectionComplete.value || !selectedRoleIds.value.length) return;
-      if (!(await run(() => replaceUserRoles(row.id, selectedRoleIds.value)))) return;
+      if (!(await run(() => replaceUserRoles(row.id, selectedRoleIds.value, client)))) return;
     } else if (row && canUpdate(row)) {
       const resetToDefault = action === 'password' && resetMode.value === 'owner_default';
       if (action === 'password' && !resetToDefault && !newPassword.value) return;
@@ -176,8 +183,9 @@ export function useAdminUsers() {
       };
       const ok = await run(async () => {
         try {
-          await updateUser(row.id, changes);
+          await updateUser(row.id, changes, client);
         } catch (reason) {
+          if (isAuthHandled(reason)) throw reason;
           if (action === 'password' && reason instanceof ApiError) {
             if (reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE')
               throw new ApiError(reason.status, reason.code, reason.traceId, reason.message);

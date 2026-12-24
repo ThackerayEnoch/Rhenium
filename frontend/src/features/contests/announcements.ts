@@ -1,12 +1,14 @@
+import { useApiClient } from '@/api/client';
 import { computed, shallowRef, watch } from 'vue';
 import { getPublicProfile } from '@/features/portal/api';
 import { getAnnouncements } from './api';
 import { useContestResource } from './resource';
 
 export function useContestAnnouncements(contestId: () => number) {
+  const client = useApiClient();
   const result = useContestResource(
     computed(contestId),
-    () => getAnnouncements(contestId()),
+    () => getAnnouncements(contestId(), client),
     15000,
   );
   const authors = shallowRef(new Map<number, string>());
@@ -28,7 +30,7 @@ export function useContestAnnouncements(contestId: () => number) {
       for (const id of authorIds) {
         if (saved.has(id)) continue;
         try {
-          const profile = await getPublicProfile(id);
+          const profile = await getPublicProfile(id, client);
           if (!current) return;
           if (profile.nickname) authors.value = new Map(authors.value).set(id, profile.nickname);
         } catch {

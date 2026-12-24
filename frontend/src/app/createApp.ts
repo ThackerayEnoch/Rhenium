@@ -8,23 +8,32 @@ import type { RouterHistory } from 'vue-router';
 import App from './App.vue';
 import { createAppRouter } from './routes';
 import { appError } from './errors';
-import { authApi } from '@/features/auth/api';
+import { apiClientKey, createApiClient } from '@/api/client';
+import { createAuthApi } from '@/features/auth/api';
 import type { AuthApi } from '@/features/auth/session';
 import { createAuthSession } from '@/features/auth/session';
 import { authSessionKey } from '@/features/auth/injection';
+import { attachAuthGuardMiddleware } from '@/features/auth/authGuardMiddleware';
+import { createKeepalive } from '@/features/auth/keepalive';
+import { toastGroupKey, useNotify } from '@/shared/notify';
 import {
   createSubmissionWorkspace,
   submissionWorkspaceKey,
 } from '@/features/submissions/workspace';
 import { zhCN } from '@/themes/classic/locales/zh-cn';
 
-export function createRheniumApp(history?: RouterHistory, api: AuthApi = authApi) {
+let appCount = 0;
+
+export function createRheniumApp(history?: RouterHistory, api?: AuthApi) {
   const app = createApp(App);
-  const auth = createAuthSession(api);
+  const client = createApiClient();
+  const auth = createAuthSession(api ?? createAuthApi(client));
   const router = createAppRouter(auth, history);
 
+  app.provide(apiClientKey, client);
   app.provide(authSessionKey, auth);
-  const submissions = createSubmissionWorkspace(auth);
+  app.provide(toastGroupKey, `rhenium-${++appCount}`);
+  const submissions = createSubmissionWorkspace(auth, client);
   app.provide(submissionWorkspaceKey, submissions);
   app.onUnmount(submissions.dispose);
   router.beforeEach(() => {
@@ -38,7 +47,6 @@ export function createRheniumApp(history?: RouterHistory, api: AuthApi = authApi
     appError.value = true;
   });
 
-  app.use(router);
   app.use(PrimeVue, {
     locale: zhCN,
     theme: {
@@ -52,5 +60,16 @@ export function createRheniumApp(history?: RouterHistory, api: AuthApi = authApi
   app.use(ToastService);
   app.use(ConfirmationService);
 
-  return { app, router, auth };
+  let alive = true;
+  const stopKeepalive = createKeepalive(auth, client);
+  const notify = app.runWithContext(useNotify);
+  attachAuthGuardMiddleware(client, { auth, router, notify, isAlive: () => alive });
+  app.onUnmount(() => {
+    alive = false;
+    stopKeepalive();
+    auth.dispose();
+  });
+  app.use(router);
+
+  return { app, router, auth, client };
 }

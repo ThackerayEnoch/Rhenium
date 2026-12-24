@@ -1,3 +1,5 @@
+import { isAuthHandled } from '@/api/errors';
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -14,6 +16,7 @@ import {
 import { contestError, sequence, useContestResource } from './resource';
 
 export function useClarifications(contest: () => Contest) {
+  const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
@@ -34,10 +37,14 @@ export function useClarifications(contest: () => Contest) {
       const id = contest().id;
       const user = account.value;
       if (!user || !contest().is_registered) return undefined;
-      const rows = await listClarifications(id, {
-        status: status.value,
-        problem_seq: problemSeq.value,
-      });
+      const rows = await listClarifications(
+        id,
+        {
+          status: status.value,
+          problem_seq: problemSeq.value,
+        },
+        client,
+      );
       // The same API also serves staff. Participant views use the owner's threads.
       return rows.filter((row) => row.user_id === user && row.contest_id === id);
     },
@@ -49,7 +56,7 @@ export function useClarifications(contest: () => Contest) {
       const id = threadId.value;
       const user = account.value;
       if (!id || !user || !contest().is_registered) return undefined;
-      return getClarification(contest().id, id).then((result) =>
+      return getClarification(contest().id, id, client).then((result) =>
         result.thread.user_id === user ? result : undefined,
       );
     },
@@ -57,7 +64,7 @@ export function useClarifications(contest: () => Contest) {
   );
   const lineup = useContestResource(
     computed(() => contest().id),
-    () => getLineup(contest().id),
+    () => getLineup(contest().id, client),
   );
   const canCompose = computed(() => contest().is_registered && contest().phase === 'running');
   const canReply = computed(
@@ -97,7 +104,7 @@ export function useClarifications(contest: () => Contest) {
     sendError.value = '';
     try {
       if (existing) {
-        const message = await replyClarification(id, existing, content.value);
+        const message = await replyClarification(id, existing, content.value, client);
         if (request !== revision) return;
         const current = detail.data.value;
         if (current && !current.messages.some(({ id: messageId }) => messageId === message.id)) {
@@ -106,11 +113,15 @@ export function useClarifications(contest: () => Contest) {
         content.value = '';
         await detail.reload();
       } else {
-        const result = await createClarification(id, {
-          title: title.value.trim(),
-          content: content.value,
-          problem_seq: problem.value,
-        });
+        const result = await createClarification(
+          id,
+          {
+            title: title.value.trim(),
+            content: content.value,
+            problem_seq: problem.value,
+          },
+          client,
+        );
         if (request !== revision) return;
         await router.replace({
           name: 'Clarification',
@@ -120,6 +131,7 @@ export function useClarifications(contest: () => Contest) {
       }
       if (account.value) void list.reload();
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (request === revision) {
         sendError.value = contestError(reason);
         notify.error(sendError.value);

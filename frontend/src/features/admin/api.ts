@@ -1,4 +1,4 @@
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
 import type { components, operations } from '@/api/generated/schema';
 
@@ -23,24 +23,29 @@ function required<T>(data: T | null | undefined) {
   return data;
 }
 
-export async function listUsers(page: number, pageSize: number, keyword?: string) {
+export async function listUsers(
+  page: number,
+  pageSize: number,
+  keyword?: string,
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/users', {
+      await client.GET('/api/admin/users', {
         params: { query: { page, page_size: pageSize, keyword } },
       }),
     ),
   );
 }
 
-export async function createUser(body: NewUser) {
-  return required(unwrap(await apiClient.POST('/api/admin/users', { body })));
+export async function createUser(body: NewUser, client: ApiClient = apiClient) {
+  return required(unwrap(await client.POST('/api/admin/users', { body })));
 }
 
-export async function updateUser(id: number, body: UserUpdate) {
+export async function updateUser(id: number, body: UserUpdate, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.PUT('/api/admin/users/{id}', {
+      await client.PUT('/api/admin/users/{id}', {
         params: { path: { id } },
         body,
       }),
@@ -48,41 +53,49 @@ export async function updateUser(id: number, body: UserUpdate) {
   );
 }
 
-export async function importUsers(body: UserImport) {
-  return required(unwrap(await apiClient.POST('/api/admin/users/import', { body })));
+export async function importUsers(body: UserImport, client: ApiClient = apiClient) {
+  return required(unwrap(await client.POST('/api/admin/users/import', { body })));
 }
 
-export async function listRoles() {
-  return required(unwrap(await apiClient.GET('/api/admin/roles')));
+export async function listRoles(client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/roles')));
 }
 
-export async function replaceUserRoles(id: number, roleIds: number[]) {
+export async function replaceUserRoles(
+  id: number,
+  roleIds: number[],
+  client: ApiClient = apiClient,
+) {
   unwrap(
-    await apiClient.PUT('/api/admin/users/{id}/roles', {
+    await client.PUT('/api/admin/users/{id}/roles', {
       params: { path: { id } },
       body: { role_ids: roleIds },
     }),
   );
 }
 
-export async function listPermissions() {
-  return required(unwrap(await apiClient.GET('/api/admin/permissions')));
+export async function listPermissions(client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/permissions')));
 }
 
-export async function rolePermissions(id: number) {
+export async function rolePermissions(id: number, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/roles/{id}/permissions', {
+      await client.GET('/api/admin/roles/{id}/permissions', {
         params: { path: { id } },
       }),
     ),
   );
 }
 
-export async function replaceRolePermissions(id: number, permissionIds: number[]) {
+export async function replaceRolePermissions(
+  id: number,
+  permissionIds: number[],
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.PUT('/api/admin/roles/{id}/permissions', {
+      await client.PUT('/api/admin/roles/{id}/permissions', {
         params: { path: { id } },
         body: { permission_ids: permissionIds },
       }),
@@ -90,32 +103,41 @@ export async function replaceRolePermissions(id: number, permissionIds: number[]
   );
 }
 
-export async function listRoleMembers(id: number, page: number, size: number) {
+export async function listRoleMembers(
+  id: number,
+  page: number,
+  size: number,
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/roles/{id}/users', {
+      await client.GET('/api/admin/roles/{id}/users', {
         params: { path: { id }, query: { page, page_size: size } },
       }),
     ),
   );
 }
 
-export async function listIpStrategies(query: IpStrategyQuery) {
-  return required(unwrap(await apiClient.GET('/api/admin/ip-strategies', { params: { query } })));
+export async function listIpStrategies(query: IpStrategyQuery, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/ip-strategies', { params: { query } })));
 }
 
-export async function getIpStrategy(id: number) {
+export async function getIpStrategy(id: number, client: ApiClient = apiClient) {
   return unwrap(
-    await apiClient.GET('/api/admin/users/{id}/ip-strategy', {
+    await client.GET('/api/admin/users/{id}/ip-strategy', {
       params: { path: { id } },
     }),
   );
 }
 
-export async function saveIpStrategy(id: number, body: IpStrategyWrite) {
+export async function saveIpStrategy(
+  id: number,
+  body: IpStrategyWrite,
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.PUT('/api/admin/users/{id}/ip-strategy', {
+      await client.PUT('/api/admin/users/{id}/ip-strategy', {
         params: { path: { id } },
         body,
       }),
@@ -123,36 +145,40 @@ export async function saveIpStrategy(id: number, body: IpStrategyWrite) {
   );
 }
 
-export async function parseIpImport(body: IpImport) {
-  return required(unwrap(await apiClient.POST('/api/admin/ip-strategies/import/parse', { body })));
+export async function parseIpImport(body: IpImport, client: ApiClient = apiClient) {
+  return required(unwrap(await client.POST('/api/admin/ip-strategies/import/parse', { body })));
 }
 
-export async function importIpStrategies(body: IpImport) {
-  return required(unwrap(await apiClient.POST('/api/admin/ip-strategies/import', { body })));
+export async function importIpStrategies(body: IpImport, client: ApiClient = apiClient) {
+  return required(unwrap(await client.POST('/api/admin/ip-strategies/import', { body })));
 }
 
-export async function listOnlineUsers(page: number, size: number): Promise<OnlineUsersPage> {
+export async function listOnlineUsers(
+  page: number,
+  size: number,
+  client: ApiClient = apiClient,
+): Promise<OnlineUsersPage> {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/online-users', {
+      await client.GET('/api/admin/online-users', {
         params: { query: { page, page_size: size } },
       }),
     ),
   );
 }
 
-export async function kickUser(userId: number) {
+export async function kickUser(userId: number, client: ApiClient = apiClient) {
   unwrap(
-    await apiClient.DELETE('/api/admin/online-users/{user_id}', {
+    await client.DELETE('/api/admin/online-users/{user_id}', {
       params: { path: { user_id: userId } },
     }),
   );
 }
 
-export async function listLoginLogs(query: LoginLogQuery) {
-  return required(unwrap(await apiClient.GET('/api/admin/login-logs', { params: { query } })));
+export async function listLoginLogs(query: LoginLogQuery, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/login-logs', { params: { query } })));
 }
 
-export async function getLoginLogStats() {
-  return required(unwrap(await apiClient.GET('/api/admin/login-logs/stats')));
+export async function getLoginLogStats(client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/login-logs/stats')));
 }

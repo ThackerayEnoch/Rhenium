@@ -1,6 +1,7 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import type { components } from '@/api/generated/schema';
 import { getLineup } from '@/features/contests/api';
 import { positiveId } from '@/features/submissions/progress';
@@ -13,6 +14,7 @@ import {
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 
 export function useRejudge() {
+  const client = useApiClient();
   const { permits } = useAdminActor();
   const mayManageContests = computed(
     () => permits('contest:update') || permits('contest:update:all'),
@@ -28,12 +30,20 @@ export function useRejudge() {
   const includeContest = ref(false);
   const contests = useAdminQuery(async () =>
     (
-      await searchRejudgeContests(contestKeyword.value || undefined, mayIncludeContest.value)
+      await searchRejudgeContests(
+        contestKeyword.value || undefined,
+        mayIncludeContest.value,
+        client,
+      )
     ).items.filter((row) => row.can_edit_core),
   );
   const problemContests = useAdminQuery(async () =>
     (
-      await searchRejudgeContests(problemContestKeyword.value || undefined, mayIncludeContest.value)
+      await searchRejudgeContests(
+        problemContestKeyword.value || undefined,
+        mayIncludeContest.value,
+        client,
+      )
     ).items.filter((row) => row.can_edit_core),
   );
   const selected = new Map<number, components['schemas']['ContestListItemDto']>();
@@ -48,8 +58,9 @@ export function useRejudge() {
     const id = selectedProblemContest.value;
     if (!id) return [];
     const [detail, lineup] = await Promise.all([
-      getRejudgeContest(id),
-      getLineup(id).catch((error: unknown) => {
+      getRejudgeContest(id, client),
+      getLineup(id, client).catch((error: unknown) => {
+        if (isAuthHandled(error)) throw error;
         if (error instanceof ApiError && error.status === 401) throw error;
         return [];
       }),
@@ -80,7 +91,7 @@ export function useRejudge() {
     if (action.busy.value) return;
     result.value = undefined;
     await action.run(async () => {
-      const outcome = await requestRejudge(scope);
+      const outcome = await requestRejudge(scope, client);
       result.value = { scope, outcome };
       const message = `影响提交 ${outcome.total_count} 条，派发失败 ${outcome.failed_count} 条。`;
       if (outcome.failed_count) notify.warn(message);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useApiClient } from '@/api/client';
 import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { MdPreview } from 'md-editor-v3';
@@ -11,6 +12,8 @@ import { useFeaturePolicy } from '@/features/policy/queries';
 import IssueForm from './IssueForm.vue';
 import { priorityOptions } from './presentation';
 
+const client = useApiClient();
+
 const router = useRouter();
 const notify = useNotify();
 const form = ref<InstanceType<typeof IssueForm>>();
@@ -22,7 +25,7 @@ function returnToList() {
 }
 
 async function save(body: CreateIssue) {
-  await createIssue(body);
+  await createIssue(body, client);
   notify.success('问题反馈提交成功');
   return true;
 }

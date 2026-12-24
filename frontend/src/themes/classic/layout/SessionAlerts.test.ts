@@ -5,6 +5,7 @@ import { createRheniumApp } from '@/app/createApp';
 import type { AuthApi } from '@/features/auth/session';
 import { useAdminAction, useAdminQuery } from '@/features/admin/requests';
 import { unwrap } from '@/api/errors';
+import { useNotify } from '@/shared/notify';
 
 let mounted: ReturnType<typeof createRheniumApp> | undefined;
 let root: HTMLElement | undefined;
@@ -105,8 +106,7 @@ it('stacks restore, logout and operation alerts in one container and clears each
   const remove = vi.spyOn(app.config.globalProperties.$toast, 'remove');
   const removeGroup = vi.spyOn(app.config.globalProperties.$toast, 'removeGroup');
   await vi.waitFor(() => expect(matchingToast('无法确认登录状态')).toHaveLength(1));
-  const ordinary = { severity: 'error' as const, summary: '请求失败', life: 5500 };
-  app.config.globalProperties.$toast.add(ordinary);
+  app.runWithContext(useNotify).error('请求失败');
   await vi.waitFor(() => expect(matchingToast('请求失败')).toHaveLength(1));
   const [restoreAlert] = matchingToast('无法确认登录状态');
   expect(restoreAlert?.parentElement).toBe(matchingToast('请求失败')[0]?.parentElement);
@@ -124,7 +124,7 @@ it('stacks restore, logout and operation alerts in one container and clears each
   expect(logout).toHaveBeenCalledTimes(2);
   expect(matchingToast('请求失败')).toHaveLength(1);
   expect(remove).toHaveBeenCalledTimes(2);
-  expect(remove).not.toHaveBeenCalledWith(ordinary);
+  expect(remove).not.toHaveBeenCalledWith(expect.objectContaining({ summary: '请求失败' }));
   expect(removeGroup).not.toHaveBeenCalled();
 });
 

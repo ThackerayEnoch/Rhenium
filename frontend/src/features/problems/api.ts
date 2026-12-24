@@ -1,5 +1,5 @@
 import type { components } from '@/api/generated/schema';
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
 
 export type ProblemListItem = components['schemas']['ProblemListItemDto'];
@@ -21,10 +21,13 @@ export interface ProblemListQuery {
   tag_id?: number;
 }
 
-export async function listProblems(query: ProblemListQuery): Promise<ProblemPage> {
+export async function listProblems(
+  query: ProblemListQuery,
+  client: ApiClient = apiClient,
+): Promise<ProblemPage> {
   return requireData(
     unwrap<ProblemPage>(
-      await apiClient.GET('/api/problems', {
+      await client.GET('/api/problems', {
         params: {
           query: {
             page: query.page,
@@ -38,22 +41,31 @@ export async function listProblems(query: ProblemListQuery): Promise<ProblemPage
   );
 }
 
-export async function getProblem(id: number): Promise<ProblemDetail> {
+export async function getProblem(
+  id: number,
+  client: ApiClient = apiClient,
+): Promise<ProblemDetail> {
   return requireData(
-    unwrap<ProblemDetail>(await apiClient.GET('/api/problems/{id}', { params: { path: { id } } })),
+    unwrap<ProblemDetail>(await client.GET('/api/problems/{id}', { params: { path: { id } } })),
   );
 }
 
-export async function getProblemStatistics(id: number): Promise<ProblemStatistics> {
+export async function getProblemStatistics(
+  id: number,
+  client: ApiClient = apiClient,
+): Promise<ProblemStatistics> {
   return requireData(
-    unwrap(await apiClient.GET('/api/problems/{id}/statistics', { params: { path: { id } } })),
+    unwrap(await client.GET('/api/problems/{id}/statistics', { params: { path: { id } } })),
   );
 }
 
-export async function listProblemTags(keyword?: string): Promise<ProblemTag[]> {
+export async function listProblemTags(
+  keyword?: string,
+  client: ApiClient = apiClient,
+): Promise<ProblemTag[]> {
   return requireData(
     unwrap<ProblemTag[]>(
-      await apiClient.GET('/api/tags', { params: { query: { keyword: keyword || undefined } } }),
+      await client.GET('/api/tags', { params: { query: { keyword: keyword || undefined } } }),
     ),
   );
 }

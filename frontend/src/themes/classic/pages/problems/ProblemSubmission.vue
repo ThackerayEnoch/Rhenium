@@ -11,7 +11,7 @@ import Dialog from 'primevue/dialog';
 import Dropdown from 'primevue/dropdown';
 import ProgressSpinner from 'primevue/progressspinner';
 import { useNotify } from '@/shared/notify';
-import { apiErrorMessage } from '@/api/errors';
+import { apiErrorMessage, isAuthHandled } from '@/api/errors';
 import type { Language } from '@/features/submissions/api';
 import { useFeaturePolicy } from '@/features/policy/queries';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
@@ -85,7 +85,10 @@ const { error: pollingError, retry } = useSubmissionPolling(
     if (!isJudging(status.status)) emit('settled', problem.id);
   },
   1000,
-  (reason) => notify.error(apiErrorMessage(reason, '评测状态暂时无法获取，请重试。')),
+  (reason) => {
+    if (!isAuthHandled(reason))
+      notify.error(apiErrorMessage(reason, '评测状态暂时无法获取，请重试。'));
+  },
 );
 
 function openEditor() {

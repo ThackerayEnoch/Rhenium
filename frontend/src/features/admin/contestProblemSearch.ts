@@ -1,9 +1,11 @@
+import { useApiClient } from '@/api/client';
 import { computed, ref, watch } from 'vue';
 import { listProblems, listProblemTags, type ProblemPage } from '@/features/problems/api';
 import { listAdminProblems } from './problemApi';
 import { useAdminActor, useAdminQuery } from './requests';
 
 export function useAdminContestProblemSearch() {
+  const client = useApiClient();
   const actor = useAdminActor();
   const keyword = ref('');
   const tagId = ref<number>();
@@ -20,10 +22,13 @@ export function useAdminContestProblemSearch() {
       tag_id: tagId.value ?? undefined,
     };
     return canSearchOwn.value
-      ? listAdminProblems({ ...query, created_by: own.value ? actor.user.value?.id : undefined })
-      : listProblems(query);
+      ? listAdminProblems(
+          { ...query, created_by: own.value ? actor.user.value?.id : undefined },
+          client,
+        )
+      : listProblems(query, client);
   });
-  const tags = useAdminQuery(() => listProblemTags());
+  const tags = useAdminQuery(() => listProblemTags(undefined, client));
 
   watch([tagId, own], () => {
     page.value = 1;

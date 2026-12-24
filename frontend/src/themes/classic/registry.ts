@@ -4,7 +4,7 @@ import type { PageId } from '@/theme/pages';
 export interface ClassicPageDefinition {
   path: string;
   component: () => Promise<{ default: Component }>;
-  requiresAuth?: boolean;
+  requiresAuth?: true;
   guestOnly?: boolean;
   authLayout?: boolean;
   portalLayout?: boolean;
@@ -77,38 +77,55 @@ export const classicPages = {
   Submissions: {
     path: '/submissions',
     component: () => import('./pages/submissions/StatusIndex.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   Submission: {
     path: '/submissions/:submissionId',
     component: () => import('./pages/submissions/StatusDetail.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   Contests: {
     path: '/contests',
     component: () => import('./pages/contests/homeworkIndex.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
-  Contest: { path: '/contests/:contestId', component: contestShell, portalLayout: true },
+  Contest: {
+    path: '/contests/:contestId',
+    component: contestShell,
+    requiresAuth: true,
+    portalLayout: true,
+  },
   ContestProblems: {
     path: '/contests/:contestId/problems',
     component: contestShell,
+    requiresAuth: true,
     portalLayout: true,
   },
   ContestProblem: {
     path: '/contests/:contestId/problems/:seq',
     component: () => import('./pages/contests/ContestProblemPage.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   ContestSubmissions: {
     path: '/contests/:contestId/submissions',
     component: contestShell,
+    requiresAuth: true,
     portalLayout: true,
   },
-  ContestRank: { path: '/contests/:contestId/rank', component: contestShell, portalLayout: true },
+  ContestRank: {
+    path: '/contests/:contestId/rank',
+    component: contestShell,
+    requiresAuth: true,
+    portalLayout: true,
+  },
   ContestAnnouncements: {
     path: '/contests/:contestId/announcements',
     component: contestShell,
+    requiresAuth: true,
     portalLayout: true,
   },
   Clarifications: {
@@ -126,6 +143,7 @@ export const classicPages = {
   Issues: {
     path: '/issues',
     component: () => import('./pages/issues/IssueReport.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   NewIssue: {
@@ -137,6 +155,7 @@ export const classicPages = {
   Issue: {
     path: '/issues/:issueId',
     component: () => import('./pages/issues/IssueDetail.vue'),
+    requiresAuth: true,
     portalLayout: true,
   },
   AdminProblems: {

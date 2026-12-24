@@ -1,4 +1,5 @@
-import { apiErrorMessage } from '@/api/errors';
+import { useApiClient } from '@/api/client';
+import { apiErrorMessage, isAuthHandled } from '@/api/errors';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -17,8 +18,9 @@ const pageSize = 30;
 const judgeStatuses: readonly JudgeStatus[] = [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 10];
 
 export function useSubmissionLanguages() {
+  const client = useApiClient();
   const languages = ref<Language[]>([]);
-  void listLanguages().then(
+  void listLanguages(client).then(
     (result) => (languages.value = result),
     () => undefined,
   );
@@ -30,6 +32,7 @@ export function useSubmissionLanguages() {
 }
 
 export function useSubmissionCatalog(contestId?: number) {
+  const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
@@ -47,7 +50,7 @@ export function useSubmissionCatalog(contestId?: number) {
         const revision = ++lineupVersion;
         contestSequence.value = new Map();
         try {
-          const lineup = await getLineup(contestId);
+          const lineup = await getLineup(contestId, client);
           if (revision === lineupVersion)
             contestSequence.value = new Map(lineup.map((row) => [row.problem_id, row.display_seq]));
         } catch {
@@ -104,21 +107,25 @@ export function useSubmissionCatalog(contestId?: number) {
     loading.value = true;
     failed.value = false;
     try {
-      const result = await listSubmissions({
-        size: pageSize,
-        cursor: cursor.value,
-        contest_id: contestId,
-        problem_id: positiveId(route.query.problem_id),
-        user_id: positiveId(route.query.user_id),
-        language_id: positiveId(route.query.language_id),
-        status: statusFilter.value,
-        mine: mine.value || undefined,
-      });
+      const result = await listSubmissions(
+        {
+          size: pageSize,
+          cursor: cursor.value,
+          contest_id: contestId,
+          problem_id: positiveId(route.query.problem_id),
+          user_id: positiveId(route.query.user_id),
+          language_id: positiveId(route.query.language_id),
+          status: statusFilter.value,
+          mine: mine.value || undefined,
+        },
+        client,
+      );
       if (request === version) {
         page.value = result;
         poll.retry();
       }
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (request === version) {
         failed.value = true;
         notify.error(apiErrorMessage(reason, '评测记录加载失败，请刷新重试。'));

@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
-import { apiClient } from '@/api/client';
-import { unwrap } from '@/api/errors';
+import { apiClient, type ApiClient } from '@/api/client';
+import { unwrap, isAuthHandled } from '@/api/errors';
 import type { AuthUser } from '@/features/auth/session';
 import { hasAdminPermission } from './access';
 import type { AdminUser, importUsers } from './api';
@@ -76,7 +76,10 @@ function downloadExcel(bytes: ArrayBuffer, name: string) {
   }
 }
 
-export function useBulkUserResult(currentActor: () => AuthUser | null) {
+export function useBulkUserResult(
+  currentActor: () => AuthUser | null,
+  client: ApiClient = apiClient,
+) {
   const accounts = shallowRef<Account[]>();
   const randomAvailable = ref(false);
   const busy = ref(false);
@@ -148,7 +151,7 @@ export function useBulkUserResult(currentActor: () => AuthUser | null) {
     try {
       const xlsx = kind === 'json' ? undefined : await import('xlsx');
       if (!valid(attempt, sensitive)) return;
-      const account = unwrap(await apiClient.GET('/api/users/me', { cache: 'no-store' }));
+      const account = unwrap(await client.GET('/api/users/me', { cache: 'no-store' }));
       if (!valid(attempt, sensitive)) return;
       if (!account || account.id !== actor?.id || !hasAdminPermission(account, 'user:create')) {
         clear();
@@ -192,7 +195,8 @@ export function useBulkUserResult(currentActor: () => AuthUser | null) {
       if (!valid(attempt, sensitive)) return;
       downloadExcel(bytes, sensitive ? '本批随机初始值.xlsx' : '本批账号.xlsx');
       if (sensitive) discardRandom();
-    } catch {
+    } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (attempt === revision) {
         clear();
         error.value = '未能确认当前授权或完成交付。请核对本批账号。';

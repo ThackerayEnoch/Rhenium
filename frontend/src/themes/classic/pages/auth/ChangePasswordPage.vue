@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import InputGroup from 'primevue/inputgroup';
 import InputGroupAddon from 'primevue/inputgroupaddon';
@@ -7,15 +6,13 @@ import Password from 'primevue/password';
 import { usePasswordForm } from '@/features/auth/forms';
 
 const {
-  auth,
-  currentPassword,
   newPassword,
   confirmPassword,
+  newPasswordError,
+  confirmPasswordError,
   submitting,
-  firstChange,
   restricted,
   cancelFirstChange,
-  retrySession,
   submit,
 } = usePasswordForm();
 </script>
@@ -27,140 +24,84 @@ const {
   >
     <div class="bg-surface-50 dark:bg-surface-900 w-full max-w-md p-6 rounded-lg shadow-md">
       <h2 id="password-title" class="text-2xl font-bold text-center mb-6">Rhenium 账户密码修改</h2>
-      <Button
-        v-if="auth.state.status === 'error'"
-        label="重试"
-        severity="secondary"
-        text
-        @click="retrySession"
-      />
-      <p v-if="firstChange" class="-mt-2 mb-4 text-center text-surface-600">
-        {{
-          restricted
-            ? '请更换初始密码，然后使用新密码重新登录。'
-            : '首次登录请设置新密码，设置后会保持当前登录状态。'
-        }}
-      </p>
-      <form v-if="firstChange" @submit.prevent="submit">
-        <!-- 新密码 -->
+      <form @submit.prevent="submit">
         <div class="mb-4">
           <InputGroup>
-            <InputGroupAddon>
-              <i class="pi pi-key"></i>
-            </InputGroupAddon>
+            <InputGroupAddon><i class="pi pi-key" aria-hidden="true" /></InputGroupAddon>
             <Password
               inputId="new-password"
+              name="new_password"
               v-model="newPassword"
-              placeholder="新密码"
+              placeholder="新密码（8-64位，含字母和数字）"
               aria-label="新密码"
-              autocomplete="new-password"
+              :invalid="!!newPasswordError"
+              :input-props="{
+                autocomplete: 'new-password',
+                'aria-describedby': newPasswordError ? 'new-password-error' : undefined,
+              }"
               :feedback="false"
               toggleMask
-              required
               :disabled="submitting"
               class="w-full"
             />
           </InputGroup>
+          <small
+            v-if="newPasswordError"
+            id="new-password-error"
+            class="text-red-500"
+            aria-live="polite"
+          >
+            {{ newPasswordError }}
+          </small>
         </div>
-
-        <!-- 确认新密码 -->
         <div class="mb-8">
           <InputGroup>
-            <InputGroupAddon>
-              <i class="pi pi-check-circle"></i>
-            </InputGroupAddon>
+            <InputGroupAddon><i class="pi pi-check-circle" aria-hidden="true" /></InputGroupAddon>
             <Password
               inputId="confirm-new-password"
+              name="confirm_password"
               v-model="confirmPassword"
               placeholder="确认新密码"
               aria-label="确认新密码"
-              autocomplete="new-password"
+              :invalid="!!confirmPasswordError"
+              :input-props="{
+                autocomplete: 'new-password',
+                'aria-describedby': confirmPasswordError ? 'confirm-password-error' : undefined,
+              }"
               :feedback="false"
               toggleMask
-              required
               :disabled="submitting"
               class="w-full"
             />
           </InputGroup>
+          <small
+            v-if="confirmPasswordError"
+            id="confirm-password-error"
+            class="text-red-500"
+            aria-live="polite"
+          >
+            {{ confirmPasswordError }}
+          </small>
         </div>
 
         <Button
           label="修改密码"
           class="w-full p-button-primary"
           :loading="submitting"
-          :disabled="submitting || auth.state.status === 'error'"
+          :disabled="submitting"
           type="submit"
         />
       </form>
-      <form v-else @submit.prevent="submit">
-        <!-- 修改密码区域 -->
-        <section class="space-y-6 px-6">
-          <div class="space-y-4">
-            <div>
-              <label for="old-password" class="block text-gray-600 mb-2">当前密码</label>
-              <Password
-                inputId="old-password"
-                v-model="currentPassword"
-                toggleMask
-                :feedback="false"
-                autocomplete="current-password"
-                :disabled="submitting"
-                required
-              />
-            </div>
-            <div>
-              <label for="new-password" class="block text-gray-600 mb-2">新密码</label>
-              <Password
-                inputId="new-password"
-                v-model="newPassword"
-                toggleMask
-                :feedback="false"
-                autocomplete="new-password"
-                :disabled="submitting"
-                required
-              />
-            </div>
-            <div>
-              <label for="confirm-new-password" class="block text-gray-600 mb-2">确认新密码</label>
-              <Password
-                inputId="confirm-new-password"
-                v-model="confirmPassword"
-                toggleMask
-                :feedback="false"
-                autocomplete="new-password"
-                :disabled="submitting"
-                required
-              />
-            </div>
-          </div>
-
-          <Button
-            label="修改密码"
-            :loading="submitting"
-            severity="warning"
-            icon="pi pi-lock"
-            :disabled="submitting || auth.state.status === 'error'"
-            type="submit"
-          />
-        </section>
-      </form>
-      <p class="mt-4 text-center text-surface-500">
+      <div v-if="restricted" class="mt-4 text-center">
         <Button
-          v-if="restricted"
           label="退出登录"
+          severity="secondary"
           text
+          type="button"
           :disabled="submitting"
           @click="cancelFirstChange"
         />
-        <RouterLink v-else to="/">返回首页</RouterLink>
-      </p>
+      </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-/* Match the legacy intrinsic width while keeping the Chinese document language. */
-section :deep(.p-password-input) {
-  width: 228.5px;
-}
-</style>

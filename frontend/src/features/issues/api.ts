@@ -1,4 +1,4 @@
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { ApiError, unwrap } from '@/api/errors';
 import type { components, operations } from '@/api/generated/schema';
 
@@ -15,28 +15,26 @@ function required<T>(data: T | null | undefined): T {
   return data;
 }
 
-export async function listIssues(query: IssueQuery) {
-  return required(unwrap(await apiClient.GET('/api/issues', { params: { query } })));
+export async function listIssues(query: IssueQuery, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/issues', { params: { query } })));
 }
 
-export async function getIssue(id: number) {
-  return required(unwrap(await apiClient.GET('/api/issues/{id}', { params: { path: { id } } })));
+export async function getIssue(id: number, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/issues/{id}', { params: { path: { id } } })));
 }
 
-export async function createIssue(body: CreateIssue) {
-  return required(unwrap(await apiClient.POST('/api/issues', { body })));
+export async function createIssue(body: CreateIssue, client: ApiClient = apiClient) {
+  return required(unwrap(await client.POST('/api/issues', { body })));
 }
 
-export async function updateIssue(id: number, body: IssueUpdate) {
-  return required(
-    unwrap(await apiClient.PUT('/api/issues/{id}', { params: { path: { id } }, body })),
-  );
+export async function updateIssue(id: number, body: IssueUpdate, client: ApiClient = apiClient) {
+  return required(unwrap(await client.PUT('/api/issues/{id}', { params: { path: { id } }, body })));
 }
 
-export async function commentOnIssue(id: number, content: string) {
+export async function commentOnIssue(id: number, content: string, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.POST('/api/issues/{id}/comments', {
+      await client.POST('/api/issues/{id}/comments', {
         params: { path: { id } },
         body: { content },
       }),
@@ -44,23 +42,27 @@ export async function commentOnIssue(id: number, content: string) {
   );
 }
 
-export async function deleteIssue(id: number) {
-  unwrap(await apiClient.DELETE('/api/admin/issues/{id}', { params: { path: { id } } }));
+export async function deleteIssue(id: number, client: ApiClient = apiClient) {
+  unwrap(await client.DELETE('/api/admin/issues/{id}', { params: { path: { id } } }));
 }
 
-export async function deleteIssueComment(id: number, commentId: number) {
+export async function deleteIssueComment(
+  id: number,
+  commentId: number,
+  client: ApiClient = apiClient,
+) {
   unwrap(
-    await apiClient.DELETE('/api/admin/issues/{id}/comments/{comment_id}', {
+    await client.DELETE('/api/admin/issues/{id}/comments/{comment_id}', {
       params: { path: { id, comment_id: commentId } },
     }),
   );
 }
 
-export async function uploadIssueImage(file: File) {
+export async function uploadIssueImage(file: File, client: ApiClient = apiClient) {
   const body: Schemas['ImageUploadForm'] = { file: file.name };
   return required(
     unwrap(
-      await apiClient.POST('/api/uploads/issue', {
+      await client.POST('/api/uploads/issue', {
         body,
         bodySerializer: () => {
           const form = new FormData();

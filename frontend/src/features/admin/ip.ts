@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, reactive, ref, watch } from 'vue';
 import type { components } from '@/api/generated/schema';
@@ -41,6 +42,7 @@ function validId(value: string) {
 }
 
 export function useIpStrategy(listActive: () => boolean) {
+  const client = useApiClient();
   const { user, permits } = useAdminActor();
   const searchText = ref('');
   const targetUserId = ref<number>();
@@ -48,17 +50,20 @@ export function useIpStrategy(listActive: () => boolean) {
   const page = ref(1);
   const filter = reactive<{ keyword: string; status?: IpStrategyQuery['status'] }>({ keyword: '' });
   const list = useAdminQuery(() =>
-    listIpStrategies({
-      page: page.value,
-      page_size: 10,
-      keyword: filter.keyword || undefined,
-      status: filter.status,
-    }),
+    listIpStrategies(
+      {
+        page: page.value,
+        page_size: 10,
+        keyword: filter.keyword || undefined,
+        status: filter.status,
+      },
+      client,
+    ),
   );
-  const userSearch = useAdminQuery(() => listUsers(1, 15, searchText.value.trim()));
+  const userSearch = useAdminQuery(() => listUsers(1, 15, searchText.value.trim(), client));
   const strategy = useAdminQuery(() => {
     if (!listActive() || !targetUserId.value) return Promise.resolve(undefined);
-    return getIpStrategy(targetUserId.value);
+    return getIpStrategy(targetUserId.value, client);
   });
   const action = useAdminAction();
   const form = reactive<{
@@ -202,7 +207,7 @@ export function useIpStrategy(listActive: () => boolean) {
     let feedback = '';
     const applied = await action.run(async () => {
       try {
-        await saveIpStrategy(id, { ...body, ...condition });
+        await saveIpStrategy(id, { ...body, ...condition }, client);
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           feedback = 'IP 策略已变更，请核对最新规则后重新确认。';
@@ -317,6 +322,7 @@ function initialBatchConfig() {
 }
 
 export function useIpBatch() {
+  const client = useApiClient();
   const userInput = ref('');
   const config = reactive(initialBatchConfig());
   const names = computed(() => userInput.value.split(/\r?\n/).map((name) => name.trim()));
@@ -357,7 +363,7 @@ export function useIpBatch() {
       draft.value.items.length <= 500 &&
       (config.neverExpire || !!config.expireTime),
   );
-  const preview = useAdminQuery(() => parseIpImport(draft.value));
+  const preview = useAdminQuery(() => parseIpImport(draft.value, client));
   const importing = useAdminAction();
   const confirm = ref(false);
   const success = ref<number>();
@@ -378,7 +384,7 @@ export function useIpBatch() {
     const items = reviewed.items.map(({ user_id: _id, error: _error, ...item }) => item);
     if (
       await importing.run(async () => {
-        success.value = (await importIpStrategies({ items })).imported_count;
+        success.value = (await importIpStrategies({ items }, client)).imported_count;
         notify.success(`已更新 ${success.value} 条 IP 策略。`);
       })
     ) {

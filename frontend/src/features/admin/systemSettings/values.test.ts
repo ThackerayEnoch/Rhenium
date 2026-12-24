@@ -80,6 +80,7 @@ it('keeps exact false flags and distinguishes an allowed omission from invalid p
   ).toEqual({
     allow_register: false,
     require_student_no: false,
+    allow_legacy_login: false,
   });
   expect(editableValue('site.features', { allow_issue_feedback: false })).toMatchObject({
     allow_issue_feedback: false,
@@ -102,4 +103,18 @@ it('recognizes malformed root, banner items and nested fields without mutating t
       items: [false, { image_url: '/api/uploads/site/banner.png', title: true }],
     }),
   ).toEqual(['items[0] 应为对象。', 'items[1].title 应为空值或文本。']);
+});
+
+it('rebases legacy login independently and rejects a malformed saved toggle', () => {
+  const saved = editableValue('auth.policy', { allow_legacy_login: false });
+  const enabled = editableValue('auth.policy', { allow_legacy_login: true });
+  const latest = editableValue('auth.policy', { allow_register: false, require_student_no: true });
+  expect(keepChanges('auth.policy', saved, enabled, latest)).toEqual({
+    allow_register: false,
+    require_student_no: true,
+    allow_legacy_login: true,
+  });
+  expect(storedIssues('auth.policy', { allow_legacy_login: 'true' })).toEqual([
+    'allow_legacy_login 应为布尔值。',
+  ]);
 });

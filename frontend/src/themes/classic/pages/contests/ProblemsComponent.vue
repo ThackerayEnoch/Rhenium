@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useApiClient } from '@/api/client';
 import { computed, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import DataTable from 'primevue/datatable';
@@ -9,6 +10,8 @@ import { getLineup, type ContestLineupEntry } from '@/features/contests/api';
 import { useContestResource } from '@/features/contests/resource';
 import { attemptStatusTag } from '../../shared/attemptStatus';
 import { sequenceLabel } from './presentation';
+
+const client = useApiClient();
 const { contestId } = defineProps<{ contestId: number }>();
 const emit = defineEmits<{ inspect: [problem?: ContestLineupEntry] }>();
 const {
@@ -18,7 +21,7 @@ const {
   reload,
 } = useContestResource(
   computed(() => contestId),
-  () => getLineup(contestId),
+  () => getLineup(contestId, client),
 );
 
 watch(problems, (rows) => emit('inspect', rows?.[0]), { immediate: true });

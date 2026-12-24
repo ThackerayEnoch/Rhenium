@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useNotify } from '@/shared/notify';
@@ -137,6 +138,7 @@ function newProblem(): ProblemWrite {
 }
 
 export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) {
+  const client = useApiClient();
   const router = useRouter();
   const notify = useNotify();
   const actor = useAdminActor();
@@ -145,8 +147,8 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
   const compile = useAdminAction({ notifyError: false });
   const upload = useAdminAction();
   const addTag = useAdminAction();
-  const availableTags = useAdminQuery(() => listProblemTags());
-  const languages = useAdminQuery(listLanguages);
+  const availableTags = useAdminQuery(() => listProblemTags(undefined, client));
+  const languages = useAdminQuery(() => listLanguages(client));
   const preservedTags = ref<NonNullable<typeof availableTags.data.value>>([]);
   const diagnostic = ref('');
   const compiled = ref('');
@@ -160,7 +162,7 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
   const hasChecker = computed(() => draft.value.judge_mode !== 'default');
   const detail = useAdminQuery(async () => {
     if (!id.value) throw new ApiError(404, 'PROBLEM_NOT_FOUND');
-    const result = await getAdminProblem(id.value);
+    const result = await getAdminProblem(id.value, client);
     if (!canUpdateProblem(actor.user.value, result.created_by)) {
       throw new ApiError(403, 'PERM_RESOURCE_OWNERSHIP_REQUIRED');
     }
@@ -256,7 +258,7 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
 
   async function save() {
     if (!canAttemptSave.value || saveIssue.value) return;
-    const saved = await action.run(() => saveAdminProblem(id.value, draft.value));
+    const saved = await action.run(() => saveAdminProblem(id.value, draft.value, client));
     if (saved) {
       notify.success(editing ? '题目已保存。' : '题目已创建。');
       void router.push({ name: actor.permits('problem:view:all') ? 'AdminProblems' : 'Home' });
@@ -276,7 +278,11 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
     const snapshot = checkerSnapshot.value;
     let response: Awaited<ReturnType<typeof compileChecker>> | undefined;
     const verified = await compile.run(async () => {
-      response = await compileChecker(judge_mode, { code: spj_code, language: spj_language });
+      response = await compileChecker(
+        judge_mode,
+        { code: spj_code, language: spj_language },
+        client,
+      );
     });
     if (version !== checkerVersion) return false;
     if (!verified) {
@@ -295,7 +301,7 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
     const urls: string[] = [];
     await upload.run(async () => {
       for (const file of files) {
-        const image = await uploadProblemImage(file);
+        const image = await uploadProblemImage(file, client);
         if (!/^\/api\/uploads\/problem\/[A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp)$/i.test(image.url)) {
           throw new Error('Unexpected problem image URL');
         }
@@ -308,7 +314,11 @@ export function useProblemEditor(id: Ref<number | undefined>, editing: boolean) 
   async function createTag(name: string, color: string) {
     if (!canCreateTag.value || !name.trim()) return false;
     const saved = await addTag.run(async () => {
-      const tag = await saveAdminTag(undefined, { name: name.trim(), color, is_enabled: true });
+      const tag = await saveAdminTag(
+        undefined,
+        { name: name.trim(), color, is_enabled: true },
+        client,
+      );
       preservedTags.value = [...preservedTags.value, tag];
       draft.value.tag_ids.push(tag.id);
     });

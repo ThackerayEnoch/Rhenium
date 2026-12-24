@@ -1,5 +1,5 @@
 import type { components } from '@/api/generated/schema';
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
 
 export type Notice = components['schemas']['NoticeDto'];
@@ -18,39 +18,52 @@ function requireData<T>(value: T | null | undefined): T {
   return value;
 }
 
-export async function listNotices(page: number, pageSize: number): Promise<NoticePage> {
+export async function listNotices(
+  page: number,
+  pageSize: number,
+  client: ApiClient = apiClient,
+): Promise<NoticePage> {
   return requireData(
     unwrap<NoticePage>(
-      await apiClient.GET('/api/notices', { params: { query: { page, page_size: pageSize } } }),
+      await client.GET('/api/notices', { params: { query: { page, page_size: pageSize } } }),
     ),
   );
 }
 
-export async function getNotice(id: number): Promise<Notice> {
+export async function getNotice(id: number, client: ApiClient = apiClient): Promise<Notice> {
   return requireData(
-    unwrap<Notice>(await apiClient.GET('/api/notices/{id}', { params: { path: { id } } })),
+    unwrap<Notice>(await client.GET('/api/notices/{id}', { params: { path: { id } } })),
   );
 }
 
-export async function getPublicProfile(id: number): Promise<PublicProfile> {
+export async function getPublicProfile(
+  id: number,
+  client: ApiClient = apiClient,
+): Promise<PublicProfile> {
   return requireData(
-    unwrap<PublicProfile>(await apiClient.GET('/api/users/{id}', { params: { path: { id } } })),
+    unwrap<PublicProfile>(await client.GET('/api/users/{id}', { params: { path: { id } } })),
   );
 }
 
-export async function getCurrentProfile(): Promise<CurrentUser> {
-  return requireData(unwrap<CurrentUser>(await apiClient.GET('/api/users/me')));
+export async function getCurrentProfile(client: ApiClient = apiClient): Promise<CurrentUser> {
+  return requireData(unwrap<CurrentUser>(await client.GET('/api/users/me')));
 }
 
-export async function updateCurrentProfile(body: ProfileUpdate): Promise<void> {
-  unwrap(await apiClient.PUT('/api/users/me', { body }));
+export async function updateCurrentProfile(
+  body: ProfileUpdate,
+  client: ApiClient = apiClient,
+): Promise<void> {
+  unwrap(await client.PUT('/api/users/me', { body }));
 }
 
-export async function uploadAvatar(file: File): Promise<components['schemas']['UploadMediaDto']> {
+export async function uploadAvatar(
+  file: File,
+  client: ApiClient = apiClient,
+): Promise<components['schemas']['UploadMediaDto']> {
   const body: components['schemas']['ImageUploadForm'] = { file: file.name };
   return requireData(
     unwrap<components['schemas']['UploadMediaDto']>(
-      await apiClient.POST('/api/users/me/avatar', {
+      await client.POST('/api/users/me/avatar', {
         body,
         bodySerializer: () => {
           const formData = new FormData();
@@ -62,10 +75,14 @@ export async function uploadAvatar(file: File): Promise<components['schemas']['U
   );
 }
 
-export async function getRanking(page: number, pageSize: number): Promise<RankingPage> {
+export async function getRanking(
+  page: number,
+  pageSize: number,
+  client: ApiClient = apiClient,
+): Promise<RankingPage> {
   return requireData(
     unwrap<RankingPage>(
-      await apiClient.GET('/api/users/rank', { params: { query: { page, page_size: pageSize } } }),
+      await client.GET('/api/users/rank', { params: { query: { page, page_size: pageSize } } }),
     ),
   );
 }

@@ -1,5 +1,6 @@
+import { apiClient, type ApiClient } from '@/api/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { effectScope, ref, type EffectScope } from 'vue';
+import { createApp, effectScope, ref, type EffectScope } from 'vue';
 import { ApiError } from '@/api/errors';
 import type { Testcase } from './problemApi';
 import { naturalCompare, useTestcases } from './testcases';
@@ -15,7 +16,7 @@ function deferred<T>() {
 }
 
 const mocks = vi.hoisted(() => ({
-  list: vi.fn<(id: number) => Promise<Testcase[]>>(),
+  list: vi.fn<(id: number, client: ApiClient) => Promise<Testcase[]>>(),
   reorder: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -60,7 +61,8 @@ afterEach(() => scope.stop());
 
 async function mount(initialCount = 2) {
   const problem = ref(1);
-  const manager = scope.run(() => useTestcases(problem));
+  const app = createApp({ render: () => null });
+  const manager = app.runWithContext(() => scope.run(() => useTestcases(problem)));
   if (!manager) throw new Error('Testcase manager failed to initialize');
   await vi.waitFor(() => expect(manager.request.data.value).toHaveLength(initialCount));
   return { problem, manager };
@@ -86,7 +88,10 @@ describe('testcase order', () => {
     await earlier;
 
     expect(manager.rows.value).toEqual(current);
-    expect(mocks.list.mock.calls).toEqual([[1], [2]]);
+    expect(mocks.list.mock.calls).toEqual([
+      [1, apiClient],
+      [2, apiClient],
+    ]);
     expect(mocks.warn).not.toHaveBeenCalled();
     expect(mocks.error).not.toHaveBeenCalled();
   });
@@ -138,7 +143,7 @@ describe('testcase order', () => {
     const reorder = manager.reorder([1, 10]);
     expect(manager.orderReady.value).toBe(false);
     await manager.reorder([1, 10]);
-    expect(mocks.reorder.mock.calls).toEqual([[1, { case_ids: [1, 10] }]]);
+    expect(mocks.reorder.mock.calls).toEqual([[1, { case_ids: [1, 10] }, apiClient]]);
     write.resolve(ordered);
     await reorder;
     earlier.resolve(initial);
@@ -225,12 +230,16 @@ describe('testcase order', () => {
 
     expect(await manager.saveNew('in', 'out', manager.nextSortOrder(), true)).toBe(true);
     expect(mocks.create).toHaveBeenCalledOnce();
-    expect(mocks.create).toHaveBeenCalledWith(1, {
-      input_content: 'in',
-      output_content: 'out',
-      sort_order: 0,
-      is_enabled: true,
-    });
+    expect(mocks.create).toHaveBeenCalledWith(
+      1,
+      {
+        input_content: 'in',
+        output_content: 'out',
+        sort_order: 0,
+        is_enabled: true,
+      },
+      apiClient,
+    );
   });
 
   it('reports a definite rejection and rereads server order', async () => {

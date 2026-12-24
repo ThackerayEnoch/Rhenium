@@ -24,6 +24,7 @@ function requiresFirstPassword(error: unknown): boolean {
 export interface AuthApi {
   getCurrentUser: () => Promise<CurrentUser>;
   login: (input: components['schemas']['LoginRequest']) => Promise<LoginUser>;
+  legacyLogin?: () => Promise<LoginUser>;
   register: (input: components['schemas']['RegisterRequest']) => Promise<void>;
   logout: () => Promise<void>;
   firstPassword: (input: components['schemas']['FirstPasswordRequest']) => Promise<void>;
@@ -46,10 +47,13 @@ export function createAuthSession(api: AuthApi) {
   });
 
   let requestVersion = 0;
+  let bootVersion: number | undefined;
   let initialization: Promise<void> | undefined;
+  let disposed = false;
 
   async function initialize(force = false): Promise<void> {
     if (
+      disposed ||
       state.status === 'authenticated' ||
       state.status === 'anonymous' ||
       state.status === 'first-password'
@@ -60,6 +64,7 @@ export function createAuthSession(api: AuthApi) {
     const version = ++requestVersion;
     state.status = 'loading';
     state.error = null;
+    bootVersion = version;
     initialization = (async () => {
       try {
         const user = await api.getCurrentUser();
@@ -78,14 +83,16 @@ export function createAuthSession(api: AuthApi) {
           state.status = 'error';
           state.error = 'network';
         }
-      } finally {
-        if (requestVersion === version) initialization = undefined;
       }
-    })();
+    })().finally(() => {
+      if (requestVersion === version) initialization = undefined;
+      if (bootVersion === version) bootVersion = undefined;
+    });
     return initialization;
   }
 
-  async function login(input: components['schemas']['LoginRequest']): Promise<void> {
+  async function startLogin(loadSummary: () => Promise<LoginUser>): Promise<boolean> {
+    if (disposed) return false;
     if (state.logoutPending) throw new Error('Logout is still in progress');
     const version = ++requestVersion;
     initialization = undefined;
@@ -93,12 +100,12 @@ export function createAuthSession(api: AuthApi) {
     state.error = null;
     state.logoutUnconfirmed = false;
     try {
-      const summary = await api.login(input);
-      if (requestVersion !== version) return;
+      const summary = await loadSummary();
+      if (requestVersion !== version) return false;
       if (summary.first_password_required) {
         state.user = null;
         state.status = 'first-password';
-        return;
+        return true;
       }
       state.user = summary;
       state.status = 'authenticated';
@@ -112,13 +119,36 @@ export function createAuthSession(api: AuthApi) {
           state.status = 'first-password';
         }
       }
+      return requestVersion === version;
     } catch (error) {
       if (requestVersion === version) {
         state.status = 'anonymous';
         state.user = null;
+        throw error;
       }
-      throw error;
+      return false;
     }
+  }
+
+  function login(input: components['schemas']['LoginRequest']) {
+    return startLogin(() => api.login(input));
+  }
+
+  function legacyLogin() {
+    return startLogin(() => {
+      if (!api.legacyLogin) throw new Error('Legacy login is unavailable');
+      return api.legacyLogin();
+    });
+  }
+
+  function setFirstPasswordRequired() {
+    if (state.status === 'first-password') return false;
+    ++requestVersion;
+    initialization = undefined;
+    state.user = null;
+    state.error = null;
+    state.status = 'first-password';
+    return true;
   }
 
   function invalidateSession(): void {
@@ -157,33 +187,46 @@ export function createAuthSession(api: AuthApi) {
 
   async function firstPassword(
     input: components['schemas']['FirstPasswordRequest'],
-  ): Promise<void> {
+  ): Promise<boolean> {
+    if (disposed) return false;
     const restricted = state.status === 'first-password';
     if (!restricted && (state.status !== 'authenticated' || !state.user)) {
       throw new Error('Authentication required');
     }
-    const version = requestVersion;
+    const version = restricted ? ++requestVersion : requestVersion;
     await api.firstPassword(input);
-    if (requestVersion !== version) return;
+    if (requestVersion !== version) return false;
     if (restricted) invalidateSession();
     else if (state.user) state.user.password_initialized = true;
+    return true;
   }
 
   async function changePassword(
     input: components['schemas']['ChangePasswordRequest'],
-  ): Promise<void> {
+  ): Promise<boolean> {
+    if (disposed) return false;
+    const version = ++requestVersion;
     await api.changePassword(input);
+    if (requestVersion !== version) return false;
+    invalidateSession();
+    return true;
+  }
+
+  function dispose() {
+    disposed = true;
     ++requestVersion;
     initialization = undefined;
-    state.status = 'anonymous';
-    state.user = null;
-    state.error = null;
   }
 
   return {
     state,
     initialize,
     login,
+    legacyLogin,
+    generation: () => requestVersion,
+    isInitializing: () => bootVersion === requestVersion,
+    setFirstPasswordRequired,
+    dispose,
     register,
     logout,
     invalidateSession,

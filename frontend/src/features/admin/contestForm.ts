@@ -1,6 +1,7 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, ref } from 'vue';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { defaultAllowedLanguageIds } from '@/features/problems/languages';
 import { listLanguages } from '@/features/submissions/api';
 import {
@@ -54,6 +55,7 @@ function parseLocalDate(value: string) {
 }
 
 export function useAdminContestForm(contestId?: number, copyFrom?: number) {
+  const client = useApiClient();
   const actor = useAdminActor();
   const sourceId = contestId ?? copyFrom;
   const lineup = useContestLineup(sourceId);
@@ -108,7 +110,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   const participants = ref<ContestRosterUser[]>([]);
   const participantInput = ref('');
   const unmatched = ref<string[]>([]);
-  const languages = useAdminQuery(listLanguages);
+  const languages = useAdminQuery(() => listLanguages(client));
   const action = useAdminAction();
   const resolving = useAdminAction();
   const upload = useAdminAction();
@@ -136,7 +138,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     try {
       await languages.load();
       if (sourceId !== undefined) {
-        const current = await getAdminContest(sourceId);
+        const current = await getAdminContest(sourceId, client);
         detail.value = current;
         title.value = current.title;
         description.value = current.description ?? '';
@@ -152,7 +154,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         collaboratorIds.value = current.collaborators.map((item) => item.user_id);
         if (current.can_manage && (contestId === undefined || canManage.value)) {
           rosterLoaded.value = false;
-          participants.value = await listContestParticipants(current.id);
+          participants.value = await listContestParticipants(current.id, client);
           rosterLoaded.value = true;
           resetParticipants();
         }
@@ -160,6 +162,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         languageIds.value = defaultAllowedLanguageIds(languages.data.value);
       }
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       error.value = errorMessage(reason);
       notify.error(error.value);
     } finally {
@@ -171,19 +174,25 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     const values = [...new Set(participantInput.value.split(/[\s,，;；]+/).filter(Boolean))];
     if (!canManage.value || !values.length) return;
     await resolving.run(async () => {
-      const result = await resolveContestUsers({
-        usernames: values.filter((value) => !/^\d+$/.test(value)),
-        student_nos: values.filter((value) => /^\d+$/.test(value)),
-      });
+      const result = await resolveContestUsers(
+        {
+          usernames: values.filter((value) => !/^\d+$/.test(value)),
+          student_nos: values.filter((value) => /^\d+$/.test(value)),
+        },
+        client,
+      );
       const unmatchedNames = result.unmatched_usernames;
       const alternate = unmatchedNames.filter((value) => value.length <= 32);
       const missed = unmatchedNames.filter((value) => value.length > 32);
       let matches = result.matched;
       if (result.unmatched_student_nos.length || alternate.length) {
-        const extra = await resolveContestUsers({
-          usernames: result.unmatched_student_nos,
-          student_nos: alternate,
-        });
+        const extra = await resolveContestUsers(
+          {
+            usernames: result.unmatched_student_nos,
+            student_nos: alternate,
+          },
+          client,
+        );
         matches = [...matches, ...extra.matched];
         missed.push(...extra.unmatched_usernames, ...extra.unmatched_student_nos);
       }
@@ -202,17 +211,23 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     const identifier = collaboratorInput.value.trim();
     if (!canEditCore.value || !identifier) return;
     await resolvingCollaborators.run(async () => {
-      const result = await resolveContestUsers({
-        usernames: [identifier],
-        student_nos: identifier.length <= 32 ? [identifier] : [],
-      });
+      const result = await resolveContestUsers(
+        {
+          usernames: [identifier],
+          student_nos: identifier.length <= 32 ? [identifier] : [],
+        },
+        client,
+      );
       let matches = result.matched;
       let unmatched = [...result.unmatched_usernames, ...result.unmatched_student_nos];
       if (!matches.length && unmatched.length) {
-        const fallback = await resolveContestUsers({
-          usernames: unmatched.filter((value) => /^\d+$/.test(value)),
-          student_nos: unmatched.filter((value) => !/^\d+$/.test(value)),
-        });
+        const fallback = await resolveContestUsers(
+          {
+            usernames: unmatched.filter((value) => /^\d+$/.test(value)),
+            student_nos: unmatched.filter((value) => !/^\d+$/.test(value)),
+          },
+          client,
+        );
         matches = fallback.matched;
         unmatched = [...fallback.unmatched_usernames, ...fallback.unmatched_student_nos];
       }
@@ -301,20 +316,24 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
             collaborator_ids: collaboratorIds.value,
             participant_ids: accessMode.value === 'public' ? [] : [...selected],
           };
-          createdId.value = (await createAdminContest(request)).id;
+          createdId.value = (await createAdminContest(request, client)).id;
           notify.success(`比赛已创建，编号 ${createdId.value}。`);
           return;
         }
 
         const withoutPassword = JSON.stringify({ ...body, password: undefined });
         if (body.password || withoutPassword !== savedCore) {
-          const latest = await getAdminContest(contestId);
+          const latest = await getAdminContest(contestId, client);
           if (!latest.can_edit_core) throw new ApiError(403, 'PERM_RESOURCE_OWNERSHIP_REQUIRED');
-          await updateAdminContest(contestId, {
-            ...body,
-            code_share: latest.code_share,
-            open_case_result: latest.open_case_result,
-          });
+          await updateAdminContest(
+            contestId,
+            {
+              ...body,
+              code_share: latest.code_share,
+              open_case_result: latest.open_case_result,
+            },
+            client,
+          );
           savedCore = withoutPassword;
           confirmed.push('比赛设置已保存');
           password.value = '';
@@ -328,7 +347,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
           nextCollaborators.some((id) => !previousCollaborators.has(id))
         ) {
           failedField = 'collaborators';
-          await replaceContestCollaborators(contestId, nextCollaborators);
+          await replaceContestCollaborators(contestId, nextCollaborators, client);
           if (detail.value)
             detail.value.collaborators = collaboratorOptions.value.filter((user) =>
               nextCollaborators.includes(user.user_id),
@@ -345,16 +364,16 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         return;
       failedField = 'roster';
       const current = new Set(
-        (await listContestParticipants(contestId)).map((user) => user.user_id),
+        (await listContestParticipants(contestId, client)).map((user) => user.user_id),
       );
       const pendingAdditions = additions.filter((id) => !current.has(id));
       if (pendingAdditions.length) {
-        await addContestParticipants(contestId, pendingAdditions);
+        await addContestParticipants(contestId, pendingAdditions, client);
         confirmed.push(`已添加 ${pendingAdditions.length} 名参赛者`);
       }
       for (const id of removals) {
         if (!current.has(id)) continue;
-        await removeContestParticipant(contestId, id);
+        await removeContestParticipant(contestId, id, client);
         confirmed.push(`已移除参赛者 ${id}`);
       }
     });
@@ -372,7 +391,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     const urls: string[] = [];
     await upload.run(async () => {
       for (const file of files) {
-        const { url } = await uploadContestImage(file);
+        const { url } = await uploadContestImage(file, client);
         if (!/^\/api\/uploads\/contest\/[A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp)$/i.test(url)) {
           throw new Error('Unexpected contest image URL');
         }

@@ -18,6 +18,7 @@ const {
   submitting,
   success,
   registrationClosed,
+  registrationOpen,
   studentNoRequired,
   policyFailed,
   policyPending,
@@ -31,14 +32,14 @@ const {
     class="flex min-h-screen items-center justify-center p-4"
     aria-labelledby="register-title"
   >
-    <div class="w-full max-w-lg rounded-lg bg-surface-50 p-6 shadow-md">
+    <div class="w-full max-w-lg rounded-lg bg-surface-50 p-6 dark:bg-surface-900 shadow-md">
       <h1
-        class="mb-6 text-center text-2xl font-bold leading-snug text-surface-900"
+        class="mb-6 text-center text-2xl font-bold leading-snug text-surface-900 dark:text-surface-0"
         id="register-title"
       >
         创建 Rhenium 账户
       </h1>
-      <p class="-mt-2 mb-6 text-center text-sm">注册以继续</p>
+      <p v-if="registrationOpen" class="-mt-2 mb-6 text-center text-sm">注册以继续</p>
       <div aria-live="polite">
         <div v-if="!success && policyFailed" class="mb-3 flex flex-wrap items-center gap-2">
           <Button
@@ -51,7 +52,11 @@ const {
           />
         </div>
       </div>
-      <form v-if="!success" class="block" @submit.prevent="submit">
+      <template v-if="registrationClosed && !success">
+        <p class="mb-6 text-center">当前暂不开放注册。</p>
+        <Button label="返回登录" class="w-full" @click="router.push('/login')" />
+      </template>
+      <form v-else-if="!success && registrationOpen" class="block" @submit.prevent="submit">
         <div class="mb-4">
           <InputGroup>
             <InputGroupAddon><i class="pi pi-user" aria-hidden="true" /></InputGroupAddon>
@@ -147,11 +152,13 @@ const {
           label="注册"
           class="w-full"
           :loading="submitting"
-          :disabled="submitting || registrationClosed"
+          :disabled="submitting"
         />
       </form>
-      <Button v-else label="前往登录" class="w-full" @click="router.push('/login')" />
-      <p class="mt-4 text-center text-surface-500"><RouterLink to="/login">返回登录</RouterLink></p>
+      <Button v-else-if="success" label="前往登录" class="w-full" @click="router.push('/login')" />
+      <p v-if="!registrationClosed || success" class="mt-4 text-center text-surface-500">
+        <RouterLink to="/login">返回登录</RouterLink>
+      </p>
     </div>
   </section>
 </template>

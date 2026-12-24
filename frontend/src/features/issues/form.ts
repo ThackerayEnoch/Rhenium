@@ -1,6 +1,6 @@
 import { useNotify } from '@/shared/notify';
 import { reactive, ref, toRef } from 'vue';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useFeaturePolicy } from '@/features/policy/queries';
 import type { CreateIssue, Issue } from './api';
 import { issueError } from './api';
@@ -80,6 +80,7 @@ export function useIssueForm(
         priority: formData.priority,
       });
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (
         reason instanceof ApiError &&
         reason.status === 403 &&

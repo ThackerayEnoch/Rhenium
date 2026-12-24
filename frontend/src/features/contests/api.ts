@@ -1,4 +1,4 @@
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
 import type { components, operations } from '@/api/generated/schema';
 
@@ -17,82 +17,103 @@ function required<T>(data: T | null | undefined): T {
   return data;
 }
 
-export async function listContests(query: ContestHallQuery) {
-  return required(unwrap(await apiClient.GET('/api/contests', { params: { query } })));
+export async function listContests(query: ContestHallQuery, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/contests', { params: { query } })));
 }
 
-export async function getContest(id: number) {
-  return required(unwrap(await apiClient.GET('/api/contests/{id}', { params: { path: { id } } })));
+export async function getContest(id: number, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/contests/{id}', { params: { path: { id } } })));
 }
 
-export async function joinContest(id: number, body: Schemas['JoinContestRequest']) {
-  unwrap(await apiClient.POST('/api/contests/{id}/join', { params: { path: { id } }, body }));
+export async function joinContest(
+  id: number,
+  body: Schemas['JoinContestRequest'],
+  client: ApiClient = apiClient,
+) {
+  unwrap(await client.POST('/api/contests/{id}/join', { params: { path: { id } }, body }));
 }
 
-export async function getLineup(id: number) {
+export async function getLineup(id: number, client: ApiClient = apiClient) {
   return required(
-    unwrap(await apiClient.GET('/api/contests/{id}/problems', { params: { path: { id } } })),
+    unwrap(await client.GET('/api/contests/{id}/problems', { params: { path: { id } } })),
   );
 }
 
-export async function getContestProblemStatistics(id: number) {
+export async function getContestProblemStatistics(id: number, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.GET('/api/contests/{id}/problems/statistics', { params: { path: { id } } }),
+      await client.GET('/api/contests/{id}/problems/statistics', { params: { path: { id } } }),
     ),
   );
 }
 
-export async function getContestProblem(id: number, seq: number) {
+export async function getContestProblem(id: number, seq: number, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.GET('/api/contests/{id}/problems/{seq}', { params: { path: { id, seq } } }),
+      await client.GET('/api/contests/{id}/problems/{seq}', { params: { path: { id, seq } } }),
     ),
   );
 }
 
-export async function getContestRank(id: number) {
+export async function getContestRank(id: number, client: ApiClient = apiClient) {
   return required(
-    unwrap(await apiClient.GET('/api/contests/{id}/rank', { params: { path: { id } } })),
+    unwrap(await client.GET('/api/contests/{id}/rank', { params: { path: { id } } })),
   );
 }
 
-export async function getAnnouncements(id: number) {
+export async function getAnnouncements(id: number, client: ApiClient = apiClient) {
   return required(
-    unwrap(await apiClient.GET('/api/contests/{id}/announcements', { params: { path: { id } } })),
+    unwrap(await client.GET('/api/contests/{id}/announcements', { params: { path: { id } } })),
   );
 }
 
-export async function listClarifications(id: number, query: ClarificationQuery) {
+export async function listClarifications(
+  id: number,
+  query: ClarificationQuery,
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.GET('/api/contests/{id}/clarifications', { params: { path: { id }, query } }),
+      await client.GET('/api/contests/{id}/clarifications', { params: { path: { id }, query } }),
     ),
   );
 }
 
-export async function createClarification(id: number, body: Schemas['CreateClarificationRequest']) {
+export async function createClarification(
+  id: number,
+  body: Schemas['CreateClarificationRequest'],
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.POST('/api/contests/{id}/clarifications', { params: { path: { id } }, body }),
+      await client.POST('/api/contests/{id}/clarifications', { params: { path: { id } }, body }),
     ),
   );
 }
 
-export async function getClarification(id: number, thread_id: number) {
+export async function getClarification(
+  id: number,
+  thread_id: number,
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.GET('/api/contests/{id}/clarifications/{thread_id}', {
+      await client.GET('/api/contests/{id}/clarifications/{thread_id}', {
         params: { path: { id, thread_id } },
       }),
     ),
   );
 }
 
-export async function replyClarification(id: number, thread_id: number, content: string) {
+export async function replyClarification(
+  id: number,
+  thread_id: number,
+  content: string,
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.POST('/api/contests/{id}/clarifications/{thread_id}/messages', {
+      await client.POST('/api/contests/{id}/clarifications/{thread_id}/messages', {
         params: { path: { id, thread_id } },
         body: { content },
       }),

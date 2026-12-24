@@ -1,7 +1,8 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError, apiErrorMessage } from '@/api/errors';
+import { ApiError, apiErrorMessage, isAuthHandled } from '@/api/errors';
 import { authErrorMessage } from '@/features/auth/messages';
 import { useAuthSession } from '@/features/auth/injection';
 import { useFeaturePolicy } from '@/features/policy/queries';
@@ -24,6 +25,7 @@ export function formatSolveRate(stats: PublicProfile['stats']) {
 const EXEMPT_ROLES = new Set(['sysadmin', 'admin', 'problem_editor', 'teacher']);
 
 export function usePublicProfile() {
+  const client = useApiClient();
   const route = useRoute();
   const auth = useAuthSession();
   const profile = ref<PublicProfile | null>(null);
@@ -57,10 +59,10 @@ export function usePublicProfile() {
       return;
     }
     try {
-      const result = await getPublicProfile(id);
+      const result = await getPublicProfile(id, client);
       if (version === request) profile.value = result;
     } catch (error) {
-      if (version !== request) return;
+      if (version !== request || isAuthHandled(error)) return;
       if (error instanceof ApiError && error.status === 404) notFound.value = true;
       else failed.value = true;
       notify.error(apiErrorMessage(error, notFound.value ? '用户不存在。' : '个人资料加载失败。'));
@@ -94,6 +96,7 @@ export function useProfileSettings(
   editMode: Ref<boolean>,
   onUpdated: (user: CurrentUser) => void,
 ) {
+  const client = useApiClient();
   const auth = useAuthSession();
   const router = useRouter();
   const route = useRoute();
@@ -155,7 +158,7 @@ export function useProfileSettings(
   }
 
   async function refreshCurrentUser(user: NonNullable<typeof current.value>) {
-    const updated = await getCurrentProfile();
+    const updated = await getCurrentProfile(client);
     if (
       auth.state.status !== 'authenticated' ||
       auth.state.user !== user ||
@@ -173,7 +176,7 @@ export function useProfileSettings(
     user: NonNullable<typeof current.value>,
     field: 'allow_profile_update' | 'allow_avatar_upload',
   ) {
-    if (auth.state.user !== user) return;
+    if (auth.state.user !== user || isAuthHandled(error)) return;
     if (error instanceof ApiError && error.status === 401) {
       const redirect = route.fullPath;
       auth.invalidateSession();
@@ -226,7 +229,7 @@ export function useProfileSettings(
 
     saving.value = true;
     try {
-      await updateCurrentProfile(body);
+      await updateCurrentProfile(body, client);
       if (await refreshCurrentUser(user)) {
         cancelEdit();
         notify.success('资料已保存。');
@@ -264,7 +267,7 @@ export function useProfileSettings(
     if (!user || !selectedFile.value || busy.value || avatarBlocked.value) return;
     uploading.value = true;
     try {
-      await uploadAvatar(selectedFile.value);
+      await uploadAvatar(selectedFile.value, client);
       cancelAvatar();
       if (await refreshCurrentUser(user)) notify.success('头像已更新。');
     } catch (error) {

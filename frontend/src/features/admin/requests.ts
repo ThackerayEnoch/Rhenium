@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { useNotify } from '@/shared/notify';
 import { hasAdminPermission } from './access';
@@ -17,6 +17,7 @@ export function useAdminError() {
   const router = useRouter();
 
   return (reason: unknown) => {
+    if (isAuthHandled(reason)) return '';
     if (reason instanceof ApiError) {
       if (reason.status === 401 && auth.state.status === 'authenticated') {
         auth.invalidateSession();
@@ -65,10 +66,10 @@ export function useAdminQuery<T>(
         return true;
       }
     } catch (reason) {
-      if (request === sequence) {
+      if (request === sequence && !isAuthHandled(reason)) {
         data.value = undefined;
         error.value = message(reason);
-        if (notifyError) notify.error(error.value);
+        if (notifyError && error.value) notify.error(error.value);
       }
     } finally {
       if (request === sequence) loading.value = false;
@@ -114,9 +115,9 @@ export function useAdminAction({ notifyError = true }: AdminRequestOptions = {})
       await action();
       return request === sequence;
     } catch (reason) {
-      if (request === sequence) {
+      if (request === sequence && !isAuthHandled(reason)) {
         error.value = message(reason);
-        if (notifyError) notify.error(error.value);
+        if (notifyError && error.value) notify.error(error.value);
       }
       return false;
     } finally {

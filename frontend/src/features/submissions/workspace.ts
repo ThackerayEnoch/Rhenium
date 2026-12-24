@@ -1,6 +1,7 @@
+import { apiClient, type ApiClient } from '@/api/client';
 import { computed, inject, shallowReactive, watch, type InjectionKey } from 'vue';
 import type { EditorState } from '@codemirror/state';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import type { AuthSession } from '@/features/auth/session';
 import { rejectSubmissionPolicy, submissionPolicyStatus } from '@/features/policy/queries';
 import { submitCode, type Language, type SubmissionStatus } from './api';
@@ -44,7 +45,7 @@ function submissionError(error: unknown) {
   }
 }
 
-export function createSubmissionWorkspace(auth: AuthSession) {
+export function createSubmissionWorkspace(auth: AuthSession, client: ApiClient = apiClient) {
   const drafts = shallowReactive(new Map<string, Draft>());
   const activeUser = computed(() =>
     auth.state.status === 'authenticated' ? auth.state.user?.id : undefined,
@@ -95,21 +96,24 @@ export function createSubmissionWorkspace(auth: AuthSession) {
     draft.submitting = true;
     draft.error = undefined;
     try {
-      const { submit_id, status } = await submitCode({
-        problem_id: problemId,
-        contest_id: contestId,
-        language_id: language.id,
-        code: draft.code,
-      });
+      const { submit_id, status } = await submitCode(
+        {
+          problem_id: problemId,
+          contest_id: contestId,
+          language_id: language.id,
+          code: draft.code,
+        },
+        client,
+      );
       if (drafts.get(key) !== draft) return;
       draft.result = undefined;
       draft.resultOpen = false;
       draft.result = { submit_id, status };
       draft.resultOpen = true;
     } catch (error) {
-      if (drafts.get(key) !== draft) return;
+      if (drafts.get(key) !== draft || isAuthHandled(error)) return;
       if (error instanceof ApiError && error.status === 403 && error.code === 'FEATURE_DISABLED') {
-        void rejectSubmissionPolicy(auth);
+        void rejectSubmissionPolicy(auth, client);
       }
       draft.error = submissionError(error);
     } finally {

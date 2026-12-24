@@ -1,7 +1,8 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ApiError, apiErrorMessage } from '@/api/errors';
+import { ApiError, apiErrorMessage, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { getLineup } from '@/features/contests/api';
 import { getProblem } from '@/features/problems/api';
@@ -10,6 +11,7 @@ import { getSubmission, type SubmissionDetail } from './api';
 import { isJudging, positiveId, useSubmissionPolling } from './progress';
 
 export function useSubmissionDetail() {
+  const client = useApiClient();
   const route = useRoute();
   const notify = useNotify();
   const auth = useAuthSession();
@@ -26,6 +28,7 @@ export function useSubmissionDetail() {
   let labelVersion = 0;
 
   function showError(reason: unknown) {
+    if (isAuthHandled(reason)) return;
     labelVersion += 1;
     if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
       failure.value = 'forbidden';
@@ -77,7 +80,7 @@ export function useSubmissionDetail() {
         notify.error('提交记录不存在。');
         return;
       }
-      const record = await getSubmission(id);
+      const record = await getSubmission(id, client);
       if (request !== version) return;
       submission.value = record;
       poll.retry();
@@ -92,14 +95,14 @@ export function useSubmissionDetail() {
   async function loadLabels(record: SubmissionDetail, request: number) {
     const problemRequest =
       record.contest_id == null
-        ? getProblem(record.problem_id)
-        : getLineup(record.contest_id).then((rows) => {
+        ? getProblem(record.problem_id, client)
+        : getLineup(record.contest_id, client).then((rows) => {
             const row = rows.find(({ problem_id }) => problem_id === record.problem_id);
             return row ? { title: row.title, contestSequence: row.display_seq } : undefined;
           });
     const [problemResult, userResult] = await Promise.allSettled([
       problemRequest,
-      getPublicProfile(record.user_id),
+      getPublicProfile(record.user_id, client),
     ]);
     if (request !== labelVersion || submission.value?.submit_id !== record.submit_id) return;
     if (problemResult.status === 'fulfilled') problem.value = problemResult.value;

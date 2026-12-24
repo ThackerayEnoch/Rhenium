@@ -1,7 +1,8 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { useFeaturePolicy } from '@/features/policy/queries';
 import { getPublicProfile } from '@/features/portal/api';
@@ -17,6 +18,7 @@ import type { IssueDetail, IssueUpdate } from './api';
 import { useIssueImages } from './images';
 
 export function useIssueDetail() {
+  const client = useApiClient();
   const route = useRoute();
   const auth = useAuthSession();
   const featurePolicy = useFeaturePolicy();
@@ -76,9 +78,10 @@ export function useIssueDetail() {
     loading.value = true;
     failure.value = undefined;
     try {
-      const detail = await getIssue(issueId);
+      const detail = await getIssue(issueId, client);
       if (current === scope) issue.value = detail;
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (current !== scope) return;
       issue.value = undefined;
       failure.value = reason instanceof ApiError && reason.status === 404 ? 'missing' : 'network';
@@ -119,7 +122,7 @@ export function useIssueDetail() {
         if (authors.value.has(userId)) continue;
         let nickname = '';
         try {
-          nickname = (await getPublicProfile(userId)).nickname || '';
+          nickname = (await getPublicProfile(userId, client)).nickname || '';
         } catch {
           // The public profile may no longer be available.
         }
@@ -143,6 +146,7 @@ export function useIssueDetail() {
     try {
       return (await action(issueId, isCurrent)) && isCurrent();
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (
         reason instanceof ApiError &&
         reason.status === 403 &&
@@ -172,7 +176,7 @@ export function useIssueDetail() {
       return Promise.resolve(false);
     }
     return run(async (issueId, isCurrent) => {
-      const updated = await updateIssue(issueId, body);
+      const updated = await updateIssue(issueId, body, client);
       if (isCurrent() && issue.value) issue.value = { ...updated, comments: issue.value.comments };
       return true;
     }, '无法更新反馈，请检查输入并重试。');
@@ -181,7 +185,7 @@ export function useIssueDetail() {
   function remove() {
     if (!manage.value) return Promise.resolve(false);
     return run(async (issueId) => {
-      await deleteIssue(issueId);
+      await deleteIssue(issueId, client);
       return true;
     }, '删除反馈失败，请重试。');
   }
@@ -189,7 +193,7 @@ export function useIssueDetail() {
   function removeComment(commentId: number) {
     if (!manage.value) return Promise.resolve(false);
     return run(async (issueId, isCurrent) => {
-      await deleteIssueComment(issueId, commentId);
+      await deleteIssueComment(issueId, commentId, client);
       if (isCurrent() && issue.value) {
         const comments = issue.value.comments.filter(({ id }) => id !== commentId);
         issue.value = { ...issue.value, comments, comment_count: comments.length };
@@ -221,7 +225,7 @@ export function useIssueDetail() {
         return false;
       }
       if (!(await images.upload(newComment)) || !isCurrent()) return false;
-      const comment = await commentOnIssue(issueId, newComment.value);
+      const comment = await commentOnIssue(issueId, newComment.value, client);
       if (isCurrent() && issue.value) {
         const comments = [...issue.value.comments, comment];
         issue.value = { ...issue.value, comments, comment_count: comments.length };

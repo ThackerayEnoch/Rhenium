@@ -1,3 +1,4 @@
+import { apiClient } from '@/api/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -135,7 +136,13 @@ it.each([false, true])(
     await nextTick();
     button('确认')?.click();
     await vi.waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith(1, 10, inputFile, both ? outputFile : null),
+      expect(mocks.replace).toHaveBeenCalledWith(
+        1,
+        10,
+        inputFile,
+        both ? outputFile : null,
+        apiClient,
+      ),
     );
   },
 );
@@ -147,16 +154,16 @@ it('uses the same complete permutation endpoint for button controls and natural 
   await mount();
   button('下移', root)?.click();
   await vi.waitFor(() => expect(root.querySelector('tbody tr')?.textContent).toContain('2.in'));
-  expect(mocks.reorder).toHaveBeenLastCalledWith(1, { case_ids: [2, 10, 1] });
+  expect(mocks.reorder).toHaveBeenLastCalledWith(1, { case_ids: [2, 10, 1] }, apiClient);
 
   const middle = root.querySelectorAll('tbody tr')[1]!;
   button('上移', middle)?.click();
   await vi.waitFor(() => expect(root.querySelector('tbody tr')?.textContent).toContain('10.in'));
-  expect(mocks.reorder).toHaveBeenLastCalledWith(1, { case_ids: [10, 2, 1] });
+  expect(mocks.reorder).toHaveBeenLastCalledWith(1, { case_ids: [10, 2, 1] }, apiClient);
 
   button('按名称自然排序', root)?.click();
   await vi.waitFor(() => expect(root.querySelector('tbody tr')?.textContent).toContain('1.in'));
-  expect(mocks.reorder).toHaveBeenLastCalledWith(1, { case_ids: [1, 2, 10] });
+  expect(mocks.reorder).toHaveBeenLastCalledWith(1, { case_ids: [1, 2, 10] }, apiClient);
 });
 
 it('locks order-dependent actions until retry reads the committed order without repeating the PUT', async () => {
@@ -180,7 +187,7 @@ it('locks order-dependent actions until retry reads the committed order without 
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(mocks.create).not.toHaveBeenCalled();
   expect(mocks.list).toHaveBeenCalledTimes(2);
-  expect(mocks.reorder).toHaveBeenCalledExactlyOnceWith(1, { case_ids: [2, 10, 1] });
+  expect(mocks.reorder).toHaveBeenCalledExactlyOnceWith(1, { case_ids: [2, 10, 1] }, apiClient);
 
   button('重试刷新', root)!.click();
   await vi.waitFor(() => expect(button('创建测试点', root)?.disabled).toBe(false));

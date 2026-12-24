@@ -1,4 +1,4 @@
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
 import type { components } from '@/api/generated/schema';
 import { safeSiteImage } from '@/features/site/presentation';
@@ -14,11 +14,16 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 
-export async function listSettings() {
-  return required(unwrap(await apiClient.GET('/api/admin/system-configs', { cache: 'no-store' })));
+export async function listSettings(client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/system-configs', { cache: 'no-store' })));
 }
 
-export async function saveSetting(key: SettingsKey, value: SettingsValue, revision: string) {
+export async function saveSetting(
+  key: SettingsKey,
+  value: SettingsValue,
+  revision: string,
+  client: ApiClient = apiClient,
+) {
   const body: WriteRequest = {
     // Utoipa's open JSON object is generated as Record<string, never>.
     // The group editor receives and validates only the exported managed value schemas.
@@ -27,7 +32,7 @@ export async function saveSetting(key: SettingsKey, value: SettingsValue, revisi
   };
   const result = required(
     unwrap(
-      await apiClient.PUT('/api/admin/system-configs/{key}', { params: { path: { key } }, body }),
+      await client.PUT('/api/admin/system-configs/{key}', { params: { path: { key } }, body }),
     ),
   );
   if (result.key !== key) throw new Error('配置保存响应与请求键不匹配');
@@ -36,10 +41,10 @@ export async function saveSetting(key: SettingsKey, value: SettingsValue, revisi
     : { kind: 'receipt' as const, key: result.key };
 }
 
-export async function uploadBanner(file: File) {
+export async function uploadBanner(file: File, client: ApiClient = apiClient) {
   const result = required(
     unwrap(
-      await apiClient.POST('/api/admin/uploads/site', {
+      await client.POST('/api/admin/uploads/site', {
         body: { file: file.name },
         bodySerializer: () => {
           const form = new FormData();

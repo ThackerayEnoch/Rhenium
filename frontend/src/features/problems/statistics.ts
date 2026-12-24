@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { onScopeDispose, shallowRef, watch } from 'vue';
 import { getContestProblemStatistics } from '@/features/contests/api';
 import { getProblemStatistics } from './api';
@@ -48,18 +49,20 @@ export function useProblemStatistics(
   contestId: () => number | undefined,
   visible: () => boolean,
 ) {
+  const client = useApiClient();
   return useStatisticsPolling(
     () => (visible() ? `${contestId() ?? 'practice'}:${problemId()}` : undefined),
     async () => {
       const id = problemId();
       const contest = contestId();
-      if (contest === undefined) return getProblemStatistics(id);
-      const rows = await getContestProblemStatistics(contest);
+      if (contest === undefined) return getProblemStatistics(id, client);
+      const rows = await getContestProblemStatistics(contest, client);
       return rows.find((row) => row.problem_id === id);
     },
   );
 }
 
 export function useContestStatistics(contestId: () => number | undefined) {
-  return useStatisticsPolling(contestId, getContestProblemStatistics);
+  const client = useApiClient();
+  return useStatisticsPolling(contestId, (id) => getContestProblemStatistics(id, client));
 }

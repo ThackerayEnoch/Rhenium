@@ -3,9 +3,11 @@ import { onMounted, onScopeDispose, watch } from 'vue';
 import { useToast } from 'primevue/usetoast';
 import type { ToastMessageOptions } from 'primevue/toast';
 import { useAuthSession } from '@/features/auth/injection';
+import { useToastGroup } from '@/shared/notify';
 
 const auth = useAuthSession();
 const toast = useToast();
+const group = useToastGroup();
 let restoreMsg: ToastMessageOptions | undefined;
 let logoutMsg: ToastMessageOptions | undefined;
 
@@ -15,6 +17,7 @@ onMounted(() => {
     (status) => {
       if (status === 'error' && !restoreMsg) {
         restoreMsg = {
+          group,
           data: { kind: 'session-restore' },
           severity: 'warn',
           summary: '无法确认登录状态',
@@ -34,6 +37,7 @@ onMounted(() => {
     (unconfirmed) => {
       if (unconfirmed) {
         logoutMsg = {
+          group,
           data: { kind: 'session-logout' },
           severity: 'warn',
           summary: '服务端会话撤销未确认',

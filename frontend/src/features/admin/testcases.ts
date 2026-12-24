@@ -1,6 +1,7 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import {
   createTestcase,
   deleteTestcase,
@@ -18,7 +19,6 @@ import {
 import { useAdminAction, useAdminError, useAdminQuery } from './requests';
 
 const inlineLimit = 1024 * 1024;
-
 const encoder = new TextEncoder();
 
 function compareBytes(left: string, right: string) {
@@ -100,16 +100,17 @@ function downloadBlob(data: Blob, filename: string) {
 }
 
 export function useTestcases(id: Ref<number | undefined>) {
+  const client = useApiClient();
   const notify = useNotify();
   const selected = ref<Testcase[]>([]);
   const request = useAdminQuery(async () => {
     if (!id.value) throw new ApiError(404, 'PROBLEM_NOT_FOUND');
-    return listTestcases(id.value);
+    return listTestcases(id.value, client);
   });
   const target = shallowRef<Testcase>();
   const preview = useAdminQuery(async () => {
     if (!id.value || !target.value) throw new ApiError(404, 'PROBLEM_TESTCASE_MISSING');
-    return getTestcase(id.value, target.value.id);
+    return getTestcase(id.value, target.value.id, client);
   });
   const action = useAdminAction();
   const download = useAdminAction();
@@ -161,16 +162,15 @@ export function useTestcases(id: Ref<number | undefined>) {
 
     const visit = problemVisit;
     reordering.value = true;
-    // Advance the query sequence so a read started before the write cannot publish.
     request.reset(rows.value);
     try {
-      const ordered = await reorderTestcases(problemId, { case_ids: caseIds });
+      const ordered = await reorderTestcases(problemId, { case_ids: caseIds }, client);
       if (visit !== problemVisit) return;
       request.reset(ordered);
       retainSelection();
       notify.success('测试点顺序已更新。');
     } catch (reason) {
-      if (visit !== problemVisit) return;
+      if (visit !== problemVisit || isAuthHandled(reason)) return;
       reorderNeedsRefresh.value = true;
       if (definiteFailure(reason)) notify.error(handleError(reason));
       else {
@@ -183,7 +183,6 @@ export function useTestcases(id: Ref<number | undefined>) {
     }
     if (visit === problemVisit && reorderNeedsRefresh.value) await refresh();
   }
-
   function moveCase(index: number, offset: -1 | 1) {
     if (!canReorder.value) return;
     const ordered = rows.value.map((row) => row.id);
@@ -229,7 +228,7 @@ export function useTestcases(id: Ref<number | undefined>) {
           : undefined,
     };
     if (Object.values(body).every((value) => value === undefined)) return true;
-    const saved = await action.run(() => updateTestcase(problemId, row.id, body));
+    const saved = await action.run(() => updateTestcase(problemId, row.id, body, client));
     if (visit !== problemVisit) return false;
     if (saved) {
       notify.success('测试点已保存。');
@@ -243,12 +242,16 @@ export function useTestcases(id: Ref<number | undefined>) {
     if (!problemId || !orderReady.value) return false;
     const visit = problemVisit;
     const saved = await action.run(() =>
-      createTestcase(problemId, {
-        input_content: input,
-        output_content: output,
-        sort_order: sort,
-        is_enabled: enabled,
-      }),
+      createTestcase(
+        problemId,
+        {
+          input_content: input,
+          output_content: output,
+          sort_order: sort,
+          is_enabled: enabled,
+        },
+        client,
+      ),
     );
     if (visit !== problemVisit) return false;
     if (saved) {
@@ -262,7 +265,9 @@ export function useTestcases(id: Ref<number | undefined>) {
     const problemId = id.value;
     if (!problemId || reordering.value || (!input && !output)) return false;
     const visit = problemVisit;
-    const saved = await action.run(() => replaceTestcaseFiles(problemId, row.id, input, output));
+    const saved = await action.run(() =>
+      replaceTestcaseFiles(problemId, row.id, input, output, client),
+    );
     if (visit !== problemVisit) return false;
     if (saved) {
       notify.success('测试点已保存。');
@@ -279,14 +284,15 @@ export function useTestcases(id: Ref<number | undefined>) {
     const confirmed = new Set<number>();
     const failed: number[] = [];
     let uncertain = false;
-    await action.run(async () => {
+    const completed = await action.run(async () => {
       for (const testcase of cases) {
         if (visit !== problemVisit) break;
         try {
-          await deleteTestcase(problemId, testcase.id);
+          await deleteTestcase(problemId, testcase.id, client);
           confirmed.add(testcase.id);
         } catch (reason) {
           if (visit !== problemVisit) return;
+          if (isAuthHandled(reason)) throw reason;
           failed.push(testcase.id);
           if (!definiteFailure(reason)) {
             handleError(reason);
@@ -296,7 +302,7 @@ export function useTestcases(id: Ref<number | undefined>) {
         }
       }
     });
-    if (visit !== problemVisit) return;
+    if (visit !== problemVisit || !completed) return;
     selected.value = cases.filter((row) => !confirmed.has(row.id));
     await refresh();
     if (visit !== problemVisit) return;
@@ -306,12 +312,11 @@ export function useTestcases(id: Ref<number | undefined>) {
     if (failed.length) notify.warn(summary);
     else notify.success(summary);
   }
-
   async function readFile(row: Testcase, side: 'in' | 'out') {
     const problemId = id.value;
     if (!problemId) return;
     await download.run(async () => {
-      const blob = await downloadTestcase(problemId, row.id, side);
+      const blob = await downloadTestcase(problemId, row.id, side, client);
       downloadBlob(
         blob,
         (side === 'in' ? row.input_file : row.output_file).split(/[\\/]/).pop() ??
@@ -324,7 +329,7 @@ export function useTestcases(id: Ref<number | undefined>) {
     const problemId = id.value;
     if (!problemId) return;
     await download.run(async () => {
-      const blob = await exportTestcases(problemId);
+      const blob = await exportTestcases(problemId, client);
       downloadBlob(blob, `problem-${problemId}-testcases.zip`);
     });
   }
@@ -350,9 +355,10 @@ export function useTestcases(id: Ref<number | undefined>) {
       let uncertain = false;
       const saved = await action.run(async () => {
         try {
-          await uploadTestcaseZip(problemId, mode, file);
+          await uploadTestcaseZip(problemId, mode, file, client);
         } catch (reason) {
           if (visit !== problemVisit) return;
+          if (isAuthHandled(reason)) throw reason;
           uncertain = !definiteFailure(reason);
           if (!uncertain) throw reason;
           handleError(reason);
@@ -368,7 +374,6 @@ export function useTestcases(id: Ref<number | undefined>) {
       if (visit === problemVisit) uploadNeedsRefresh.value = uncertain;
       return;
     }
-
     let pairs: ReturnType<typeof testcasePairs>;
     try {
       pairs = testcasePairs(files);
@@ -380,7 +385,7 @@ export function useTestcases(id: Ref<number | undefined>) {
     let sort = nextSortOrder();
     const failed: string[] = [];
     let done = 0;
-    await action.run(async () => {
+    const completed = await action.run(async () => {
       for (const { input, output } of pairs) {
         if (visit !== problemVisit) break;
         let inputText: string;
@@ -395,19 +400,24 @@ export function useTestcases(id: Ref<number | undefined>) {
         }
         if (visit !== problemVisit) break;
         try {
-          await createTestcase(problemId, {
-            input_content: inputText,
-            output_content: outputText,
-            input_file: input.name,
-            output_file: output.name,
-            sort_order: sort,
-            is_enabled: true,
-          });
+          await createTestcase(
+            problemId,
+            {
+              input_content: inputText,
+              output_content: outputText,
+              input_file: input.name,
+              output_file: output.name,
+              sort_order: sort,
+              is_enabled: true,
+            },
+            client,
+          );
           sort += 1;
           if (visit === problemVisit)
             completedFiles.value = [...completedFiles.value, input, output];
         } catch (reason) {
           if (visit !== problemVisit) return;
+          if (isAuthHandled(reason)) throw reason;
           failed.push(input.name);
           if (!definiteFailure(reason)) {
             uploadNeedsRefresh.value = true;
@@ -419,7 +429,7 @@ export function useTestcases(id: Ref<number | undefined>) {
         if (visit === problemVisit) uploadProgress.value = Math.round((100 * done) / pairs.length);
       }
     });
-    if (visit !== problemVisit) return;
+    if (visit !== problemVisit || !completed) return;
     if (failed.length) {
       notify.error(
         `失败或未确认：${failed.join('、')}。`,

@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
@@ -11,11 +12,12 @@ import {
 } from './noticesApi';
 
 export function useAdminNotices() {
+  const client = useApiClient();
   const notify = useNotify();
   const actor = useAdminActor();
   const page = ref(1);
   const pageSize = 10;
-  const rows = useAdminQuery(() => listAdminNotices(page.value, pageSize));
+  const rows = useAdminQuery(() => listAdminNotices(page.value, pageSize, client));
   const action = useAdminAction();
   const canManage = computed(() => actor.permits('notice:manage'));
 
@@ -29,7 +31,7 @@ export function useAdminNotices() {
 
   async function create(body: NoticeCreate) {
     if (!canManage.value || action.busy.value) return false;
-    const saved = await action.run(() => createAdminNotice(body));
+    const saved = await action.run(() => createAdminNotice(body, client));
     if (saved) {
       notify.success('公告已保存。');
       await rows.load();
@@ -39,7 +41,7 @@ export function useAdminNotices() {
 
   async function update(id: number, body: NoticeUpdate) {
     if (!canManage.value || action.busy.value) return false;
-    const saved = await action.run(() => updateAdminNotice(id, body));
+    const saved = await action.run(() => updateAdminNotice(id, body, client));
     if (saved) {
       notify.success('公告已保存。');
       await rows.load();
@@ -49,7 +51,7 @@ export function useAdminNotices() {
 
   async function remove(id: number) {
     if (!canManage.value || action.busy.value) return false;
-    const saved = await action.run(() => deleteAdminNotice(id));
+    const saved = await action.run(() => deleteAdminNotice(id, client));
     if (saved) notify.success('公告已删除。');
     if (saved && page.value > 1 && rows.data.value?.items.length === 1) page.value -= 1;
     else if (saved) await rows.load();

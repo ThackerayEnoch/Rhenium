@@ -1,12 +1,18 @@
-import { nextTick } from 'vue';
+import { inject, nextTick, type InjectionKey } from 'vue';
 import { useToast } from 'primevue/usetoast';
 
 const life = { success: 3000, info: 3500, warn: 4500, error: 5500 };
 const duplicateWindow = 500;
 const recentByService = new WeakMap<ReturnType<typeof useToast>, Map<string, number>>();
+export const toastGroupKey: InjectionKey<string> = Symbol('rhenium-toast-group');
+
+export function useToastGroup() {
+  return inject(toastGroupKey, undefined);
+}
 
 export function useNotify() {
   const toast = useToast();
+  const group = useToastGroup();
   const recent = recentByService.get(toast) ?? new Map<string, number>();
   recentByService.set(toast, recent);
 
@@ -20,7 +26,9 @@ export function useNotify() {
     recent.set(key, now);
 
     // Allow the root Toast to mount before messages raised during page setup.
-    void nextTick(() => toast.add({ severity, summary: message, detail, life: life[severity] }));
+    void nextTick(() =>
+      toast.add({ group, severity, summary: message, detail, life: life[severity] }),
+    );
   }
 
   return {

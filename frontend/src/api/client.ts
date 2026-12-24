@@ -1,4 +1,5 @@
 import createClient, { type ClientOptions } from 'openapi-fetch';
+import { inject, type InjectionKey } from 'vue';
 import type { components, paths } from './generated/schema';
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE ?? '/api';
@@ -21,6 +22,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
 }
 
 export const apiClient = createApiClient();
+export type ApiClient = ReturnType<typeof createApiClient>;
+export const apiClientKey: InjectionKey<ApiClient> = Symbol('rhenium-api-client');
+
+export function useApiClient(): ApiClient {
+  return inject(apiClientKey, apiClient);
+}
 
 export function checkHealth(baseUrl = import.meta.env.VITE_API_ORIGIN ?? ''): Promise<Response> {
   return fetch(baseUrl ? new URL('/health', baseUrl) : '/health', {

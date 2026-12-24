@@ -1,10 +1,12 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
-import { apiErrorMessage } from '@/api/errors';
+import { apiErrorMessage, isAuthHandled } from '@/api/errors';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getRanking, type RankingPage as Ranking } from './api';
 
 export function useRanking() {
+  const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const rows = ref<Ranking['items']>([]);
@@ -27,7 +29,7 @@ export function useRanking() {
     loading.value = true;
     failed.value = false;
     try {
-      const result = await getRanking(requestedPage, pageSize);
+      const result = await getRanking(requestedPage, pageSize, client);
       if (!isCurrent()) return;
       rows.value = result.items;
       total.value = result.total;
@@ -37,6 +39,7 @@ export function useRanking() {
         });
       }
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (!isCurrent()) return;
       failed.value = true;
       notify.error(apiErrorMessage(reason, '排行榜加载失败。'));

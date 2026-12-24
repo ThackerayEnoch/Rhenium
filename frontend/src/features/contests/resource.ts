@@ -1,6 +1,6 @@
 import { useNotify } from '@/shared/notify';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 
 export function contestError(reason: unknown) {
@@ -48,7 +48,7 @@ export function useContestResource<T>(
       const result = await load();
       if (request === revision) data.value = result;
     } catch (error) {
-      if (request !== revision) return;
+      if (request !== revision || isAuthHandled(error)) return;
       failure.value = {
         status: error instanceof ApiError ? error.status : undefined,
         message: contestError(error),

@@ -27,6 +27,8 @@ async function mountTopBar(canManage = false) {
     routes: [
       ...[
         '/',
+        '/login',
+        '/register',
         '/problems',
         '/submissions',
         '/contests',
@@ -137,4 +139,14 @@ it('uses the avatar safely, falls back after an error and links directly to inli
   expect(menu?.textContent).toContain('@reader');
   expect(menu?.querySelector('a[href="/users/1?tab=security"]')?.textContent).toContain('安全设置');
   expect(menu?.textContent).not.toContain('个人资料');
+});
+
+it('offers no anonymous login or registration links in the account menu', async () => {
+  const { root, auth } = await mountTopBar();
+  auth.invalidateSession();
+  await nextTick();
+  root.querySelector<HTMLButtonElement>('[aria-controls="classic-account-menu"]')?.click();
+  await nextTick();
+  expect(root.querySelector('a[href="/login"], a[href="/register"]')).toBeNull();
+  expect(root.querySelector('#classic-account-menu')?.textContent).not.toMatch(/登录|注册/);
 });

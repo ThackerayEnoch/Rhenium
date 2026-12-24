@@ -1,17 +1,21 @@
+import { useApiClient } from '@/api/client';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { positiveId } from '@/features/submissions/progress';
 import { getContest, joinContest } from './api';
 import { contestError, useContestResource } from './resource';
 
 export function useContest() {
+  const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
   const id = computed(() => positiveId(route.params.contestId));
-  const overview = useContestResource(id, () => (id.value ? getContest(id.value) : undefined));
+  const overview = useContestResource(id, () =>
+    id.value ? getContest(id.value, client) : undefined,
+  );
   const password = ref('');
   const joining = ref(false);
   const joinFailure = ref('');
@@ -59,13 +63,14 @@ export function useContest() {
       await joinContest(
         contestId,
         overview.data.value?.has_password ? { password: password.value } : {},
+        client,
       );
       if (revision !== joinRevision) return;
       password.value = '';
       await overview.reload();
       return revision === joinRevision;
     } catch (reason) {
-      if (revision !== joinRevision) return;
+      if (revision !== joinRevision || isAuthHandled(reason)) return;
       if (reason instanceof ApiError && reason.code === 'CONTEST_ALREADY_REGISTERED') {
         password.value = '';
         await overview.reload();

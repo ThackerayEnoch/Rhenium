@@ -8,10 +8,12 @@ import IconField from 'primevue/iconfield';
 import InputIcon from 'primevue/inputicon';
 import InputText from 'primevue/inputtext';
 import { listPermissions, type Permission } from '@/features/admin/api';
+import { useApiClient } from '@/api/client';
 import { useAdminQuery } from '@/features/admin/requests';
 import { filterPermissions } from '@/features/admin/roles';
 
-const { data, loading, error, load } = useAdminQuery(listPermissions);
+const client = useApiClient();
+const { data, loading, error, load } = useAdminQuery(() => listPermissions(client));
 void load();
 const searchContext2 = ref('');
 const perms = computed(() => filterPermissions(data.value ?? [], searchContext2.value));

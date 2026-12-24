@@ -1,4 +1,5 @@
-import { apiErrorMessage } from '@/api/errors';
+import { useApiClient } from '@/api/client';
+import { apiErrorMessage, isAuthHandled } from '@/api/errors';
 import { useNotify } from '@/shared/notify';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -12,6 +13,7 @@ import {
 } from './state';
 
 export function useProblemCatalog() {
+  const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const rows = ref<ProblemListItem[]>([]);
@@ -34,7 +36,7 @@ export function useProblemCatalog() {
     loading.value = true;
     failed.value = false;
     try {
-      const result = await listProblems(query.value);
+      const result = await listProblems(query.value, client);
       if (version !== requestVersion) return;
       rows.value = result.items;
       total.value = result.total;
@@ -43,6 +45,7 @@ export function useProblemCatalog() {
         await router.replace({ query: problemRouteQuery({ ...query.value, page: lastPage }) });
       }
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (version === requestVersion) {
         failed.value = true;
         notify.error(apiErrorMessage(reason, '题目列表暂时无法加载。'));
@@ -56,8 +59,9 @@ export function useProblemCatalog() {
     tagsLoading.value = true;
     tagsFailed.value = false;
     try {
-      tags.value = await listProblemTags();
+      tags.value = await listProblemTags(undefined, client);
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       tagsFailed.value = true;
       notify.error(apiErrorMessage(reason, '标签加载失败。'));
     } finally {
@@ -94,18 +98,22 @@ export function useProblemCatalog() {
     const version = requestVersion;
     const activeQuery = query.value;
     try {
-      const first = await listProblems({ ...activeQuery, page: 1, page_size: 1 });
+      const first = await listProblems({ ...activeQuery, page: 1, page_size: 1 }, client);
       if (version !== requestVersion) return;
       const randomPage = randomProblemPage(first.total, PROBLEM_PAGE_SIZE);
       if (!randomPage) return;
-      const result = await listProblems({
-        ...activeQuery,
-        page: randomPage,
-        page_size: PROBLEM_PAGE_SIZE,
-      });
+      const result = await listProblems(
+        {
+          ...activeQuery,
+          page: randomPage,
+          page_size: PROBLEM_PAGE_SIZE,
+        },
+        client,
+      );
       const item = result.items[Math.floor(Math.random() * result.items.length)];
       if (version === requestVersion && item) await router.push(`/problems/${item.id}`);
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (version === requestVersion) {
         failed.value = true;
         notify.error(apiErrorMessage(reason, '题目列表暂时无法加载。'));

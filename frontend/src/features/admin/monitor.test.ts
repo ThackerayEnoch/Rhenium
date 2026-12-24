@@ -1,3 +1,4 @@
+import { apiClient } from '@/api/client';
 import ToastService from 'primevue/toastservice';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { createApp, h } from 'vue';
@@ -244,7 +245,7 @@ it('hides old local-day values at midnight and drops a response for the old time
   finishPreviousZone({ summary: { today_submissions: 9 } });
   await vi.advanceTimersByTimeAsync(0);
 
-  expect(monitorApi.getMonitorOverview).toHaveBeenLastCalledWith(480);
+  expect(monitorApi.getMonitorOverview).toHaveBeenLastCalledWith(480, apiClient);
   expect(dashboard.isToday.value).toBe(true);
   expect(dashboard.overview.data.value?.summary.today_submissions).toBe(0);
 });

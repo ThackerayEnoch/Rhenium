@@ -1,6 +1,7 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAdminActor, useAdminError } from './requests';
 import {
   getMonitorError,
@@ -22,6 +23,7 @@ function localCalendar() {
 }
 
 export function useAdminDashboard() {
+  const client = useApiClient();
   const actor = useAdminActor();
   const adminError = useAdminError();
   const notify = useNotify();
@@ -35,6 +37,7 @@ export function useAdminDashboard() {
   let interval: number | undefined;
 
   function reportError(reason: unknown) {
+    if (isAuthHandled(reason)) return '';
     if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
       deniedByServer.value = true;
       clear();
@@ -47,7 +50,7 @@ export function useAdminDashboard() {
   const overview = useMonitorResource(
     async () => {
       const window = calendar.value;
-      const data = await getMonitorOverview(window.offset);
+      const data = await getMonitorOverview(window.offset, client);
       updateCalendar();
       return { ...data, calendar: window };
     },
@@ -55,14 +58,22 @@ export function useAdminDashboard() {
     now,
     true,
   );
-  const system = useMonitorResource(getSystemHealth, reportError, now, true);
-  const errors = useMonitorResource(() => listMonitorErrors({ size: 50 }), reportError, now);
-  const operations = useMonitorResource(() => listOperationLogs({ size: 50 }), reportError, now);
-  const stuck = useMonitorResource(listStuckSubmissions, reportError, now);
+  const system = useMonitorResource(() => getSystemHealth(client), reportError, now, true);
+  const errors = useMonitorResource(
+    () => listMonitorErrors({ size: 50 }, client),
+    reportError,
+    now,
+  );
+  const operations = useMonitorResource(
+    () => listOperationLogs({ size: 50 }, client),
+    reportError,
+    now,
+  );
+  const stuck = useMonitorResource(() => listStuckSubmissions(client), reportError, now);
   const errorDetail = useMonitorResource(
     () => {
       if (typeof diagnostic.value !== 'number') throw new Error('No selected error');
-      return getMonitorError(diagnostic.value);
+      return getMonitorError(diagnostic.value, client);
     },
     reportError,
     now,

@@ -317,15 +317,11 @@ async function logout() {
                 <span v-else-if="auth.state.logoutPending" class="px-4 py-2 text-sm" role="status"
                   >正在退出…</span
                 >
-                <template v-else-if="auth.state.status === 'anonymous'">
-                  <RouterLink to="/login" :class="accountLinkClass" @click="closeAccountMenu()"
-                    >登录</RouterLink
-                  >
-                  <RouterLink to="/register" :class="accountLinkClass" @click="closeAccountMenu()"
-                    >注册</RouterLink
-                  >
-                </template>
-                <span v-else class="px-4 py-2 text-sm" role="status">
+                <span
+                  v-else-if="auth.state.status !== 'anonymous'"
+                  class="px-4 py-2 text-sm"
+                  role="status"
+                >
                   {{ auth.state.status === 'error' ? '会话状态未确认' : '正在确认会话…' }}
                 </span>
               </div>

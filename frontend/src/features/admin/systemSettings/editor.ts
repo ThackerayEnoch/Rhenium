@@ -1,5 +1,6 @@
+import { useApiClient } from '@/api/client';
 import { computed, onScopeDispose, reactive, ref, shallowReactive, watch } from 'vue';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { refreshSavedPolicy } from '@/features/policy/queries';
 import { refreshSitePresentation } from '@/features/site/sitePresentation';
@@ -33,6 +34,7 @@ function isDenied(reason: unknown): reason is ApiError {
 }
 
 export function useSettingsEditor() {
+  const client = useApiClient();
   const auth = useAuthSession();
   const actor = useAdminActor();
   const adminError = useAdminError();
@@ -124,7 +126,7 @@ export function useSettingsEditor() {
     loading.value = true;
     readError.value = '';
     try {
-      const rows = await listSettings();
+      const rows = await listSettings(client);
       if (requestAuthGen !== authGeneration) return;
       for (const { key } of settingsGroups) {
         const row = rows.find((entry) => entry.key === key);
@@ -132,6 +134,7 @@ export function useSettingsEditor() {
       }
       denied.value = false;
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (requestAuthGen !== authGeneration) return;
       if (isDenied(reason)) handleDenied(reason);
       else {
@@ -155,12 +158,13 @@ export function useSettingsEditor() {
 
   async function readConflict(key: SettingsKey, entry: GroupDraft, requestAuthGen: number) {
     try {
-      const rows = await listSettings();
+      const rows = await listSettings(client);
       if (requestAuthGen !== authGeneration) return;
       const latest = rows.find((row) => row.key === key);
       if (!latest) throw new Error('配置已不存在');
       groups[key] = { ...entry, latest, conflict: true, rereadFailed: false };
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (requestAuthGen !== authGeneration) return;
       if (isDenied(reason)) handleDenied(reason);
       else {
@@ -201,7 +205,7 @@ export function useSettingsEditor() {
     const requestAuthGen = authGeneration;
     busyGroups[key] = true;
     try {
-      const result = await saveSetting(key, target.value, target.row.revision);
+      const result = await saveSetting(key, target.value, target.row.revision, client);
       if (requestAuthGen !== authGeneration) return;
       if (result.kind === 'receipt') {
         invalidateAuthorization();
@@ -211,9 +215,11 @@ export function useSettingsEditor() {
         groups[key] = draftFrom(key, result.row);
         notify.success('设置已保存。');
       }
-      if (key === 'site.basic' || key === 'home.banners') void refreshSitePresentation(auth, true);
-      void refreshSavedPolicy(auth, key);
+      if (key === 'site.basic' || key === 'home.banners')
+        void refreshSitePresentation(auth, client, true);
+      void refreshSavedPolicy(auth, key, client);
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (requestAuthGen !== authGeneration) return;
       if (isDenied(reason)) {
         handleDenied(reason, reason.status === 403 ? '保存被拒绝。请检查权限后重新进入设置。' : '');
@@ -248,7 +254,7 @@ export function useSettingsEditor() {
     const requestAuthGen = authGeneration;
     busyGroups[key] = true;
     try {
-      const url = await uploadBanner(file);
+      const url = await uploadBanner(file, client);
       if (requestAuthGen !== authGeneration) return;
       groups[key] = {
         ...active,
@@ -260,6 +266,7 @@ export function useSettingsEditor() {
       };
       notify.success('图片已上传。保存设置后将在首页显示。');
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       if (requestAuthGen !== authGeneration) return;
       if (isDenied(reason)) handleDenied(reason);
       else notify.error(adminError(reason));

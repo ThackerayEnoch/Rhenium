@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
@@ -12,6 +13,7 @@ import {
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
 
 export function useAdminContestList() {
+  const client = useApiClient();
   const actor = useAdminActor();
   const scope = ref<AdminContestQuery['scope']>('mine');
   const keyword = ref('');
@@ -24,7 +26,7 @@ export function useAdminContestList() {
     keyword: submittedKeyword.value || undefined,
     scope: scope.value,
   }));
-  const rows = useAdminQuery(async () => listAdminContests(filters.value));
+  const rows = useAdminQuery(async () => listAdminContests(filters.value, client));
   const action = useAdminAction();
   const notify = useNotify();
   const canCreate = computed(() => actor.permits('contest:create'));
@@ -53,7 +55,7 @@ export function useAdminContestList() {
   async function toggleVisibility(row: AdminContest, visible: boolean) {
     if (action.busy.value || !row.can_edit_core) return;
     const completed = await action.run(async () => {
-      const current = await getAdminContest(row.id);
+      const current = await getAdminContest(row.id, client);
       if (!current.can_edit_core) throw new ApiError(403, 'PERM_RESOURCE_OWNERSHIP_REQUIRED');
       const body: ContestWrite = {
         access_mode: current.access_mode,
@@ -68,7 +70,7 @@ export function useAdminContestList() {
         start_time: current.start_time,
         title: current.title,
       };
-      await updateAdminContest(row.id, body);
+      await updateAdminContest(row.id, body, client);
     });
     if (completed) notify.success('比赛可见性已更新。');
     await rows.load();

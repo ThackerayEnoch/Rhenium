@@ -1,4 +1,4 @@
-import { apiClient } from '@/api/client';
+import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
 import type { components, operations } from '@/api/generated/schema';
 
@@ -15,74 +15,94 @@ function required<T>(data: T | null | undefined): T {
   return data;
 }
 
-export async function listAdminContests(query: AdminContestQuery) {
-  return required(unwrap(await apiClient.GET('/api/admin/contests', { params: { query } })));
+export async function listAdminContests(query: AdminContestQuery, client: ApiClient = apiClient) {
+  return required(unwrap(await client.GET('/api/admin/contests', { params: { query } })));
 }
 
-export async function getAdminContest(id: number) {
+export async function getAdminContest(id: number, client: ApiClient = apiClient) {
   return required(
-    unwrap(await apiClient.GET('/api/admin/contests/{id}', { params: { path: { id } } })),
+    unwrap(await client.GET('/api/admin/contests/{id}', { params: { path: { id } } })),
   );
 }
 
-export async function createAdminContest(body: ContestCreate) {
-  return required(unwrap(await apiClient.POST('/api/admin/contests', { body })));
+export async function createAdminContest(body: ContestCreate, client: ApiClient = apiClient) {
+  return required(unwrap(await client.POST('/api/admin/contests', { body })));
 }
 
-export async function updateAdminContest(id: number, body: ContestWrite) {
-  unwrap(await apiClient.PUT('/api/admin/contests/{id}', { params: { path: { id } }, body }));
+export async function updateAdminContest(
+  id: number,
+  body: ContestWrite,
+  client: ApiClient = apiClient,
+) {
+  unwrap(await client.PUT('/api/admin/contests/{id}', { params: { path: { id } }, body }));
 }
 
-export async function resolveContestUsers(body: Schemas['ResolveContestUsersRequest']) {
-  return required(unwrap(await apiClient.POST('/api/admin/contests/users/resolve', { body })));
+export async function resolveContestUsers(
+  body: Schemas['ResolveContestUsersRequest'],
+  client: ApiClient = apiClient,
+) {
+  return required(unwrap(await client.POST('/api/admin/contests/users/resolve', { body })));
 }
 
-export async function listContestParticipants(id: number) {
+export async function listContestParticipants(id: number, client: ApiClient = apiClient) {
   return required(
-    unwrap(
-      await apiClient.GET('/api/admin/contests/{id}/participants', { params: { path: { id } } }),
-    ),
+    unwrap(await client.GET('/api/admin/contests/{id}/participants', { params: { path: { id } } })),
   );
 }
 
-export async function addContestParticipants(id: number, user_ids: number[]) {
+export async function addContestParticipants(
+  id: number,
+  user_ids: number[],
+  client: ApiClient = apiClient,
+) {
   unwrap(
-    await apiClient.POST('/api/admin/contests/{id}/participants', {
+    await client.POST('/api/admin/contests/{id}/participants', {
       params: { path: { id } },
       body: { user_ids },
     }),
   );
 }
 
-export async function removeContestParticipant(id: number, userId: number) {
+export async function removeContestParticipant(
+  id: number,
+  userId: number,
+  client: ApiClient = apiClient,
+) {
   unwrap(
-    await apiClient.DELETE('/api/admin/contests/{id}/participants/{user_id}', {
+    await client.DELETE('/api/admin/contests/{id}/participants/{user_id}', {
       params: { path: { id, user_id: userId } },
     }),
   );
 }
 
-export async function replaceContestCollaborators(id: number, user_ids: number[]) {
+export async function replaceContestCollaborators(
+  id: number,
+  user_ids: number[],
+  client: ApiClient = apiClient,
+) {
   unwrap(
-    await apiClient.PUT('/api/admin/contests/{id}/collaborators', {
+    await client.PUT('/api/admin/contests/{id}/collaborators', {
       params: { path: { id } },
       body: { user_ids },
     }),
   );
 }
 
-export async function getContestStatistics(id: number) {
+export async function getContestStatistics(id: number, client: ApiClient = apiClient) {
   return required(
-    unwrap(
-      await apiClient.GET('/api/admin/contests/{id}/statistics', { params: { path: { id } } }),
-    ),
+    unwrap(await client.GET('/api/admin/contests/{id}/statistics', { params: { path: { id } } })),
   );
 }
 
-export async function getContestStudentStatistics(id: number, page: number, pageSize: number) {
+export async function getContestStudentStatistics(
+  id: number,
+  page: number,
+  pageSize: number,
+  client: ApiClient = apiClient,
+) {
   return required(
     unwrap(
-      await apiClient.GET('/api/admin/contests/{id}/statistics/students', {
+      await client.GET('/api/admin/contests/{id}/statistics/students', {
         params: { path: { id }, query: { page, page_size: pageSize } },
         cache: 'no-store',
       }),
@@ -90,10 +110,10 @@ export async function getContestStudentStatistics(id: number, page: number, page
   );
 }
 
-export async function uploadContestImage(file: File) {
+export async function uploadContestImage(file: File, client: ApiClient = apiClient) {
   return required(
     unwrap(
-      await apiClient.POST('/api/admin/uploads/contest', {
+      await client.POST('/api/admin/uploads/contest', {
         body: { file: file.name },
         bodySerializer: () => {
           const form = new FormData();

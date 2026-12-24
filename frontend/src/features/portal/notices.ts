@@ -1,10 +1,12 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ApiError, apiErrorMessage } from '@/api/errors';
+import { ApiError, apiErrorMessage, isAuthHandled } from '@/api/errors';
 import { getNotice, listNotices, type Notice } from './api';
 
 export function useHomeNotices() {
+  const client = useApiClient();
   const notices = ref<Notice[]>([]);
   const loading = ref(true);
   const failed = ref(false);
@@ -14,9 +16,10 @@ export function useHomeNotices() {
     loading.value = true;
     failed.value = false;
     try {
-      const result = await listNotices(1, 5);
+      const result = await listNotices(1, 5, client);
       notices.value = result.items;
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       failed.value = true;
       notify.error(apiErrorMessage(reason, '公告加载失败。'));
     } finally {
@@ -48,6 +51,7 @@ export function formatNoticeDate(value: string) {
 }
 
 export function useNoticeDetails() {
+  const client = useApiClient();
   const route = useRoute();
   const notice = ref<Notice | null>(null);
   const history = ref<Notice[]>([]);
@@ -69,8 +73,9 @@ export function useNoticeDetails() {
     historyLoading.value = true;
     historyFailed.value = false;
     try {
-      history.value = (await listNotices(1, 50)).items;
+      history.value = (await listNotices(1, 50, client)).items;
     } catch (reason) {
+      if (isAuthHandled(reason)) return;
       historyFailed.value = true;
       notify.error(apiErrorMessage(reason, '历史公告加载失败。'));
     } finally {
@@ -89,8 +94,9 @@ export function useNoticeDetails() {
       return;
     }
     try {
-      notice.value = await getNotice(noticeId.value);
+      notice.value = await getNotice(noticeId.value, client);
     } catch (error) {
+      if (isAuthHandled(error)) return;
       if (error instanceof ApiError && error.status === 404) notFound.value = true;
       else failed.value = true;
       notify.error(apiErrorMessage(error, notFound.value ? '公告不存在。' : '公告加载失败。'));

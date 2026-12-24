@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthSession } from '@/features/auth/injection';
@@ -8,6 +9,7 @@ import { useContestResource } from './resource';
 export const contestPageSize = 30;
 
 export function useContestHall() {
+  const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
@@ -20,12 +22,15 @@ export function useContestHall() {
   const request = useContestResource(
     computed(() => route.fullPath),
     () =>
-      listContests({
-        page: page.value,
-        page_size: contestPageSize,
-        keyword: typeof route.query.keyword === 'string' ? route.query.keyword : undefined,
-        joined: joined.value || undefined,
-      }),
+      listContests(
+        {
+          page: page.value,
+          page_size: contestPageSize,
+          keyword: typeof route.query.keyword === 'string' ? route.query.keyword : undefined,
+          joined: joined.value || undefined,
+        },
+        client,
+      ),
   );
   watch(
     [() => route.fullPath, () => auth.state.user?.id],

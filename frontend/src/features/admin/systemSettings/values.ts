@@ -12,6 +12,7 @@ export type SettingsValue =
 export const registrationFlags = [
   { field: 'allow_register', label: '开放注册', defaultValue: true },
   { field: 'require_student_no', label: '注册时必填学号', defaultValue: false },
+  { field: 'allow_legacy_login', label: '允许通过旧系统登录', defaultValue: false },
 ] as const;
 export const featureFlags = [
   { field: 'allow_avatar_upload', label: '允许上传头像', defaultValue: true },
@@ -135,6 +136,7 @@ export function editableValue(key: SettingsKey, raw: unknown): SettingsValue {
       return {
         allow_register: flag(fields?.allow_register, true),
         require_student_no: flag(fields?.require_student_no, false),
+        allow_legacy_login: flag(fields?.allow_legacy_login, false),
       };
     case 'site.features':
       return {

@@ -102,7 +102,7 @@ describe('classic application foundation', () => {
     await mounted.auth.login({ username: 'alice', password: 'secret' });
     await mounted.router.push('/change-password');
     await nextTick();
-    expect(mounted.router.currentRoute.value.path).toBe('/change-password');
+    expect(mounted.router.currentRoute.value.fullPath).toBe('/users/1?tab=security');
   });
 
   it('renders the shell loading fallback before an asynchronous view is ready', async () => {

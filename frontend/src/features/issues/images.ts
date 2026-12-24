@@ -1,7 +1,8 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { onScopeDispose, ref } from 'vue';
 import { renderSafeMarkdown } from '@/features/portal/markdown';
-import { ApiError } from '@/api/errors';
+import { ApiError, isAuthHandled } from '@/api/errors';
 import { useFeaturePolicy } from '@/features/policy/queries';
 import { issueError, uploadIssueImage } from './api';
 
@@ -14,6 +15,7 @@ export function renderIssueMarkdown(source: string) {
 }
 
 export function useIssueImages() {
+  const client = useApiClient();
   const files = new Map<string, File>();
   const error = ref('');
   const notify = useNotify();
@@ -46,13 +48,14 @@ export function useIssueImages() {
     for (const [url, file] of referencedFiles(content.value)) {
       if (!content.value.includes(url)) continue;
       try {
-        const result = await uploadIssueImage(file);
+        const result = await uploadIssueImage(file, client);
         if (revision !== current) return false;
         if (!isIssueImage(result.url)) throw new Error('Unexpected issue image URL');
         content.value = content.value.replaceAll(url, result.url);
         URL.revokeObjectURL(url);
         files.delete(url);
       } catch (reason) {
+        if (isAuthHandled(reason)) return false;
         if (
           reason instanceof ApiError &&
           reason.status === 403 &&

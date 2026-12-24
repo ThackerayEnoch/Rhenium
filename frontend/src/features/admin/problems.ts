@@ -1,3 +1,4 @@
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
 import { computed, onMounted, ref } from 'vue';
 import { ApiError } from '@/api/errors';
@@ -61,6 +62,7 @@ export function problemWrite(detail: AdminProblem): ProblemWrite {
 }
 
 export function useAdminProblemList() {
+  const client = useApiClient();
   const notify = useNotify();
   const actor = useAdminActor();
   const canEdit = computed(() => canUpdateProblem(actor.user.value));
@@ -76,27 +78,30 @@ export function useAdminProblemList() {
   const page = ref(1);
   const size = 10;
   const request = useAdminQuery(() =>
-    listAdminProblems({
-      page: page.value,
-      page_size: size,
-      keyword: keyword.value.trim() || undefined,
-      visibility: visibility.value ?? undefined,
-      tag_id: tagId.value ?? undefined,
-      judge_mode: judgeMode.value ?? undefined,
-      created_by: own.value ? actor.user.value?.id : undefined,
-    }),
+    listAdminProblems(
+      {
+        page: page.value,
+        page_size: size,
+        keyword: keyword.value.trim() || undefined,
+        visibility: visibility.value ?? undefined,
+        tag_id: tagId.value ?? undefined,
+        judge_mode: judgeMode.value ?? undefined,
+        created_by: own.value ? actor.user.value?.id : undefined,
+      },
+      client,
+    ),
   );
-  const tags = useAdminQuery(() => listProblemTags());
+  const tags = useAdminQuery(() => listProblemTags(undefined, client));
   const change = useAdminAction();
 
   async function changeVisibility(row: AdminProblemRow, next: number) {
     if (!canEdit.value || next === row.visibility) return;
     const changed = await change.run(async () => {
-      const detail = await getAdminProblem(row.id);
+      const detail = await getAdminProblem(row.id, client);
       if (!canUpdateProblem(actor.user.value, detail.created_by)) {
         throw new ApiError(403, 'PERM_RESOURCE_OWNERSHIP_REQUIRED');
       }
-      await saveAdminProblem(row.id, { ...problemWrite(detail), visibility: next });
+      await saveAdminProblem(row.id, { ...problemWrite(detail), visibility: next }, client);
     });
     if (changed) notify.success('题目可见性已更新。');
     await request.load();
