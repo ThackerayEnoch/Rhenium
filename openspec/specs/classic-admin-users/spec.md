@@ -16,7 +16,7 @@ The classic administration entry MUST link to an implemented page available to t
 - **AND** a signed-in user without the required read or creation permission sees the forbidden surface
 
 ### Requirement: Administrative account actions respect existing authorization and credentials
-The interface MUST allow authorized listing, creation, lifecycle changes, and role actions using current contracts. Sensitive actions require confirmation; password reset MUST offer a zero-secret server-default confirmation mode requiring explicit admin confirmation. Spreadsheet import MUST integrate PrimeVue controls inside the upload card; account generation MUST offer random, fixed, uniform, and line-bound per-row manual modes with confirmed-only metadata copy/export.
+The interface MUST allow authorized listing, creation, lifecycle changes, and role actions with confirmation for sensitive actions, plus zero-secret server-default password reset. Spreadsheet import MUST integrate PrimeVue `DatePicker` and workbook modes (`RANDOM`, `OWNER_DEFAULT`, `CUSTOM_UNIFORM`) inside the upload card; account generation MUST use the legacy 3-column layout with strictly 3 modes (`随机生成`, `默认密码`, `手动输入`), clear zero-secret notice, and confirmed-only export.
 
 #### Scenario: Bulk creation generates a random initial value for each row
 - **WHEN** a permitted operator selects random mode and confirms a valid spreadsheet or account preview
@@ -28,8 +28,9 @@ The interface MUST allow authorized listing, creation, lifecycle changes, and ro
 - **THEN** the interface shows the real permissions and does not expose catalog mutations
 
 #### Scenario: The bulk workflow prepares a uniform value
-- **WHEN** a permitted operator chooses custom-uniform or the approved Owner-default mode
-- **THEN** the custom form masks the shared input or the browser submits only the fixed mode selection
+- **WHEN** a permitted operator chooses `CUSTOM_UNIFORM` or `OWNER_DEFAULT` on spreadsheet import, or `OWNER_DEFAULT` on the account generator
+- **THEN** spreadsheet `CUSTOM_UNIFORM` masks the shared input, and `OWNER_DEFAULT` on BOTH spreadsheet import and generator submits only the fixed mode selection with forced first change and zero browser secret
+- **AND** the generator exposes strictly `随机生成` / `默认密码` / `手动输入` (omitting `统一自定义`, clearing any prior uniform value on entry) and shows an empty disabled password box with an unambiguous non-secret notice in `默认密码` mode so operators never mistake notice text for the password
 - **AND** the preview exposes mode, expiry and first-change status without credential text
 
 #### Scenario: Per-row manual password mode validates rows without exposing credentials in preview
@@ -43,7 +44,7 @@ The interface MUST allow authorized listing, creation, lifecycle changes, and ro
 - **AND** clicking「确认修改」sends `reset_password_mode = OWNER_DEFAULT` once, canceling or switching target clears the state, and `INITIAL_PASSWORD_MODE_UNAVAILABLE` fails safely without modifying the user
 
 ### Requirement: Audit and IP strategy pages use the existing scoped queries
-The interface MUST expose login logs, online sessions (showing `nickname`, global `online_admin_count`, and clamped severity-colored TTL progress bars), and full-width per-user IP strategy management (single PrimeVue toolbar and compact 8-column table with version-checked inline view/edit/toggle/reset actions, no delete endpoint) through current permissions and paging. IP batches MUST present parsed results before submission.
+The interface MUST expose login logs, online sessions (`nickname`, `online_admin_count`, severity-colored TTL progress bars), and full-width IP strategy management (single horizontal desktop toolbar with ~25-char `InputGroup`, status `Select`, create, refresh; compact 8-column table with version-checked inline view/edit/toggle/reset actions, no delete endpoint) through current permissions and paging. IP batches MUST present parsed results before submission.
 
 #### Scenario: The IP strategy preview contains server errors
 - **WHEN** batch parsing reports invalid rows
@@ -52,6 +53,7 @@ The interface MUST expose login logs, online sessions (showing `nickname`, globa
 #### Scenario: Listing, selecting and modifying strategies honor independent permissions
 - **WHEN** a reader opens the page without write permission
 - **THEN** the reader can page, filter via PrimeVue Select, and inspect saved policies via inline view controls across the full admin width without write controls
+- **AND** at desktop widths the ~25-character search `InputGroup`, status `Select`, and available action buttons align on one horizontal row without clipping, wrapping cleanly on 390px viewports
 - **AND** broad user search is enabled only with `user:view:all`
 - **AND** a user with only `whitelist:manage` can reach the batch branch without the page firing read operations that require `whitelist:view`
 
@@ -65,27 +67,25 @@ The interface MUST expose login logs, online sessions (showing `nickname`, globa
 - **AND** request failure renders a retry action distinct from the empty state
 
 ### Requirement: The administrative user list provides all existing display fields
-The user list MUST use a PrimeVue `InputGroup` search bar and a PrimeVue-styled row detail dialog (`Avatar`, `Tag`, structured sections) exposing every `AdminUserDto` display field to `user:view:all` readers while preserving server search, pagination, and independent mutation guards.
+The user list MUST align its ~25-character PrimeVue `InputGroup` search bar and create button on one desktop row, style「详情」as a default solid PrimeVue `Button` matching sibling action buttons, and expose every `AdminUserDto` display field to `user:view:all` readers inside the PrimeVue detail dialog (`Avatar`, `Tag`, structured sections) while preserving server search, pagination, and independent mutation guards.
 
 #### Scenario: A reader inspects a populated row at a narrow viewport
-- **WHEN** a reader uses a 320-pixel or 375-pixel viewport or keyboard-only navigation to inspect a row with long values
+- **WHEN** a reader uses a 320-pixel or 375-pixel viewport or keyboard-only navigation to inspect a row with long values via the default PrimeVue「详情」button
 - **THEN** the reader can inspect id, username, nickname, email, student number, avatar URL, school, major, real name, signature, initialization, disabled state, expiry, creation, update and last successful login timestamps, and each role's name and code inside the PrimeVue-styled dialog
 - **AND** long values are readable without hover or page-wide horizontal scrolling and closing row details restores focus
 
 #### Scenario: The results contain missing values or the operator changes the search
-- **WHEN** a reader changes a query via the `InputGroup` search bar or inspects a record with absent profile values, avatar, roles, expiry or last successful login
+- **WHEN** a reader changes a query via the ~25-character `InputGroup` search bar (aligned on the same desktop row as the create button) or inspects a record with absent profile values, avatar, roles, expiry or last successful login
 - **THEN** search resets to the first server page and distinguishes empty results from loading or error
 - **AND** missing values have explicit accessible labels and text state distinguishes disabled, expired and first-change flags
 
 ### Requirement: Bulk expiration defaults use local calendar time
-
-Spreadsheet import MUST default to local midnight on the date four calendar years later. Account generation MUST default to the same local hour and minute on the next local day with seconds omitted. Confirmation MUST show the resolved local time and zone used to submit the UTC instant.
+Spreadsheet import and account generation MUST use PrimeVue `DatePicker` without verbose timezone strings in the main toolbar, validating raw manual input separately from the bound date model. Import MUST default to local midnight four calendar years later; generation MUST default to the next local day's same hour and minute with zero seconds. Confirmation MUST show the resolved local time and zone used to submit the UTC instant.
 
 #### Scenario: Calendar arithmetic crosses a leap day or clock change
-
 - **WHEN** the target month lacks the original date, or the default local time is ambiguous or missing
 - **THEN** the day clamps to month end, repeated times choose the earlier occurrence, and missing default times advance to the first valid minute with a visible notice
-- **AND** a nonexistent manually entered time requires correction, and retrying the confirmed draft keeps its resolved instant
+- **AND** a nonexistent or malformed manually entered time (such as `2100/02/29` or a DST gap) requires correction and blocks preview/submission without falling back to a prior default, explicit clear allows `null` only on import (blocking generation), the main toolbar omits the `Asia/Shanghai (UTC+08:00)` summary string while the confirmation dialog shows the resolved local time and zone, and retrying the confirmed draft keeps its resolved instant
 
 ### Requirement: Bulk results are transient and distinguish known outcomes
 
