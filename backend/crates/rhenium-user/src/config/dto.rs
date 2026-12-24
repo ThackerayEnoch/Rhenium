@@ -72,6 +72,9 @@ pub struct SiteBasic {
 pub struct RegistrationPolicy {
     pub allow_register: bool,
     pub require_student_no: bool,
+    #[serde(default)]
+    #[schema(required = true)]
+    pub allow_legacy_login: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]

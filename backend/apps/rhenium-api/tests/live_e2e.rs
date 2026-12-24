@@ -154,6 +154,11 @@ impl Fixture {
         sqlx::raw_sql(AssertSqlSafe(settings))
             .execute(&database)
             .await?;
+        let legacy_policy =
+            include_str!("../../../../db/migrations/0013_add_allow_legacy_login_policy.sql");
+        sqlx::raw_sql(AssertSqlSafe(legacy_policy))
+            .execute(&database)
+            .await?;
         let seed =
             tokio::fs::read_to_string(repo_path("db/seed/001_init_rbac_languages.sql")).await?;
         sqlx::raw_sql(AssertSqlSafe(seed))

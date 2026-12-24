@@ -11,7 +11,8 @@ use rhenium_submission::{
     SubmissionDetailDto, SubmissionListItemDto, SubmissionStatusDto, SubmitRequest, SubmitResponse,
 };
 use rhenium_user::{
-    admin, auth, config, ip_policy, issue, notice, profile, rbac, security, shared, upload,
+    admin, auth, config, ip_policy, issue, legacy_hustoj, notice, profile, rbac, security, shared,
+    upload,
 };
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -50,6 +51,8 @@ impl Modify for SecurityAddon {
     ),
     paths(
         auth::login,
+        auth::keepalive,
+        legacy_hustoj::login_legacy,
         auth::register,
         auth::logout,
         profile::get_me,

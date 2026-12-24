@@ -1,0 +1,10 @@
+# Explicit opt-in for a trusted, same-origin HUSTOJ PHP session directory.
+# Keep the login policy disabled until the host setup has been verified.
+# If TLS terminates before the inner HTTP Nginx, set CORS_ALLOWED_ORIGINS to
+# the exact external HTTPS origins, including any non-default port.
+services:
+  rhenium-api:
+    environment:
+      HUSTOJ_SESSION_DIR: ${HUSTOJ_SESSION_DIR:-/var/lib/php/sessions}
+    volumes:
+      - "${HUSTOJ_HOST_SESSION_DIR:-/var/lib/php/sessions}:${HUSTOJ_SESSION_DIR:-/var/lib/php/sessions}:ro"

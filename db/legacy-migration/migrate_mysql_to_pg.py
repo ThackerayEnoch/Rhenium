@@ -652,7 +652,7 @@ def require_canonical_languages(pg: psycopg.Connection) -> dict[str, int]:
     return {name: enabled[name] for name in sorted(CANONICAL_LANGUAGES)}
 
 
-def verify_target_schema(pg_dsn: str) -> None:
+def verify_target_schema(pg_dsn: str, *, importing: bool = False) -> None:
     """Verify the target PostgreSQL database matches migrations 0001..0011."""
     with open_pg(pg_dsn) as pg:
         with pg.cursor() as cur:
@@ -706,6 +706,8 @@ def verify_target_schema(pg_dsn: str) -> None:
                 )
 
         require_canonical_languages(pg)
+        if importing:
+            ensure_no_legacy_bindings(pg)
 
 
 # ---------------------------------------------------------------------------
@@ -2364,6 +2366,18 @@ def reset_sequences_and_analyze(pg_dsn: str) -> None:
             cur.execute("ANALYZE")
 
 
+def ensure_no_legacy_bindings(pg: psycopg.Connection) -> None:
+    with pg.cursor() as cur:
+        cur.execute("SELECT to_regclass('public.legacy_hustoj_user_binding')")
+        if cur.fetchone()[0] is None:
+            return
+        # Serialize this check with inserts until the enclosing transaction ends.
+        cur.execute("LOCK TABLE public.legacy_hustoj_user_binding IN SHARE MODE")
+        cur.execute("SELECT count(*) FROM public.legacy_hustoj_user_binding")
+        if cur.fetchone()[0] > 0:
+            raise SystemExit("Import aborted: legacy_hustoj_user_binding contains existing bindings")
+
+
 def truncate_target_tables(pg_dsn: str, include_legacy_errors: bool) -> None:
     tables = list(TRUNCATABLE_TABLES)
     if include_legacy_errors:
@@ -2374,6 +2388,7 @@ def truncate_target_tables(pg_dsn: str, include_legacy_errors: bool) -> None:
         len(tables),
     )
     with open_pg(pg_dsn) as pg:
+        ensure_no_legacy_bindings(pg)
         with pg.cursor() as cur:
             cur.execute("TRUNCATE TABLE " + ", ".join(tables))
             cur.execute("DELETE FROM cache_epoch WHERE entity_id <> 0")
@@ -2473,7 +2488,7 @@ def main() -> int:
     log.info("Starting Rhenium migration (MySQL %s:%d/%s -> PostgreSQL, workers=%d, tz=%s)",
              mysql_cfg.host, mysql_cfg.port, mysql_cfg.database, args.workers, args.source_tz)
 
-    verify_target_schema(args.pg_dsn)
+    verify_target_schema(args.pg_dsn, importing=True)
 
     if args.truncate:
         truncate_target_tables(args.pg_dsn, args.include_legacy_errors)

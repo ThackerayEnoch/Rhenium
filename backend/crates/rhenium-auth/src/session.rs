@@ -319,20 +319,24 @@ impl SessionStore {
         }
     }
 
-    pub async fn get_and_renew(&self, token: &str) -> AppResult<Option<AuthSession>> {
-        Ok(self
-            .get_and_renew_with_context(token)
-            .await?
-            .map(|context| context.actor().clone()))
+    pub fn config(&self) -> SessionConfig {
+        self.config
     }
 
-    pub(crate) async fn get_and_renew_with_context(
+    pub async fn get_and_renew(&self, token: &str) -> AppResult<Option<AuthSession>> {
+        let Some(context) = self.authenticate_with_context(token).await? else {
+            return Ok(None);
+        };
+        Ok(self
+            .renew_if_needed(token, context.actor().user_id)
+            .await?
+            .map(|_| context.actor().clone()))
+    }
+
+    pub(crate) async fn authenticate_with_context(
         &self,
         token: &str,
     ) -> AppResult<Option<AuthzContext>> {
-        if token.is_empty() {
-            return Ok(None);
-        }
         #[cfg(test)]
         if self
             .corrupt_tokens
@@ -342,64 +346,75 @@ impl SessionStore {
         {
             return Err(AppError::internal("invalid cached session payload"));
         }
+        let stored = self
+            .get_stored_session(token)
+            .await
+            .map_err(|error| match &self.backend {
+                Backend::Redis(_) => rhenium_infra::cache::authz_unavailable("authz_read_session"),
+                Backend::InMemory(_) => error,
+            })?;
+        let Some(stored) = stored else {
+            return Ok(None);
+        };
+        match &self.backend {
+            Backend::Redis(cache) => self.authorize_session(cache, token, stored).await.map(Some),
+            Backend::InMemory(_) => Ok(Some(AuthzContext::session_only(stored.session))),
+        }
+    }
+
+    /// None means the session disappeared or expired since authentication.
+    pub(crate) async fn renew_if_needed(
+        &self,
+        token: &str,
+        user: UserId,
+    ) -> AppResult<Option<bool>> {
+        let ttl = self.config.token_ttl_secs as i64;
+        let threshold = self.config.renew_threshold_secs as i64;
+        let now = self.now();
         match &self.backend {
             Backend::Redis(cache) => {
-                let stored = self
-                    .get_stored_session(token)
-                    .await
-                    .map_err(|_| rhenium_infra::cache::authz_unavailable("authz_read_session"))?;
-                let Some(stored) = stored else {
-                    return Ok(None);
-                };
-                let user = stored.session.user_id;
-                let context = self.authorize_session(cache, token, stored).await?;
                 const LUA_RENEW: &str = r#"
-                    local token_key = KEYS[1]
-                    local raw = redis.call('GET', token_key)
-                    if not raw then return false end
-                    local ttl = redis.call('TTL', token_key)
-                    if ttl <= 0 then return false end
-                    if ttl <= tonumber(ARGV[2]) then
-                        redis.call('EXPIRE', token_key, ARGV[3])
-                        if redis.call('GET', KEYS[2]) == ARGV[1] then
-                            redis.call('EXPIRE', KEYS[2], ARGV[3])
-                        end
-                        redis.call('ZADD', KEYS[3], tonumber(ARGV[4]) + tonumber(ARGV[3]), ARGV[1])
+                    local ttl = redis.call('TTL', KEYS[1])
+                    if ttl <= 0 then return 0 end
+                    if ttl > tonumber(ARGV[2]) then return 1 end
+                    redis.call('EXPIRE', KEYS[1], ARGV[3])
+                    if redis.call('GET', KEYS[2]) == ARGV[1] then
+                        redis.call('EXPIRE', KEYS[2], ARGV[3])
                     end
-                    return raw
+                    redis.call('ZADD', KEYS[3], tonumber(ARGV[4]) + tonumber(ARGV[3]), ARGV[1])
+                    return 2
                 "#;
-                let raw: Option<String> = Script::new(LUA_RENEW)
+                let result: u8 = Script::new(LUA_RENEW)
                     .key(RedisKey::LoginToken(token).as_key())
                     .key(RedisKey::LoginUser(user).as_key())
                     .key(RedisKey::OnlineTokenIndex.as_key())
                     .arg(token)
-                    .arg(self.config.renew_threshold_secs as i64)
-                    .arg(self.config.token_ttl_secs as i64)
-                    .arg(self.now())
+                    .arg(threshold)
+                    .arg(ttl)
+                    .arg(now)
                     .invoke_async(&mut cache.redis_conn())
                     .await
                     .map_err(|_| rhenium_infra::cache::authz_unavailable("authz_renew_session"))?;
-                Ok(raw.map(|_| context))
+                match result {
+                    0 => Ok(None),
+                    1 => Ok(Some(false)),
+                    2 => Ok(Some(true)),
+                    _ => Err(AppError::internal("unexpected session renewal result")),
+                }
             }
             Backend::InMemory(shared) => {
-                let now = self.now();
                 let mut memory = shared.lock().map_err(AppError::internal)?;
-                let Some(stored) = memory.tokens.get(token) else {
+                let Some(stored) = memory.tokens.get_mut(token) else {
                     return Ok(None);
                 };
                 if stored.expires_at_unix <= now {
                     return Ok(None);
                 }
-                let stored = memory
-                    .tokens
-                    .get_mut(token)
-                    .ok_or_else(|| AppError::internal("session disappeared"))?;
-                if stored.expires_at_unix - now <= self.config.renew_threshold_secs as i64 {
-                    stored.expires_at_unix = now.saturating_add(self.config.token_ttl_secs as i64);
+                let renewed = stored.expires_at_unix - now <= threshold;
+                if renewed {
+                    stored.expires_at_unix = now.saturating_add(ttl);
                 }
-                Ok(Some(AuthzContext::session_only(
-                    stored.session.session.clone(),
-                )))
+                Ok(Some(renewed))
             }
         }
     }

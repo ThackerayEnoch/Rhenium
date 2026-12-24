@@ -61,6 +61,7 @@ pub async fn read_registration_policy(pool: &PgPool) -> AppResult<RegistrationPo
     Ok(RegistrationPolicy {
         allow_register: flag(&value, "allow_register", defaults.allow_register)?,
         require_student_no: flag(&value, "require_student_no", defaults.require_student_no)?,
+        allow_legacy_login: flag(&value, "allow_legacy_login", defaults.allow_legacy_login)?,
     })
 }
 

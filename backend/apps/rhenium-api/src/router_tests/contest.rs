@@ -216,8 +216,8 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
                 .count()
         })
         .sum::<usize>();
-    assert_eq!(paths.len(), 96);
-    assert_eq!(operation_count, 117);
+    assert_eq!(paths.len(), 98);
+    assert_eq!(operation_count, 119);
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(!schemas.contains_key("Value"));
     assert_schema_refs_resolve(&document, schemas);
@@ -225,4 +225,195 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
     drop(app);
     drop(logger);
     worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and Redis via RHENIUM_PART_B_PG_URL and RHENIUM_PART_B_REDIS_URL"]
+async fn live_keepalive_returns_nonces_renews_cookie_and_rejects_restricted_or_expired_sessions(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use redis::{aio::ConnectionManager, AsyncCommands};
+    use rhenium_auth::{require_auth_middleware, SessionConfig};
+    use rhenium_infra::cache::{CacheClient, RedisKey};
+
+    let pool = sqlx::PgPool::connect(&std::env::var("RHENIUM_PART_B_PG_URL")?).await?;
+    let cache = CacheClient::new(
+        ConnectionManager::new(redis::Client::open(std::env::var(
+            "RHENIUM_PART_B_REDIS_URL",
+        )?)?)
+        .await?,
+    );
+    let config = SessionConfig {
+        token_ttl_secs: 1200,
+        renew_threshold_secs: 300,
+        cookie_secure: true,
+    };
+    let store = SessionStore::with_config(cache.clone(), config)?.with_epoch_pool(pool.clone());
+    let app = Router::new()
+        .route("/api/auth/keepalive", get(rhenium_user::auth::keepalive))
+        .route_layer(axum::middleware::from_fn_with_state(
+            store.clone(),
+            require_auth_middleware,
+        ));
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO user_account (username, nickname, password_hash)
+        VALUES ('b1_keepalive', 'Keepalive', 'fixture') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    let actor = test_session(id, "b1_keepalive", &[], &[]);
+    let issued = store.issue_with_epoch(&actor, 0).await?;
+    let request = || {
+        Request::get("/api/auth/keepalive")
+            .header(header::COOKIE, format!("Authorization={}", issued.token))
+            .body(Body::empty())
+    };
+    let mut conn = cache.redis_conn();
+    let token = RedisKey::LoginToken(&issued.token).as_key();
+    let user = RedisKey::LoginUser(actor.user_id).as_key();
+    let index = RedisKey::OnlineTokenIndex.as_key();
+
+    let mut nonces = Vec::new();
+    for renew in [false, false, true] {
+        if renew {
+            let _: bool = conn.expire(&token, 300).await?;
+            let _: bool = conn.expire(&user, 300).await?;
+        }
+        let response = app.clone().oneshot(request()?).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers().contains_key(header::SET_COOKIE), renew);
+        if renew {
+            assert!(response.headers()[header::SET_COOKIE]
+                .to_str()?
+                .contains("Max-Age=1200; Secure"));
+            assert!(conn.ttl::<_, i64>(&token).await? > 1100);
+            assert!(conn.ttl::<_, i64>(&user).await? > 1100);
+        }
+        let data: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        let nonce = data["data"]
+            .as_str()
+            .ok_or("keepalive data should be a string")?;
+        assert_eq!(nonce.len(), 32);
+        assert!(nonce
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()));
+        assert!(!nonces.iter().any(|previous| previous == nonce));
+        nonces.push(nonce.to_owned());
+    }
+
+    sqlx::query("UPDATE user_account SET must_change_initial_password=TRUE WHERE id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await?;
+    let _: bool = conn.expire(&token, 300).await?;
+    let _: bool = conn.expire(&user, 300).await?;
+    let _: () = conn
+        .zadd(&index, &issued.token, issued.expires_at_unix - 900)
+        .await?;
+    let score_before: f64 = conn.zscore(&index, &issued.token).await?;
+    let response = app.clone().oneshot(request()?).await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    let data: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+    assert_eq!(data["code"], "AUTH_FIRST_PASSWORD_REQUIRED");
+    assert!((1..=300).contains(&conn.ttl::<_, i64>(&token).await?));
+    assert!((1..=300).contains(&conn.ttl::<_, i64>(&user).await?));
+    assert_eq!(
+        conn.zscore::<_, _, f64>(&index, &issued.token).await?,
+        score_before
+    );
+
+    let _: bool = conn.pexpire_at(&token, 1).await?;
+    let response = app.oneshot(request()?).await?;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    let data: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+    assert_eq!(data["code"], "AUTH_TOKEN_EXPIRED");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and Redis via RHENIUM_PART_B_PG_URL and RHENIUM_PART_B_REDIS_URL"]
+async fn live_legacy_binding_issues_an_authorized_redis_session(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use axum::{extract::State, Extension};
+    use rhenium_auth::{require_auth_middleware, LoginGuard, SessionConfig};
+    use rhenium_core::RequestContext;
+    use rhenium_infra::cache::CacheClient;
+    use rhenium_user::legacy_hustoj::{login_legacy, LegacyHustoj};
+
+    let pool = sqlx::PgPool::connect(&std::env::var("RHENIUM_PART_B_PG_URL")?).await?;
+    let manager = redis::aio::ConnectionManager::new(redis::Client::open(std::env::var(
+        "RHENIUM_PART_B_REDIS_URL",
+    )?)?)
+    .await?;
+    let cache = CacheClient::new(manager);
+    let store = SessionStore::with_config(cache.clone(), SessionConfig::default())?
+        .with_epoch_pool(pool.clone());
+    let id: UserId = sqlx::query_scalar(
+        "INSERT INTO user_account (username,nickname,password_hash)
+        VALUES ('b1_mapped_legacy','Mapped','fixture') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO legacy_hustoj_user_binding (legacy_user_id,user_id,bound_source)
+        VALUES ('old_fixture',$1,'fixture')",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await?;
+    let dir = std::env::temp_dir().join(format!("rhenium-b1-redis-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir(&dir)?;
+    let sid = "abcdefghijklmnopqrstuvwxyz";
+    std::fs::write(
+        dir.join(format!("sess_{sid}")),
+        br#"UJNOJ_user_id|s:11:"old_fixture";"#,
+    )?;
+
+    let adapter = LegacyHustoj::new(Some(dir.clone()), 1440, None, HttpConfig::default())?;
+    let result = login_legacy(
+        State(pool.clone()),
+        State(store.clone()),
+        State(LoginGuard::new(cache)),
+        Extension(adapter),
+        RequestContext {
+            trace_id: "part-b-redis-fixture".into(),
+            client_ip: Some([192, 0, 2, 57].into()),
+        },
+        Request::post("/api/auth/login/legacy")
+            .header(header::COOKIE, format!("PHPSESSID={sid}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))?,
+    )
+    .await;
+    std::fs::remove_dir_all(dir)?;
+    let response = result?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response.headers()[header::SET_COOKIE].to_str()?.to_owned();
+    assert!(cookie.contains("; HttpOnly"));
+    let data: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+    assert_eq!(data["data"]["id"], id.get());
+    assert!(data["data"].get("token").is_none());
+
+    let cookie_pair = cookie
+        .split(';')
+        .next()
+        .ok_or("session cookie value missing")?;
+    let app = Router::new()
+        .route("/api/auth/keepalive", get(rhenium_user::auth::keepalive))
+        .route_layer(axum::middleware::from_fn_with_state(
+            store,
+            require_auth_middleware,
+        ));
+    let response = app
+        .oneshot(
+            Request::get("/api/auth/keepalive")
+                .header(header::COOKIE, cookie_pair)
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    Ok(())
 }

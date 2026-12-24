@@ -27,7 +27,7 @@ VALUES
     ),
     (
         'auth.policy',
-        '{"allow_register": true, "require_student_no": false}'::jsonb,
+        '{"allow_register": true, "require_student_no": false, "allow_legacy_login": false}'::jsonb,
         '开放注册与学号填写策略开关',
         TRUE
     ),

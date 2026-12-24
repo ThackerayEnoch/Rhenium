@@ -4,7 +4,7 @@ use axum::{
     middleware,
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Extension, Router,
 };
 use rhenium_auth::{
@@ -28,7 +28,11 @@ async fn submission_feature_gate(
     next.run(request).await
 }
 
-pub(super) fn build_router(app_state: AppState, http_config: &HttpConfig) -> AppResult<Router> {
+pub(super) fn build_router(
+    app_state: AppState,
+    http_config: &HttpConfig,
+    legacy_hustoj: rhenium_user::legacy_hustoj::LegacyHustoj,
+) -> AppResult<Router> {
     let governance = http::HttpGovernance::from_config(
         http_config,
         app_state.error_logger.clone(),
@@ -42,9 +46,18 @@ pub(super) fn build_router(app_state: AppState, http_config: &HttpConfig) -> App
     let tiers = RouteTiers {
         public: Router::new()
             .route("/health", get(health))
+            .merge(
+                Router::new()
+                    .route(
+                        "/api/auth/login/legacy",
+                        post(rhenium_user::legacy_hustoj::login_legacy),
+                    )
+                    .layer(Extension(legacy_hustoj)),
+            )
             .nest("/api/auth", rhenium_user::auth_public_routes::<AppState>()),
         optional_auth: None,
         authenticated: Router::new()
+            .route("/api/auth/keepalive", get(rhenium_user::auth::keepalive))
             .route("/api-docs/openapi.json", get(openapi_json))
             .nest("/api/users", rhenium_user::user_public_routes::<AppState>())
             .nest("/api", rhenium_problem::public_routes::<AppState>())

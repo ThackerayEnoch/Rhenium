@@ -1,6 +1,7 @@
 mod checker_compile;
 mod fixed_initial_password;
 mod http;
+mod legacy_hustoj;
 mod openapi;
 mod routing;
 
@@ -43,6 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = ApiConfig::load_from_env()?;
+    let legacy_hustoj = legacy_hustoj::load(&config.http)?;
     if config.judger_internal_token.is_none() {
         tracing::warn!(
             config_key = "JUDGER_INTERNAL_TOKEN",
@@ -99,7 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let sweep_sessions = app_state.sessions.clone();
-    let app = build_router(app_state, &config.http)?;
+    let app = build_router(app_state, &config.http, legacy_hustoj)?;
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     let (judge_shutdown_tx, judge_shutdown_rx) = tokio::sync::watch::channel(false);

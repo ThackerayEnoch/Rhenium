@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 pub mod ip_policy;
 pub mod issue;
+pub mod legacy_hustoj;
 pub mod notice;
 pub mod profile;
 pub mod rbac;

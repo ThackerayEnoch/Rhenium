@@ -3799,6 +3799,48 @@
         ]
       }
     },
+    "/api/auth/keepalive": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_keepalive",
+        "responses": {
+          "200": {
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "First password change required"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/auth/login": {
       "post": {
         "tags": [
@@ -3831,6 +3873,62 @@
           },
           "403": {
             "description": "Account or IP blocked"
+          }
+        }
+      }
+    },
+    "/api/auth/login/legacy": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_login_legacy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "HttpOnly session cookie"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LoginUserDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expected a JSON request with an empty object"
+          },
+          "401": {
+            "description": "Invalid legacy session or binding"
+          },
+          "403": {
+            "description": "Policy, origin, IP or account blocked"
+          },
+          "409": {
+            "description": "Username belongs to an unbound local account"
+          },
+          "429": {
+            "description": "Login rate limited"
+          },
+          "503": {
+            "description": "Login policy or legacy service unavailable"
           }
         }
       }
@@ -10126,9 +10224,13 @@
             "type": "object",
             "required": [
               "allow_register",
-              "require_student_no"
+              "require_student_no",
+              "allow_legacy_login"
             ],
             "properties": {
+              "allow_legacy_login": {
+                "type": "boolean"
+              },
               "allow_register": {
                 "type": "boolean"
               },
@@ -10252,6 +10354,28 @@
                 "minimum": 0
               }
             }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_String": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "string"
           },
           "message": {
             "type": "string"
@@ -14143,6 +14267,10 @@
           }
         }
       },
+      "LegacyLoginRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
       "LoginLogDto": {
         "type": "object",
         "required": [
@@ -15796,9 +15924,13 @@
         "type": "object",
         "required": [
           "allow_register",
-          "require_student_no"
+          "require_student_no",
+          "allow_legacy_login"
         ],
         "properties": {
+          "allow_legacy_login": {
+            "type": "boolean"
+          },
           "allow_register": {
             "type": "boolean"
           },

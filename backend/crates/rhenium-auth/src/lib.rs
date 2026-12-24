@@ -4,6 +4,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub mod authz;
+mod cookie;
 pub mod login_guard;
 pub mod middleware;
 pub mod password;
@@ -11,6 +12,7 @@ pub mod rbac;
 pub mod session;
 mod session_epoch;
 
+pub use cookie::{build_clear_session_cookie, build_session_cookie};
 pub use login_guard::LoginGuard;
 pub use middleware::{
     auth_middleware, extract_token_from_headers, optional_auth_middleware, require_auth_middleware,

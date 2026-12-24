@@ -49,7 +49,8 @@ async fn operator(f: &Fixture, db: &PgPool, name: &str, permission: &str) -> Tes
 }
 
 async fn policy_reads(f: &Fixture, admin: &Client, db: &PgPool) -> TestResult {
-    let defaults = json!({"allow_register":true,"require_student_no":false});
+    let defaults =
+        json!({"allow_register":true,"require_student_no":false,"allow_legacy_login":false});
     assert_eq!(
         policy(&f.client, &f.base_url, REGISTRATION).await?,
         defaults
@@ -88,7 +89,7 @@ async fn policy_reads(f: &Fixture, admin: &Client, db: &PgPool) -> TestResult {
     .await?;
     assert_eq!(
         policy(&f.client, &f.base_url, REGISTRATION).await?,
-        json!({"allow_register":false,"require_student_no":false}),
+        json!({"allow_register":false,"require_student_no":false,"allow_legacy_login":false}),
     );
     assert_eq!(
         policy(admin, &f.base_url, FEATURES).await?,

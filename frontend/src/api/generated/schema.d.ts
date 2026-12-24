@@ -933,6 +933,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/keepalive': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['auth_keepalive'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/login': {
     parameters: {
       query?: never;
@@ -943,6 +959,22 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations['login'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/login/legacy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['auth_login_legacy'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2540,6 +2572,7 @@ export interface components {
     ApiResponse_RegistrationPolicy: {
       code: components['schemas']['ErrorCode'];
       data?: {
+        allow_legacy_login: boolean;
         allow_register: boolean;
         require_student_no: boolean;
       };
@@ -2571,6 +2604,12 @@ export interface components {
         /** Format: int64 */
         affected_count: number;
       };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_String: {
+      code: components['schemas']['ErrorCode'];
+      data?: string;
       message: string;
       trace_id: string;
     };
@@ -3606,6 +3645,7 @@ export interface components {
       /** Format: int64 */
       submission_count: number;
     };
+    LegacyLoginRequest: Record<string, never>;
     LoginLogDto: {
       created_at: components['schemas']['UtcDateTime'];
       failure_reason?: string | null;
@@ -4053,6 +4093,7 @@ export interface components {
       username: string;
     };
     RegistrationPolicy: {
+      allow_legacy_login: boolean;
       allow_register: boolean;
       require_student_no: boolean;
     };
@@ -6586,6 +6627,41 @@ export interface operations {
       };
     };
   };
+  auth_keepalive: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_String'];
+        };
+      };
+      /** @description Session required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description First password change required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   login: {
     parameters: {
       query?: never;
@@ -6616,6 +6692,73 @@ export interface operations {
       };
       /** @description Account or IP blocked */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  auth_login_legacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LegacyLoginRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          /** @description HttpOnly session cookie */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_LoginUserDto'];
+        };
+      };
+      /** @description Expected a JSON request with an empty object */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid legacy session or binding */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Policy, origin, IP or account blocked */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Username belongs to an unbound local account */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Login rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Login policy or legacy service unavailable */
+      503: {
         headers: {
           [name: string]: unknown;
         };

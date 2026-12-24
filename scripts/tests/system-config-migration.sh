@@ -70,12 +70,22 @@ assert_defaults() {
   assert_eq "$(sql "SELECT value = '{\"allow_avatar_upload\":true,\"allow_profile_update\":true,\"allow_submission\":true,\"allow_issue_feedback\":true}'::jsonb AND NOT is_public FROM system_config WHERE key='site.features'")" t
 }
 
+assert_epochs_and_binding_schema() {
+  assert_eq "$(sql "SELECT scope || '=' || version FROM cache_epoch
+                   WHERE scope IN ('config_public','languages_global') AND entity_id=0 ORDER BY scope")" \
+    $'config_public=3\nlanguages_global=3'
+  assert_eq "$(sql "SELECT value->>'allow_legacy_login' FROM system_config WHERE key='auth.policy'")" false
+  assert_eq "$(sql "SELECT count(*) FROM pg_constraint WHERE contype='f' AND
+                  'public.legacy_hustoj_user_binding'::regclass IN (conrelid, confrelid)")" 0
+}
+
 new_db fresh
 apply "$repo/db/migrations"
 assert_defaults
 seed
 seed
 assert_defaults
+assert_epochs_and_binding_schema
 printf 'PASS ordered fresh initialization and repeated seeds\n'
 
 new_db adopted
@@ -86,11 +96,15 @@ sql "INSERT INTO system_config(key,value,description,is_public,updated_by,update
             ('unrelated.custom','{\"retained\":true}','custom',false,19,'2026-03-01 UTC')" >/dev/null
 read_preserved="SELECT jsonb_agg(to_jsonb(c) - 'revision' ORDER BY key) FROM system_config c
                 WHERE key IN ('auth.policy','home.banners','unrelated.custom')"
-original="$(sql "$read_preserved")"
+expected="$(sql "SELECT jsonb_agg(
+                   CASE WHEN key='auth.policy' THEN
+                         jsonb_set(to_jsonb(c) - 'revision', '{value}', value || '{\"allow_legacy_login\":false}'::jsonb)
+                        ELSE to_jsonb(c) - 'revision' END ORDER BY key)
+                  FROM system_config c WHERE key IN ('auth.policy','home.banners','unrelated.custom')")"
 apply "$repo/db/migrations"
 apply "$repo/db/migrations"
 seed
-assert_eq "$(sql "$read_preserved")" "$original"
+assert_eq "$(sql "$read_preserved")" "$expected"
 assert_eq "$(sql "SELECT count(*) FROM schema_migrations WHERE version IN (1, 9)")" 2
 assert_eq "$(sql "SELECT count(*) FROM system_config WHERE revision=1")" 5
 printf 'PASS adopted baseline, false flags, metadata, unrelated values and media preservation\n'
@@ -137,4 +151,79 @@ cmp "$repo/db/DB_init.sql" "$scratch/DB_init.sql"
 apply "$repo/db/migrations"
 seed
 assert_defaults
+assert_epochs_and_binding_schema
 printf 'PASS standalone DB_init generation and migration runner interoperability\n'
+
+new_db schema
+"${psql_db[@]}" -qf "$repo/db/schema.sql" >/dev/null
+assert_defaults
+assert_epochs_and_binding_schema
+printf 'PASS fresh-DB epoch and binding schema parity across all three initialization paths\n'
+
+migration="$repo/db/migrations/0013_add_allow_legacy_login_policy.sql"
+apply_0013() { "${psql_db[@]}" -qf "$migration" >/dev/null; }
+snapshot_policy="SELECT to_jsonb(c) || jsonb_build_object('xmin',xmin::text,'ctid',ctid::text)
+                 FROM system_config c WHERE key='auth.policy'"
+snapshot_epoch="SELECT to_jsonb(e) || jsonb_build_object('xmin',xmin::text,'ctid',ctid::text)
+                FROM cache_epoch e WHERE scope='config_public' AND entity_id=0"
+
+new_db replay
+apply "$repo/db/migrations"
+seed
+for enabled in false true; do
+  sql "UPDATE system_config SET value=jsonb_set(value,'{allow_legacy_login}',to_jsonb($enabled))
+       WHERE key='auth.policy'" >/dev/null
+  policy_before="$(sql "$snapshot_policy")"
+  epoch_before="$(sql "$snapshot_epoch")"
+  apply_0013
+  assert_eq "$(sql "$snapshot_policy")" "$policy_before"
+  assert_eq "$(sql "$snapshot_epoch")" "$epoch_before"
+done
+sql "UPDATE system_config SET value='[]' WHERE key='auth.policy'" >/dev/null
+policy_before="$(sql "$snapshot_policy")"
+epoch_before="$(sql "$snapshot_epoch")"
+if apply_0013 2>"$scratch/auth-policy.log"; then
+  printf 'Expected non-object auth.policy to reject migration\n' >&2
+  exit 1
+fi
+grep -q 'auth.policy must be a JSON object' "$scratch/auth-policy.log"
+assert_eq "$(sql "$snapshot_policy")" "$policy_before"
+assert_eq "$(sql "$snapshot_epoch")" "$epoch_before"
+printf 'PASS enabled policy preservation, zero-write replay, and non-object policy rejection\n'
+
+new_db rollback
+apply "$repo/db/migrations"
+seed
+sql "INSERT INTO user_account (id,username,nickname,password_hash)
+     VALUES (101,'bound_local','Bound','fixture'), (102,'bare_legacy','Bare','fixture'),
+            (103,'second_bound','Second','fixture');
+     INSERT INTO user_role(user_id,role_id) SELECT id,(SELECT id FROM role WHERE code='user')
+     FROM user_account;
+     INSERT INTO legacy_hustoj_user_binding(legacy_user_id,user_id,bound_source,created_at)
+     VALUES ('legacy_other',101,'mysql_on_demand','2025-03-01 UTC'),
+            ('second_legacy',103,'ops_backfill','2025-05-01 UTC');
+     UPDATE system_config SET value=jsonb_set(value,'{allow_legacy_login}','true')
+     WHERE key='auth.policy'" >/dev/null
+snapshot_bindings="SELECT jsonb_agg(to_jsonb(b) ORDER BY legacy_user_id) FROM legacy_hustoj_user_binding b"
+snapshot_users="SELECT jsonb_agg(to_jsonb(u) ORDER BY id) FROM user_account u"
+snapshot_roles="SELECT jsonb_agg(to_jsonb(r) ORDER BY user_id,role_id) FROM user_role r"
+bindings_before="$(sql "$snapshot_bindings")"
+users_before="$(sql "$snapshot_users")"
+roles_before="$(sql "$snapshot_roles")"
+sql "BEGIN;
+     UPDATE system_config SET value=value-'allow_legacy_login', revision=revision+1
+     WHERE key='auth.policy';
+     UPDATE cache_epoch SET version=version+1,updated_at=NOW()
+     WHERE scope='config_public' AND entity_id=0;
+     DELETE FROM schema_migrations WHERE version=13;
+     COMMIT;" >/dev/null
+assert_eq "$(sql "SELECT value ? 'allow_legacy_login' FROM system_config WHERE key='auth.policy'")" f
+assert_eq "$(sql "$snapshot_bindings")" "$bindings_before"
+apply "$repo/db/migrations"
+assert_eq "$(sql "$snapshot_bindings")" "$bindings_before"
+assert_eq "$(sql "$snapshot_users")" "$users_before"
+assert_eq "$(sql "$snapshot_roles")" "$roles_before"
+assert_eq "$(sql "SELECT value->>'allow_legacy_login' FROM system_config WHERE key='auth.policy'")" false
+assert_eq "$(sql "SELECT version FROM cache_epoch WHERE scope='config_public' AND entity_id=0")" 5
+assert_eq "$(sql "SELECT count(*) FROM schema_migrations WHERE version=13")" 1
+printf 'PASS reversible rollback and re-upgrade with existing bindings and an unbound local account\n'

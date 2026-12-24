@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 117);
+    assert_eq!(operation_counts.values().sum::<usize>(), 119);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -72,7 +72,12 @@ fn security_schemes_and_operation_requirements_are_declared() {
         "Authorization"
     );
     let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
-    let public_paths = ["/api/auth/login", "/api/auth/register", "/api/auth/logout"];
+    let public_paths = [
+        "/api/auth/login",
+        "/api/auth/login/legacy",
+        "/api/auth/register",
+        "/api/auth/logout",
+    ];
     let paths = document["paths"].as_object().unwrap();
     for path in public_paths {
         assert!(paths[path]["post"].is_object(), "POST {path}");
@@ -102,8 +107,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 96);
-    assert_eq!(operation_count, 117);
+    assert_eq!(paths.len(), 98);
+    assert_eq!(operation_count, 119);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");
@@ -194,7 +199,7 @@ fn configuration_operations_document_permissions_and_distinct_receipts() {
         schemas["UpdateSystemConfigRequest"]["properties"]["expected_revision"]["type"],
         "string"
     );
-    for (name, count) in [("RegistrationPolicy", 2), ("FeaturePolicy", 4)] {
+    for (name, count) in [("RegistrationPolicy", 3), ("FeaturePolicy", 4)] {
         let fields = schemas[name]["properties"].as_object().unwrap();
         assert_eq!(fields.len(), count);
         assert!(fields.values().all(|field| field["type"] == "boolean"));
