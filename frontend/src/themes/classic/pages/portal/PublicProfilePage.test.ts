@@ -221,7 +221,7 @@ it('cancels drafts and updates the homepage and session after profile and avatar
   const input = page.querySelector<HTMLInputElement>('input[type="file"]');
   if (!input) throw new Error('Missing avatar input');
   Object.defineProperty(input, 'files', {
-    value: [new File(['avatar'], 'new.png', { type: 'image/png' })],
+    value: [new File(['avatar'], '我的矩形头像.png', { type: 'image/png' })],
   });
   input.dispatchEvent(new Event('change'));
   await nextTick();
@@ -238,7 +238,14 @@ it('cancels drafts and updates the homepage and session after profile and avatar
     expect(user && 'profile' in user && user.avatar_url).toBe(avatarUrl);
   });
   expect(page.querySelector('img[alt="用户头像"]')?.getAttribute('src')).toBe(avatarUrl);
-  expect(requests('POST', '/api/users/me/avatar')).toHaveLength(1);
+  const avatarUploads = requests('POST', '/api/users/me/avatar');
+  expect(avatarUploads).toHaveLength(1);
+  const uploadedForm = await avatarUploads[0]?.formData();
+  const uploadedEntry = uploadedForm?.get('file');
+  expect(uploadedEntry instanceof File).toBe(true);
+  if (uploadedEntry instanceof File) {
+    expect(uploadedEntry.name).toMatch(/^avatar-8-\d+\.(?:webp|png)$/);
+  }
 });
 
 it('preserves other edits when saving without nickname permission', async () => {

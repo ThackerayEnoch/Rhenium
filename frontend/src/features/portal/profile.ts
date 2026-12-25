@@ -16,6 +16,7 @@ import {
   type ProfileUpdate,
   type PublicProfile,
 } from './api';
+import { renameAvatarFile } from './avatarCrop';
 
 export function formatSolveRate(stats: PublicProfile['stats']) {
   if (stats.submission_count === 0) return '0.0';
@@ -262,12 +263,14 @@ export function useProfileSettings(
     previewUrl.value = URL.createObjectURL(file);
   }
 
-  async function saveAvatar() {
+  async function saveAvatar(preparedFile?: File) {
     const user = current.value;
-    if (!user || !selectedFile.value || busy.value || avatarBlocked.value) return;
+    const target = preparedFile ?? selectedFile.value;
+    if (!user || !target || busy.value || avatarBlocked.value) return;
+    const uploadFile = preparedFile ?? renameAvatarFile(target, user.id);
     uploading.value = true;
     try {
-      await uploadAvatar(selectedFile.value, client);
+      await uploadAvatar(uploadFile, client);
       cancelAvatar();
       if (await refreshCurrentUser(user)) notify.success('头像已更新。');
     } catch (error) {
