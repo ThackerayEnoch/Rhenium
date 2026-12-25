@@ -135,6 +135,36 @@ fn client_ip_uses_proxy_precedence_and_peer_fallback() {
 }
 
 #[tokio::test]
+async fn middleware_uses_restored_client_ip_over_forwarded_chain() {
+    let (logger, worker, _) = logger();
+    let app = Router::new().route(
+        "/",
+        get(|context: RequestContext| async move {
+            ApiResponse::ok(context.client_ip.map(|ip| ip.to_string()))
+        }),
+    );
+    let app = apply_http_governance(app, governance(logger));
+
+    for (real_ip, forwarded_for) in [
+        ("8.8.8.8", "172.16.226.97, 8.8.8.8"),
+        ("172.16.226.97", "10.2.3.4, 172.16.226.97"),
+    ] {
+        let request = Request::builder()
+            .uri("/")
+            .header("x-real-ip", real_ip)
+            .header("x-forwarded-for", forwarded_for)
+            .extension(ConnectInfo("192.0.2.4:9000".parse::<SocketAddr>().unwrap()))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json_body(response).await["data"], real_ip);
+    }
+    drop(app);
+    worker.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
 async fn middleware_reads_connect_info_when_proxy_headers_are_untrusted() {
     let (logger, worker, _) = logger();
     let app = Router::new().route(

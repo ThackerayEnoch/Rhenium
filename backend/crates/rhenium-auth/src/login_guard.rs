@@ -1,8 +1,9 @@
 use redis::{AsyncCommands, Script};
 use rhenium_core::{AppError, AppResult, ErrorCode};
 use rhenium_infra::cache::{CacheClient, RedisKey};
-use rhenium_infra::config::LoginGuardConfig;
+use rhenium_infra::config::{ExemptIpCidr, LoginGuardConfig};
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -10,6 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct LoginGuard {
     backend: Backend,
     config: LoginGuardConfig,
+    exempt_cidrs: Vec<ExemptIpCidr>,
     #[cfg(test)]
     test_now: Option<Arc<std::sync::atomic::AtomicI64>>,
 }
@@ -36,6 +38,7 @@ impl LoginGuard {
         Self {
             backend: Backend::Redis(Box::new(cache)),
             config: LoginGuardConfig::default(),
+            exempt_cidrs: Vec::new(),
             #[cfg(test)]
             test_now: None,
         }
@@ -45,6 +48,7 @@ impl LoginGuard {
         config.validate()?;
         Ok(Self {
             backend: Backend::Redis(Box::new(cache)),
+            exempt_cidrs: config.parsed_ip_exempt_cidrs()?,
             config,
             #[cfg(test)]
             test_now: None,
@@ -55,6 +59,7 @@ impl LoginGuard {
         config.validate()?;
         Ok(Self {
             backend: Backend::InMemory(Arc::new(Mutex::new(LoginCounters::default()))),
+            exempt_cidrs: config.parsed_ip_exempt_cidrs()?,
             config,
             #[cfg(test)]
             test_now: None,
@@ -65,6 +70,7 @@ impl LoginGuard {
         Self {
             backend: Backend::InMemory(Arc::new(Mutex::new(LoginCounters::default()))),
             config: LoginGuardConfig::default(),
+            exempt_cidrs: Vec::new(),
             #[cfg(test)]
             test_now: None,
         }
@@ -75,6 +81,7 @@ impl LoginGuard {
         config.validate()?;
         Ok(Self {
             backend: Backend::InMemory(Arc::new(Mutex::new(LoginCounters::default()))),
+            exempt_cidrs: config.parsed_ip_exempt_cidrs()?,
             config,
             test_now: Some(Arc::new(std::sync::atomic::AtomicI64::new(now))),
         })
@@ -100,6 +107,12 @@ impl LoginGuard {
 
     pub async fn check_ip_rate_limit(&self, ip: &str) -> AppResult<()> {
         let ip = normalize_ip(ip)?;
+        if ip
+            .parse::<IpAddr>()
+            .is_ok_and(|address| self.exempt_cidrs.iter().any(|cidr| cidr.contains(address)))
+        {
+            return Ok(());
+        }
         let count = match &self.backend {
             Backend::Redis(cache) => {
                 const LUA_INCREMENT_FIRST_TTL: &str = r#"
@@ -263,6 +276,7 @@ mod tests {
             fail_window_secs: 600,
             ip_rate_limit: 10,
             ip_window_secs: 60,
+            ip_exempt_list: Vec::new(),
         }
     }
 
@@ -322,6 +336,45 @@ mod tests {
         ));
         guard.set_test_now(5_661);
         guard.check_ip_rate_limit("192.0.2.1").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn exempt_ips_skip_counters_and_keep_account_lockouts() {
+        let guard = LoginGuard::in_memory(LoginGuardConfig {
+            ip_rate_limit: 1,
+            ip_exempt_list: vec!["172.16.226.97".into(), "192.0.2.0/24".into()],
+            ..config()
+        })
+        .unwrap();
+
+        for _ in 0..3 {
+            for ip in ["172.16.226.97", "::ffff:172.16.226.97", "192.0.2.42"] {
+                guard.check_ip_rate_limit(ip).await.unwrap();
+            }
+            guard.record_login_failure(" Alice ").await.unwrap();
+        }
+        let Backend::InMemory(shared) = &guard.backend else {
+            unreachable!()
+        };
+        assert!(shared.lock().unwrap().ips.is_empty());
+        assert!(matches!(
+            guard.ensure_account_not_locked("ALICE").await,
+            Err(AppError::Business {
+                code: ErrorCode::AuthAccountLocked,
+                ..
+            })
+        ));
+        for ip in ["172.16.226.98", "unknown"] {
+            guard.check_ip_rate_limit(ip).await.unwrap();
+            assert!(matches!(
+                guard.check_ip_rate_limit(ip).await,
+                Err(AppError::Business {
+                    code: ErrorCode::RateLimitExceeded,
+                    ..
+                })
+            ));
+        }
+        assert!(guard.check_ip_rate_limit(" \t").await.is_err());
     }
 
     #[tokio::test]

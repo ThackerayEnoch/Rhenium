@@ -187,6 +187,7 @@ services:
       HTTP_MAX_BODY_BYTES: ${HTTP_MAX_BODY_BYTES:-2097152}
       RUST_LOG: ${RUST_LOG:-info}
       AUTH_SESSION_COOKIE_SECURE: ${AUTH_SESSION_COOKIE_SECURE:-true}
+      AUTH_LOGIN_GUARD_IP_EXEMPT_LIST: ${AUTH_LOGIN_GUARD_IP_EXEMPT_LIST:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -207,7 +208,17 @@ services:
     restart: unless-stopped
     logging: *default-logging
     ports:
-      - "80:80"
+      - "${NGINX_HOST_BIND:-127.0.0.1}:${NGINX_HOST_PORT:-8080}:80"
+    environment:
+      NGINX_TRUSTED_PROXIES: ${NGINX_TRUSTED_PROXIES:-}
+      NGINX_REAL_IP_HEADER: ${NGINX_REAL_IP_HEADER:-X-Forwarded-For}
+      AUTH_LOGIN_GUARD_IP_EXEMPT_LIST: ${AUTH_LOGIN_GUARD_IP_EXEMPT_LIST:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     volumes:
       - ${HOST_DATA_DIR:-/data/rhenium}:/data/rhenium:ro
     depends_on:

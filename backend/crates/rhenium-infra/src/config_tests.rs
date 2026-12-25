@@ -1,5 +1,102 @@
-use super::{ApiConfig, JudgerConfig};
+use super::{ApiConfig, ExemptIpCidr, JudgerConfig};
 use std::collections::HashMap;
+
+const IP_EXEMPT_ENV: &str = "AUTH_LOGIN_GUARD_IP_EXEMPT_LIST";
+
+#[test]
+fn exemption_cidr_grammar_matches_nginx_entrypoint() {
+    let script = include_str!("../../../../scripts/tests/nginx-proxy-entrypoint.sh");
+    let (_, matrix) = script.split_once("# BEGIN CIDR CASES\n").unwrap();
+    let (matrix, _) = matrix.split_once("# END CIDR CASES").unwrap();
+    for line in matrix.lines() {
+        let (raw, canonical) = line.split_once('|').unwrap();
+        let parsed = ExemptIpCidr::parse_canonical(raw);
+        let config = ApiConfig::from_lookup(|key| (key == IP_EXEMPT_ENV).then(|| raw.to_owned()));
+        if canonical.is_empty() {
+            assert!(parsed.is_err(), "{raw:?}");
+            assert!(config.is_err(), "{raw:?}");
+        } else {
+            assert_eq!(parsed.unwrap().to_string(), canonical);
+            assert_eq!(config.unwrap().auth.login_guard.ip_exempt_list, [canonical]);
+        }
+    }
+}
+
+#[test]
+fn exemption_list_precedence_deduplication_and_startup_validation() {
+    let toml = r#"
+        [auth.login_guard]
+        ip_exempt_list = [" 172.16.226.97 ", "10.10.0.0/16", "172.16.226.97/32"]
+    "#;
+    for (env, expected) in [
+        (None, vec!["172.16.226.97/32", "10.10.0.0/16"]),
+        (
+            Some(" 2001:0DB8::/32, 172.16.226.97, 2001:db8:0::/32, 172.16.226.97/32"),
+            vec!["2001:db8::/32", "172.16.226.97/32"],
+        ),
+        (Some(""), vec![]),
+        (Some(" \t\n\u{b}\u{c}\r"), vec![]),
+    ] {
+        let config = ApiConfig::from_toml_and_lookup(Some(toml), |key| {
+            (key == IP_EXEMPT_ENV)
+                .then_some(env)
+                .flatten()
+                .map(str::to_owned)
+        })
+        .unwrap();
+        assert_eq!(config.auth.login_guard.ip_exempt_list, expected);
+    }
+    for element in [r#""""#, r#""   ""#, r#""172.16.226.1/24""#] {
+        let toml = format!("[auth.login_guard]\nip_exempt_list = [{element}]");
+        assert!(ApiConfig::from_toml_and_lookup(Some(&toml), |_| None).is_err());
+        assert!(ApiConfig::from_toml_and_lookup(Some(&toml), |key| {
+            (key == IP_EXEMPT_ENV).then(String::new)
+        })
+        .unwrap()
+        .auth
+        .login_guard
+        .ip_exempt_list
+        .is_empty());
+    }
+    for invalid in ["172.16.\t226.97", "172.16.\u{1}226.97", r"172.16.\t226.97"] {
+        assert!(ExemptIpCidr::parse_canonical(invalid).is_err());
+    }
+    assert!(ApiConfig::from_lookup(|_| None)
+        .unwrap()
+        .auth
+        .login_guard
+        .ip_exempt_list
+        .is_empty());
+}
+
+#[test]
+fn exemption_cidrs_match_canonical_addresses_of_the_same_family() {
+    let mapped = "::ffff:172.16.226.97".parse().unwrap();
+    for raw in ["172.16.226.97", "172.16.226.0/24"] {
+        let cidr = ExemptIpCidr::parse_canonical(raw).unwrap();
+        assert!(cidr.contains(mapped));
+        assert!(!cidr.contains("172.16.227.1".parse().unwrap()));
+    }
+    let cidr = ExemptIpCidr::parse_canonical("2001:db8::/32").unwrap();
+    assert!(cidr.contains("2001:db8:abcd::1".parse().unwrap()));
+    assert!(!cidr.contains("2001:db9::1".parse().unwrap()));
+    assert!(!cidr.contains(mapped));
+}
+
+#[test]
+fn judger_rejects_auth_and_does_not_read_the_exemption_env() {
+    assert!(JudgerConfig::from_toml_and_lookup(Some("[auth]"), |_| None).is_err());
+    assert!(JudgerConfig::from_toml_and_lookup(
+        Some("[auth.login_guard]\nip_exempt_list = ['172.16.226.97']"),
+        |_| None,
+    )
+    .is_err());
+    JudgerConfig::from_lookup(|key| {
+        assert_ne!(key, IP_EXEMPT_ENV);
+        None
+    })
+    .unwrap();
+}
 
 #[test]
 fn judger_node_and_optional_environment_settings_load_with_precedence() {

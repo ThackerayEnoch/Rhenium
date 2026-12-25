@@ -49,6 +49,8 @@ max_fail_attempts = 5
 fail_window_secs = 600
 ip_rate_limit = 10
 ip_window_secs = 60
+# IPs or canonical CIDRs exempt from per-IP login rate limiting.
+ip_exempt_list = []
 
 # Inclusive password length bounds in bytes.
 [auth.password]

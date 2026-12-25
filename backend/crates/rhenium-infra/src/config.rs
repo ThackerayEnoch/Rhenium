@@ -1,6 +1,10 @@
 use crate::db::PgConfig;
 use crate::mq::MqConfig;
+use rhenium_core::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fmt;
+use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,13 +114,99 @@ impl SessionConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ExemptIpCidr {
+    address: IpAddr,
+    prefix: u8,
+}
+
+impl ExemptIpCidr {
+    pub fn parse_canonical(raw: &str) -> AppResult<Self> {
+        let raw = trim_ip_list_whitespace(raw);
+        let (address, prefix) = match raw.split_once('/') {
+            Some((address, prefix)) => (address, Some(prefix)),
+            None => (raw, None),
+        };
+        if address.contains(':') && address.contains('.') {
+            return Err(invalid_exempt_cidr());
+        }
+        let address: IpAddr = address.parse().map_err(|_| invalid_exempt_cidr())?;
+        let bits = if address.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            None => bits,
+            Some(prefix)
+                if !prefix.starts_with('0') && prefix.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                prefix.parse::<u8>().map_err(|_| invalid_exempt_cidr())?
+            }
+            Some(_) => return Err(invalid_exempt_cidr()),
+        };
+        if !(1..=bits).contains(&prefix) {
+            return Err(invalid_exempt_cidr());
+        }
+        if matches!(address, IpAddr::V6(ip) if ip.to_canonical().is_ipv4()) {
+            return Err(invalid_exempt_cidr());
+        }
+        let cidr = Self { address, prefix };
+        if !cidr.contains(address) {
+            return Err(invalid_exempt_cidr());
+        }
+        Ok(cidr)
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let ip = match ip {
+            IpAddr::V6(ip) => ip.to_canonical(),
+            ip => ip,
+        };
+        match (self.address, ip) {
+            (IpAddr::V4(network), IpAddr::V4(ip)) => {
+                u32::from(ip) & (u32::MAX << (32 - self.prefix)) == u32::from(network)
+            }
+            (IpAddr::V6(network), IpAddr::V6(ip)) => {
+                u128::from(ip) & (u128::MAX << (128 - self.prefix)) == u128::from(network)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Display for ExemptIpCidr {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}/{}", self.address, self.prefix)
+    }
+}
+
+fn invalid_exempt_cidr() -> AppError {
+    AppError::internal("invalid auth.login_guard.ip_exempt_list address or CIDR")
+}
+
+fn trim_ip_list_whitespace(raw: &str) -> &str {
+    raw.trim_matches(|ch| matches!(ch, ' ' | '\t'..='\r'))
+}
+
+fn parse_ip_exempt_cidrs<'a>(
+    entries: impl IntoIterator<Item = &'a str>,
+) -> AppResult<Vec<ExemptIpCidr>> {
+    let mut seen = HashSet::new();
+    let mut cidrs = Vec::new();
+    for raw in entries {
+        let cidr = ExemptIpCidr::parse_canonical(raw)?;
+        if seen.insert(cidr) {
+            cidrs.push(cidr);
+        }
+    }
+    Ok(cidrs)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LoginGuardConfig {
     pub max_fail_attempts: u64,
     pub fail_window_secs: u64,
     pub ip_rate_limit: u64,
     pub ip_window_secs: u64,
+    pub ip_exempt_list: Vec<String>,
 }
 impl Default for LoginGuardConfig {
     fn default() -> Self {
@@ -125,10 +215,15 @@ impl Default for LoginGuardConfig {
             fail_window_secs: 600,
             ip_rate_limit: 10,
             ip_window_secs: 60,
+            ip_exempt_list: Vec::new(),
         }
     }
 }
 impl LoginGuardConfig {
+    pub fn parsed_ip_exempt_cidrs(&self) -> AppResult<Vec<ExemptIpCidr>> {
+        parse_ip_exempt_cidrs(self.ip_exempt_list.iter().map(String::as_str))
+    }
+
     pub fn validate(&self) -> rhenium_core::AppResult<()> {
         if self.max_fail_attempts == 0
             || self.fail_window_secs == 0
@@ -141,6 +236,7 @@ impl LoginGuardConfig {
                 "invalid login guard configuration",
             ));
         }
+        self.parsed_ip_exempt_cidrs()?;
         Ok(())
     }
 }
@@ -186,7 +282,7 @@ impl std::fmt::Debug for BootstrapAdminConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthConfig {
     pub session: SessionConfig,
@@ -499,6 +595,7 @@ struct LoginGuardFileConfig {
     fail_window_secs: Option<u64>,
     ip_rate_limit: Option<u64>,
     ip_window_secs: Option<u64>,
+    ip_exempt_list: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -710,6 +807,18 @@ impl ApiConfig {
                     .unwrap_or(storage_defaults.max_testcase_uncompressed_bytes),
             )?,
         };
+        let ip_exempt_cidrs = match lookup("AUTH_LOGIN_GUARD_IP_EXEMPT_LIST") {
+            Some(raw) if trim_ip_list_whitespace(&raw).is_empty() => Vec::new(),
+            Some(raw) => parse_ip_exempt_cidrs(raw.split(','))?,
+            None => parse_ip_exempt_cidrs(
+                file.auth
+                    .login_guard
+                    .ip_exempt_list
+                    .iter()
+                    .flatten()
+                    .map(String::as_str),
+            )?,
+        };
         let auth = AuthConfig {
             session: SessionConfig {
                 cookie_secure: match lookup("AUTH_SESSION_COOKIE_SECURE") {
@@ -756,6 +865,7 @@ impl ApiConfig {
                     "AUTH_LOGIN_GUARD_IP_WINDOW_SECS",
                     file.auth.login_guard.ip_window_secs.unwrap_or(60),
                 )?,
+                ip_exempt_list: ip_exempt_cidrs.iter().map(ToString::to_string).collect(),
             },
             password: PasswordPolicyConfig {
                 min_len: env_or(
