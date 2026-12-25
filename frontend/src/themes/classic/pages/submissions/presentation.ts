@@ -71,7 +71,8 @@ export function formatMemory(value: number) {
 
 export function formatLength(value: number) {
   if (value < 1024) return `${value} B`;
-  return `${(value / 1024).toFixed(value % 1024 ? 2 : 0)} KiB`;
+  if (value < 1024 * 1024) return `${Number((value / 1024).toFixed(2))} KiB`;
+  return `${Number((value / (1024 * 1024)).toFixed(2))} MiB`;
 }
 
 export function formatTimeAgo(value: string) {

@@ -18,7 +18,7 @@ import { useFeaturePolicy } from '@/features/policy/queries';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
 import { isJudging, useSubmissionPolling } from '@/features/submissions/progress';
 import { useSubmissionWorkspace } from '@/features/submissions/workspace';
-import { formatMemory, statusClassMap, statusMap } from '../submissions/presentation';
+import { formatLength, formatMemory, statusClassMap, statusMap } from '../submissions/presentation';
 
 const {
   problem,
@@ -48,6 +48,7 @@ const draft = computed(() => workspace.getDraft(problem.id, contestId));
 const encoder = new TextEncoder();
 const maxCodeBytes = 65_536;
 const codeBytes = computed(() => encoder.encode(draft.value?.code ?? '').length);
+const formattedCodeSize = computed(() => formatLength(codeBytes.value));
 const codeLines = computed(() => {
   const text = draft.value?.code ?? '';
   return text ? text.split('\n').length : 0;
@@ -286,7 +287,7 @@ watch(
               codeTooLarge ? 'font-semibold text-red-600 dark:text-red-400' : 'text-muted-color'
             "
           >
-            {{ codeLines }} 行 · {{ codeBytes }} B / 64 KiB
+            {{ codeLines }} 行 · {{ formattedCodeSize }} / 64 KiB
           </span>
           <Button
             type="button"

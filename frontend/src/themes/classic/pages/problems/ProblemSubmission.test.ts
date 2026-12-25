@@ -348,6 +348,19 @@ it('filters languages by raw name via dynamic filter-fields and shows live metri
   await vi.waitFor(() => expect(dialog.textContent).toContain('2 行 · 20 B / 64 KiB'));
   expect(button(dialog, '清空代码').disabled).toBe(false);
 
+  // Auto-scale units to KiB / MiB with up to 2 decimal places (no trailing zeros)
+  typeCode('a'.repeat(1024));
+  await vi.waitFor(() => expect(dialog.textContent).toContain('1 行 · 1 KiB / 64 KiB'));
+
+  typeCode('a'.repeat(1536));
+  await vi.waitFor(() => expect(dialog.textContent).toContain('1 行 · 1.5 KiB / 64 KiB'));
+
+  typeCode(`${'a'.repeat(32)}\n`.repeat(81) + 'a'.repeat(38));
+  await vi.waitFor(() => expect(dialog.textContent).toContain('82 行 · 2.65 KiB / 64 KiB'));
+
+  typeCode('a'.repeat(1024 * 1024 + 512 * 1024));
+  await vi.waitFor(() => expect(dialog.textContent).toContain('1 行 · 1.5 MiB / 64 KiB'));
+
   button(dialog, '清空代码').click();
   await vi.waitFor(() => {
     expect(editor().value).toBe('');
