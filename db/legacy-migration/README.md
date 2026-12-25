@@ -4,7 +4,7 @@
 
 ## 新库迁移
 
-1. 需要后续增量升级的新库，统一从 [DB_init.sql](../DB_init.sql) 或空库上的 [`scripts/rhenium.sh db-init`](../../scripts/rhenium.sh) 初始化。两者均将版本 1–11 记入 `public.schema_migrations`，并加载 RBAC 与语言种子。也可使用 [`scripts/lib/db-migrate.sh`](../../scripts/lib/db-migrate.sh) 的 `db_migrate_run` 对空库执行有序迁移，再加载种子。
+1. 需要后续增量升级的新库，统一从 [DB_init.sql](../DB_init.sql) 或空库上的 [`scripts/rhenium.sh db-init`](../../scripts/rhenium.sh) 初始化。两者均将版本 1–14 记入 `public.schema_migrations`，并加载 RBAC 与语言种子。也可使用 [`scripts/lib/db-migrate.sh`](../../scripts/lib/db-migrate.sh) 的 `db_migrate_run` 对空库执行有序迁移，再加载种子。
 
    [schema.sql](../schema.sql) 加 [001_init_rbac_languages.sql](../seed/001_init_rbac_languages.sql) 仅用于结构参考和独立初始化，不创建迁移账本。用这两个文件初始化后，不可再直接执行 `rhenium.sh db-init`。迁移器只认领 `0001`，随后执行 `0002` 时因 `submission.judge_version` 已存在而报错。
 
@@ -39,7 +39,7 @@
 
 ## 导入规则
 
-- 预检校验迁移 `0001`–`0011` 所需的表和列、`public.problem.chk_problem_visibility` 约束及全部 12 个已启用的规范语言。缺少 `0009` 的 `system_config` 默认键时会输出警告。
+- 预检校验迁移 `0001`–`0014` 所需的表和列、`public.problem.chk_problem_visibility` 约束及全部 12 个已启用的规范语言；缺少 `0009` 的 `system_config` 默认键、`0013` 的 `legacy_hustoj_user_binding` / `auth.policy.allow_legacy_login` 或 `0014` 的 `(teacher, user:update)` / `(admin, role:assign)` 授权时会输出警告。若目标库 `legacy_hustoj_user_binding` 已存在绑定记录，导入将直接中止以防数据污染。
 - 依据 `0011`，仅当旧版 `problem.auth = 1` 时设为公开（`visibility = 1`），其他值（含 `NULL`）均设为隐藏（`visibility = 2`）。
 - 规范语言为 C++ 11、C++ 17、C++ 20 及各自的 With O2 版本，C 11、C 11 With O2、Python 3、Java 17、Rust、Go。旧名 `C++` / `C++ With O2` 分别映射为 `C++ 11` / `C++ 11 With O2`，C++ 14 别名归入相应的 C++ 17 版本，`C` / `C With O2` 映射为 `C 11` / `C 11 With O2`。SPJ 采用六个规范 C++ 名称，未识别的历史 SPJ 值保留。独有的历史提交语言以禁用状态补录。
 - `problem_case` 以 `pid, id` 顺序流式读取，每次缓冲一道题。按题目 ID 应用输入和输出文件的重命名，再按输入文件去掉 `.in` 的 stem 自然排序（如 `1.in`、`01.in`、`2.in`、`10.in`），同 stem 按完整输入名、输出名和测试点 ID 依次比较。每题的 `sort_order` 从 0 连续编号，原有启用状态和主键保留。

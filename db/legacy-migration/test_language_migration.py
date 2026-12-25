@@ -143,16 +143,24 @@ class TargetSchemaTest(unittest.TestCase):
                 cursor = pg.cursor.return_value.__enter__.return_value
                 cursor.fetchone.return_value = (has_constraint,)
                 cursor.fetchall.side_effect = [
-                    migration.REQUIRED_SCHEMA_COLUMNS,
-                    [("site.basic",), ("auth.policy",), ("home.banners",), ("site.features",)],
+                    migration.REQUIRED_SCHEMA_COLUMNS + (("legacy_hustoj_user_binding", "legacy_user_id"),),
+                    [
+                        ("site.basic", {}),
+                        ("auth.policy", {"allow_legacy_login": False}),
+                        ("home.banners", {"items": []}),
+                        ("site.features", {}),
+                    ],
+                    list(migration.REQUIRED_RBAC_GRANTS_0014),
                     [(name, i) for i, name in enumerate(sorted(migration.CANONICAL_LANGUAGES), 1)],
                 ]
                 with patch.object(migration, "open_pg", return_value=nullcontext(pg)):
                     if has_constraint:
-                        migration.verify_target_schema("unused")
+                        with patch.object(migration.log, "warning") as warn:
+                            migration.verify_target_schema("unused")
+                            warn.assert_not_called()
                     else:
                         with self.assertRaisesRegex(
-                            RuntimeError, r"public\.problem constraint chk_problem_visibility.*0001\.\.0011",
+                            RuntimeError, r"public\.problem constraint chk_problem_visibility.*0001\.\.0014",
                         ):
                             migration.verify_target_schema("unused")
 
@@ -160,7 +168,32 @@ class TargetSchemaTest(unittest.TestCase):
                 self.assertIn("FROM pg_constraint", queries[1])
                 self.assertIn("'public.problem'::regclass", queries[1])
                 self.assertIn("'chk_problem_visibility'", queries[1])
-                self.assertEqual(len(queries), 4 if has_constraint else 2)
+                self.assertEqual(len(queries), 5 if has_constraint else 2)
+
+    def test_preflight_warns_when_0013_or_0014_artifacts_missing(self):
+        pg = MagicMock()
+        cursor = pg.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = (True,)
+        cursor.fetchall.side_effect = [
+            migration.REQUIRED_SCHEMA_COLUMNS,
+            [
+                ("site.basic", {}),
+                ("auth.policy", {"allow_register": True}),
+                ("home.banners", {"items": []}),
+                ("site.features", {}),
+            ],
+            [],
+            [(name, i) for i, name in enumerate(sorted(migration.CANONICAL_LANGUAGES), 1)],
+        ]
+        with (
+            patch.object(migration, "open_pg", return_value=nullcontext(pg)),
+            patch.object(migration.log, "warning") as warn,
+        ):
+            migration.verify_target_schema("unused")
+        messages = [call.args[0] for call in warn.call_args_list]
+        self.assertTrue(any("legacy_hustoj_user_binding" in msg for msg in messages))
+        self.assertTrue(any("allow_legacy_login" in msg for msg in messages))
+        self.assertTrue(any("migration 0014" in msg for msg in messages))
 
 
 class TestcaseMigrationTest(unittest.TestCase):

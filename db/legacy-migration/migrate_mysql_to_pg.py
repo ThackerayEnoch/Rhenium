@@ -189,7 +189,7 @@ CACHE_EPOCH_SINGLETON_SCOPES: tuple[str, ...] = (
     "issue_create",
 )
 
-# Required schema columns verified before loading into a 0001..0011 target.
+# Required schema columns verified before loading into a 0001..0014 target.
 REQUIRED_SCHEMA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("user_account", "must_change_initial_password"),
     ("problem", "judge_case_mode"),
@@ -197,6 +197,12 @@ REQUIRED_SCHEMA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("system_config", "revision"),
     ("cache_epoch", "version"),
     ("session_revocation_outbox", "min_session_epoch"),
+)
+
+# Role-permission grants introduced in migration 0014 (warned if missing on older targets).
+REQUIRED_RBAC_GRANTS_0014: tuple[tuple[str, str], ...] = (
+    ("teacher", "user:update"),
+    ("admin", "role:assign"),
 )
 
 # Minimum next value enforced for specific sequences after COPY (migration 0005).
@@ -653,7 +659,7 @@ def require_canonical_languages(pg: psycopg.Connection) -> dict[str, int]:
 
 
 def verify_target_schema(pg_dsn: str, *, importing: bool = False) -> None:
-    """Verify the target PostgreSQL database matches migrations 0001..0011."""
+    """Verify the target PostgreSQL database matches migrations 0001..0014."""
     with open_pg(pg_dsn) as pg:
         with pg.cursor() as cur:
             cur.execute(
@@ -672,8 +678,15 @@ def verify_target_schema(pg_dsn: str, *, importing: bool = False) -> None:
             ]
             if missing:
                 raise RuntimeError(
-                    "Target PostgreSQL schema is missing required columns/tables from migrations 0001..0011: "
+                    "Target PostgreSQL schema is missing required columns/tables from migrations 0001..0014: "
                     + ", ".join(missing) + ". " + TARGET_INIT_HINT
+                )
+
+            if ("legacy_hustoj_user_binding", "legacy_user_id") not in existing:
+                log.warning(
+                    "Target PostgreSQL schema is missing table legacy_hustoj_user_binding "
+                    "(expected from migration 0013). %s",
+                    TARGET_INIT_HINT,
                 )
 
             cur.execute(
@@ -688,21 +701,51 @@ def verify_target_schema(pg_dsn: str, *, importing: bool = False) -> None:
             if not cur.fetchone()[0]:
                 raise RuntimeError(
                     "Target PostgreSQL schema is missing public.problem constraint chk_problem_visibility "
-                    "from migrations 0001..0011. " + TARGET_INIT_HINT
+                    "from migrations 0001..0014. " + TARGET_INIT_HINT
                 )
 
             cur.execute(
                 """
-                SELECT key FROM system_config
+                SELECT key, value FROM system_config
                 WHERE key IN ('site.basic', 'auth.policy', 'home.banners', 'site.features')
                 """
             )
-            present_keys = {row[0] for row in cur.fetchall()}
-            missing_keys = sorted({"site.basic", "auth.policy", "home.banners", "site.features"} - present_keys)
+            config_rows = {row[0]: row[1] for row in cur.fetchall()}
+            missing_keys = sorted(
+                {"site.basic", "auth.policy", "home.banners", "site.features"} - set(config_rows)
+            )
             if missing_keys:
                 log.warning(
                     "Target system_config is missing default keys %s (expected from migration 0009).",
                     missing_keys,
+                )
+            auth_policy = config_rows.get("auth.policy")
+            if isinstance(auth_policy, dict) and "allow_legacy_login" not in auth_policy:
+                log.warning(
+                    "Target system_config 'auth.policy' is missing 'allow_legacy_login' "
+                    "(expected from migration 0013)."
+                )
+
+            cur.execute(
+                """
+                SELECT r.code, p.code
+                FROM role_permission rp
+                JOIN role r ON r.id = rp.role_id
+                JOIN permission p ON p.id = rp.permission_id
+                WHERE (r.code = 'teacher' AND p.code = 'user:update')
+                   OR (r.code = 'admin' AND p.code = 'role:assign')
+                """
+            )
+            present_grants = {(row[0], row[1]) for row in cur.fetchall()}
+            missing_grants = [
+                f"{role_code}->{perm_code}"
+                for role_code, perm_code in REQUIRED_RBAC_GRANTS_0014
+                if (role_code, perm_code) not in present_grants
+            ]
+            if missing_grants:
+                log.warning(
+                    "Target RBAC schema is missing role grants %s (expected from migration 0014).",
+                    missing_grants,
                 )
 
         require_canonical_languages(pg)
