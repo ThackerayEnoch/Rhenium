@@ -9,8 +9,14 @@ export function isJudging(status: JudgeStatus) {
 }
 
 export function positiveId(value: unknown): number | undefined {
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined;
-  const id = Number(value);
+  const raw = Array.isArray(value) ? (value.length === 1 ? value[0] : undefined) : value;
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : undefined;
+  }
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const id = Number(trimmed);
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 

@@ -50,7 +50,14 @@ async function mountForm(path: string, languages: Language[]) {
   });
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/:contestId?', component: ContestForm }],
+    routes: [
+      {
+        path: '/admin/contests',
+        name: 'AdminContests',
+        component: { template: '<div>list</div>' },
+      },
+      { path: '/:contestId?', component: ContestForm },
+    ],
   });
   await router.push(path);
   const auth = createAuthSession(authApi);
@@ -73,7 +80,7 @@ async function mountForm(path: string, languages: Language[]) {
     .use(PrimeVue)
     .provide(authSessionKey, auth);
   app.mount(container);
-  return container;
+  return { container, router };
 }
 
 const optimized: Language = {
@@ -85,7 +92,7 @@ const optimized: Language = {
 };
 
 it('labels the fallback language checkbox and shows its original description', async () => {
-  const container = await mountForm('/', [optimized]);
+  const { container } = await mountForm('/', [optimized]);
   const label = await vi.waitFor(() => {
     const element = container.querySelector('#contest-languages label[for="language-17"]');
     if (!element) throw new Error('Missing language label');
@@ -107,7 +114,7 @@ it.each([
 ])(
   'preserves source languages when editing or copying and defaults fresh contests ($path)',
   async ({ path, selected }) => {
-    const container = await mountForm(path, [
+    const { container } = await mountForm(path, [
       { id: 10, name: 'C 11', is_spj: false, sort_order: 0 },
       { id: 11, name: 'C++ 11', is_spj: true, sort_order: 1 },
       optimized,
@@ -120,7 +127,7 @@ it.each([
 );
 
 it('explains visibility and signup for all three access modes', async () => {
-  const container = await mountForm('/', []);
+  const { container } = await mountForm('/', []);
   const help = await vi.waitFor(() => {
     const icon = container.querySelector('label .fa-circle-question');
     if (!icon) throw new Error('Missing access help icon');
@@ -134,4 +141,98 @@ it('explains visibility and signup for all three access modes', async () => {
     expect(tooltip).toContain('输入密码报名');
   });
   help.dispatchEvent(new MouseEvent('mouseleave'));
+});
+
+it('opens the lineup dialog without ReferenceError when clicking edit contest problems', async () => {
+  const { container } = await mountForm('/', [optimized]);
+  const trigger = await vi.waitFor(() => {
+    const button = container.querySelector<HTMLButtonElement>('#contest-lineup');
+    if (!button) throw new Error('Missing lineup button');
+    return button;
+  });
+  trigger.click();
+  await vi.waitFor(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('选择题目');
+    expect(dialog?.textContent).toContain('+ 添加题目');
+  });
+});
+
+it('creates a contest and redirects to AdminContests without ReferenceError on createdId', async () => {
+  const { container, router } = await mountForm('/', [optimized]);
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/languages') {
+      return Response.json({ code: 'OK', data: [optimized] });
+    }
+    if (pathname === '/api/tags') {
+      return Response.json({ code: 'OK', data: [] });
+    }
+    if (pathname === '/api/problems' || pathname === '/api/admin/problems') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          items: [{ id: 101, title: 'A+B', tags: [], submission_count: 10, ac_count: 5 }],
+          total: 1,
+        },
+      });
+    }
+    if (pathname === '/api/admin/contests' && request.method === 'POST') {
+      return Response.json({ code: 'OK', data: { id: 99 } });
+    }
+    if (pathname === '/api/admin/contests/99/problems' && request.method === 'PUT') {
+      return Response.json({ code: 'OK', data: [] });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const titleInput = await vi.waitFor(() => {
+    const input = container.querySelector<HTMLInputElement>('#contest-title');
+    if (!input) throw new Error('Missing contest title');
+    return input;
+  });
+  titleInput.value = '新生赛';
+  titleInput.dispatchEvent(new Event('input'));
+
+  // Open lineup dialog, open picker, pick problem 101 by clicking its table row, save picker & lineup, then save contest.
+  container.querySelector<HTMLButtonElement>('#contest-lineup')?.click();
+  const addButton = await vi.waitFor(() => {
+    const btn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+    ).find((item) => item.textContent?.includes('+ 添加题目'));
+    if (!btn) throw new Error('Missing add problem button');
+    return btn;
+  });
+  addButton.click();
+  const pickerRow = await vi.waitFor(() => {
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+    const picker = dialogs.find((el) => el.textContent?.includes('题目列表'));
+    const row = Array.from(picker?.querySelectorAll('tbody tr') ?? []).find((el) =>
+      el.textContent?.includes('A+B'),
+    );
+    if (!row) throw new Error('Missing problem picker row');
+    return { picker: picker!, row };
+  });
+  pickerRow.row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  const confirmPicker = Array.from(
+    pickerRow.picker.querySelectorAll<HTMLButtonElement>('button'),
+  ).find((btn) => btn.textContent?.trim() === '保存');
+  if (!confirmPicker) throw new Error('Missing picker save');
+  confirmPicker.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('A+B'),
+  );
+  const saveLineup = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ).find((btn) => btn.textContent?.trim() === '保存');
+  if (!saveLineup) throw new Error('Missing lineup save');
+  saveLineup.click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+
+  const submitBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+    (btn) => btn.textContent?.trim() === '保存',
+  );
+  if (!submitBtn) throw new Error('Missing form save');
+  submitBtn.click();
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('AdminContests'));
 });

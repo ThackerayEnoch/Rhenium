@@ -25,6 +25,7 @@ const user: AdminUser = {
   email: 'fixture@example.invalid',
   profile: { real_name: '内联夹具' },
   roles: [],
+  max_role_rank: 0,
   password_initialized: false,
   is_disabled: false,
   updated_at: '2025-04-02T12:00:00Z',

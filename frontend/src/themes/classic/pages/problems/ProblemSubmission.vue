@@ -8,8 +8,9 @@ import type { EditorView } from '@codemirror/view';
 import CodeMirror from 'vue-codemirror6';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
-import Dropdown from 'primevue/dropdown';
 import ProgressSpinner from 'primevue/progressspinner';
+import Select from 'primevue/select';
+import Tag from 'primevue/tag';
 import { useNotify } from '@/shared/notify';
 import { apiErrorMessage, isAuthHandled } from '@/api/errors';
 import type { Language } from '@/features/submissions/api';
@@ -44,6 +45,14 @@ const submitTrigger = ref<InstanceType<typeof Button>>();
 const lang = cpp();
 const extensions = shallowRef([oneDark]);
 const draft = computed(() => workspace.getDraft(problem.id, contestId));
+const encoder = new TextEncoder();
+const maxCodeBytes = 65_536;
+const codeBytes = computed(() => encoder.encode(draft.value?.code ?? '').length);
+const codeLines = computed(() => {
+  const text = draft.value?.code ?? '';
+  return text ? text.split('\n').length : 0;
+});
+const codeTooLarge = computed(() => codeBytes.value > maxCodeBytes);
 const languageOptions = computed(() =>
   problem.languages.map((language) => ({ ...language, label: formatLanguageName(language.name) })),
 );
@@ -162,6 +171,12 @@ function restoreEditor({ view }: { view: EditorView }) {
 function rememberEditor(state: EditorState) {
   if (draft.value) draft.value.editorState = state;
 }
+
+function clearCode() {
+  if (!draft.value || draft.value.submitting) return;
+  draft.value.code = '';
+  draft.value.editorState = undefined;
+}
 watch(
   submissionPolicyState,
   (state) => {
@@ -222,36 +237,74 @@ watch(
   </div>
   <Dialog
     v-model:visible="visible"
-    header="代码提交"
     :modal="true"
-    :breakpoints="{ '960px': '75vw', '640px': '90vw' }"
-    :style="{ width: '50vw' }"
+    :style="{ width: '58rem', maxWidth: '94vw' }"
     :draggable="false"
+    :close-button-props="{ 'aria-label': '关闭', severity: 'secondary', text: true, rounded: true }"
   >
+    <template #header>
+      <div class="flex min-w-0 items-center gap-2.5">
+        <span
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+          aria-hidden="true"
+        >
+          <i class="pi pi-code text-sm" />
+        </span>
+        <span class="text-base font-semibold text-color">代码提交</span>
+        <Tag :value="`题目 #${problem.id}`" severity="secondary" class="!text-xs" />
+      </div>
+    </template>
     <form
       v-if="draft"
       @submit.prevent="workspace.submit(problem.id, problem.languages, contestId)"
-      class="flex flex-col space-y-4"
+      class="flex flex-col gap-4"
     >
-      <!-- 语言选择 -->
-      <div class="flex justify-between items-center">
-        <label for="submission-language" class="text-gray-600 font-medium">编程语言</label>
-        <Dropdown
-          v-model="draft.language"
-          :options="languageOptions"
-          option-label="label"
-          option-value="id"
-          input-id="submission-language"
-          placeholder="选择语言"
-          class="w-48"
-          :filter="true"
-          :filter-fields="['label', 'name']"
-          required
-        />
+      <!-- 顶部工具条 -->
+      <div
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-3.5 py-2.5 dark:border-surface-700 dark:bg-surface-800/60"
+      >
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label for="submission-language" class="text-sm font-medium text-color">编程语言</label>
+          <Select
+            v-model="draft.language"
+            :options="languageOptions"
+            option-label="label"
+            option-value="id"
+            input-id="submission-language"
+            placeholder="选择语言"
+            class="w-56 max-w-full"
+            size="small"
+            :filter="true"
+            :filter-fields="['label', 'name']"
+            required
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span
+            class="text-xs tabular-nums"
+            :class="
+              codeTooLarge ? 'font-semibold text-red-600 dark:text-red-400' : 'text-muted-color'
+            "
+          >
+            {{ codeLines }} 行 · {{ codeBytes }} B / 64 KiB
+          </span>
+          <Button
+            type="button"
+            label="清空代码"
+            icon="pi pi-eraser"
+            severity="secondary"
+            text
+            size="small"
+            :disabled="!draft.code || draft.submitting"
+            @click="clearCode"
+          />
+        </div>
       </div>
 
-      <!-- 代码编辑区（允许扩展） -->
-      <div class="flex flex-col w-full">
+      <!-- 代码编辑区 -->
+      <div
+        class="overflow-hidden rounded-xl border border-surface-200 bg-[#282C34] dark:border-surface-700"
+      >
         <CodeMirror
           v-model:model-value="draft.code"
           @ready="restoreEditor"
@@ -260,14 +313,16 @@ watch(
           :extensions="extensions"
           basic
           :lang="lang"
-          class="w-full min-h-[400px] bg-[#282C34]"
+          class="w-full min-h-[380px] max-h-[55vh] overflow-y-auto bg-[#282C34]"
           style="height: auto"
-          :tab-size="40"
+          :tab-size="4"
         />
       </div>
 
-      <!-- 操作按钮（保持在底部） -->
-      <div class="flex flex-wrap justify-end gap-3 pt-4">
+      <!-- 底部操作栏 -->
+      <div
+        class="flex flex-wrap items-center justify-end gap-2.5 border-t border-surface-200 pt-3.5 dark:border-surface-800"
+      >
         <Button
           v-if="policyFailed"
           type="button"
@@ -276,18 +331,13 @@ watch(
           text
           @click="policy.retry"
         />
-        <Button
-          label="取消"
-          @click="visible = false"
-          class="px-5 py-2 text-gray-600 hover:bg-gray-100 transition-colors"
-          text
-        />
+        <Button label="取消" severity="secondary" text @click="visible = false" />
         <Button
           type="submit"
           label="提交代码"
+          icon="pi pi-send"
           :loading="draft.submitting"
           :disabled="!draft.language || submissionBlocked || policyPending || policyFailed"
-          class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white transition-colors"
         />
       </div>
     </form>

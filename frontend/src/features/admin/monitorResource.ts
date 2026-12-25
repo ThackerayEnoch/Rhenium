@@ -66,12 +66,23 @@ export function useMonitorResource<T>(
     }
   }
 
+  function reload() {
+    reset(true);
+    return load();
+  }
+
+  function replace(next: T) {
+    data.value = next;
+  }
+
   return {
     data,
     error,
     stale,
     state,
     load,
+    reload,
+    replace,
     reset,
     due: () => now.value - requestedAt >= monitorRefreshMs,
   };

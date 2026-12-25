@@ -379,6 +379,7 @@ const {
   uploadImages,
   load,
   save,
+  createdId,
 } = form;
 const accessOptions = [
   { label: '公开比赛', value: 'public' },

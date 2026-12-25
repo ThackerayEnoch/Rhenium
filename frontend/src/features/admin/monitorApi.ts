@@ -48,6 +48,21 @@ export async function getMonitorError(id: number, client: ApiClient = apiClient)
   );
 }
 
+export async function resolveMonitorError(
+  id: number,
+  isResolved: boolean,
+  client: ApiClient = apiClient,
+) {
+  return required(
+    unwrap(
+      await client.PATCH('/api/admin/monitor/errors/{id}/resolve', {
+        params: { path: { id } },
+        body: { is_resolved: isResolved },
+      }),
+    ),
+  );
+}
+
 export async function listOperationLogs(query: OperationLogQuery, client: ApiClient = apiClient) {
   return required(
     unwrap(await client.GET('/api/admin/monitor/operation-logs', { params: { query } })),

@@ -2,7 +2,7 @@ import { useApiClient } from '@/api/client';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import { useNotify } from '@/shared/notify';
 import { computed, reactive, ref, watch } from 'vue';
-import { canOpenAdminPage, isSysadmin } from './access';
+import { canOpenAdminPage, isAdmin, isSysadmin, maxRoleRank } from './access';
 import {
   createUser,
   listRoles,
@@ -77,19 +77,19 @@ export function useAdminUsers() {
       ),
   );
 
+  const actorRank = computed(() => maxRoleRank(user.value?.roles));
+
+  function targetRank(row: AdminUser): number {
+    return typeof row.max_role_rank === 'number' ? row.max_role_rank : maxRoleRank(row.roles);
+  }
+
   function canUpdate(row: AdminUser) {
-    return (
-      permits('user:update') &&
-      (isSysadmin(user.value) ||
-        !row.roles.some(({ code }) => ['sysadmin', 'admin'].includes(code)))
-    );
+    return permits('user:update') && actorRank.value >= targetRank(row);
   }
 
   function canAssign(row: AdminUser) {
     return (
-      assigning.value &&
-      (isSysadmin(user.value) ||
-        !row.roles.some(({ code }) => ['sysadmin', 'admin'].includes(code)))
+      assigning.value && (isSysadmin(user.value) || (isAdmin(user.value) && targetRank(row) < 4))
     );
   }
 

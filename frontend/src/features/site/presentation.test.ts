@@ -1,6 +1,11 @@
 import { expect, it } from 'vite-plus/test';
 import { formatDocumentTitle } from './pageTitle';
-import { readSitePresentation, safeSiteImage, safeSiteLink } from './presentation';
+import {
+  parseFooterSegments,
+  readSitePresentation,
+  safeSiteImage,
+  safeSiteLink,
+} from './presentation';
 
 it('uses the two public presentation keys and retains safe banners in server order', () => {
   const result = readSitePresentation({
@@ -51,4 +56,52 @@ it('formats browser document titles with custom site names and default fallback'
   expect(formatDocumentTitle('Login', '济大 OJ')).toBe('登录 - 济大 OJ');
   expect(formatDocumentTitle('AdminDashboard', '济大 OJ')).toBe('管理仪表盘 - 济大 OJ');
   expect(formatDocumentTitle(undefined, '   ')).toBe('Rhenium 在线评测系统');
+});
+
+it('parses safe inline Markdown links in footer and keeps unsafe or malformed syntax as text', () => {
+  expect(
+    parseFooterSegments(
+      'Powered by [Rhenium](https://github.com/ThackerayEnoch/Rhenium) | [公告](/notices/1)',
+    ),
+  ).toEqual([
+    { kind: 'text', text: 'Powered by ' },
+    {
+      kind: 'link',
+      label: 'Rhenium',
+      href: 'https://github.com/ThackerayEnoch/Rhenium',
+      external: true,
+    },
+    { kind: 'text', text: ' | ' },
+    { kind: 'link', label: '公告', href: '/notices/1', external: false },
+  ]);
+
+  const unsafe =
+    'Bad [xss](javascript:alert(1)) [data](data:text/html,hi) [proto](//evil.test) [blank](https://ok.test) [   ](https://ok.test) <b>raw</b>';
+  expect(parseFooterSegments(unsafe)).toEqual([
+    {
+      kind: 'text',
+      text: 'Bad [xss](javascript:alert(1)) [data](data:text/html,hi) [proto](//evil.test) ',
+    },
+    { kind: 'link', label: 'blank', href: 'https://ok.test/', external: true },
+    { kind: 'text', text: ' [   ](https://ok.test) <b>raw</b>' },
+  ]);
+
+  // Balanced parentheses in external/internal URLs, adjacent links, bracket rejection, and unclosed syntax
+  expect(
+    parseFooterSegments(
+      '[条目](https://example.test/wiki/ABC_(2026))[文档](/docs/a(b)) [参考](https://example.test/a[b]) [未闭合](https://example.test/a(b)',
+    ),
+  ).toEqual([
+    {
+      kind: 'link',
+      label: '条目',
+      href: 'https://example.test/wiki/ABC_(2026)',
+      external: true,
+    },
+    { kind: 'link', label: '文档', href: '/docs/a(b)', external: false },
+    {
+      kind: 'text',
+      text: ' [参考](https://example.test/a[b]) [未闭合](https://example.test/a(b)',
+    },
+  ]);
 });

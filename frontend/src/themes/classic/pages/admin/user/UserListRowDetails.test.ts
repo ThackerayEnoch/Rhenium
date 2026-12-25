@@ -14,6 +14,7 @@ const fixture: AdminUser = {
   password_initialized: true,
   profile: {},
   roles: [],
+  max_role_rank: 0,
 };
 
 let app: App | undefined;

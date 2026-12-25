@@ -1,70 +1,120 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import type { SiteBanner } from '@/features/site/presentation';
+import { RouterLink } from 'vue-router';
+import Carousel from 'primevue/carousel';
+import { safeSiteLink, type SiteBanner } from '@/features/site/presentation';
 import welcomeImage from '../assets/logo.png';
 
 const { banners } = defineProps<{ banners: SiteBanner[] }>();
 const rejected = ref<string[]>([]);
-const index = ref(0);
 const available = computed(() =>
   banners.filter((banner) => !rejected.value.includes(banner.image_url)),
 );
-const active = computed(() => available.value[index.value]);
+const carouselKey = computed(() => available.value.map((banner) => banner.image_url).join('|'));
 
 watch(
   () => banners,
   () => {
-    index.value = 0;
     rejected.value = [];
   },
 );
 
 function failed(url: string) {
-  rejected.value = [...rejected.value, url];
-  index.value = Math.min(index.value, Math.max(0, available.value.length - 1));
+  if (!rejected.value.includes(url)) {
+    rejected.value = [...rejected.value, url];
+  }
 }
-function move(delta: number) {
-  const length = available.value.length;
-  if (length > 1) index.value = (index.value + delta + length) % length;
+
+function safeHref(href: string | null | undefined): string | null {
+  return safeSiteLink(href);
+}
+
+function isInternalLink(href: string | null | undefined): href is string {
+  const safe = safeHref(href);
+  return !!safe && safe.startsWith('/');
 }
 </script>
 
 <template>
-  <div aria-label="首页展示图">
-    <figure v-if="active" :key="active.image_url" class="m-0">
-      <component
-        :is="active.link_url ? 'a' : 'div'"
-        :href="active.link_url || undefined"
-        :aria-label="active.link_url ? (active.title ?? '打开展示图链接') : undefined"
-        rel="noreferrer noopener"
-        class="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-      >
-        <img
-          :src="active.image_url"
-          :alt="active.title ?? `首页展示图 ${index + 1}`"
-          referrerpolicy="no-referrer"
-          class="h-64 w-full rounded-lg bg-gray-100 object-cover dark:bg-gray-800"
-          @error="failed(active.image_url)"
-        />
-      </component>
-      <figcaption v-if="active.title" class="mt-2 break-words text-sm text-muted-color">
-        {{ active.title }}
-      </figcaption>
-    </figure>
-    <img
+  <div aria-label="首页展示图" class="min-w-0">
+    <Carousel
+      v-if="available.length"
+      :key="carouselKey"
+      :value="available"
+      :num-visible="1"
+      :num-scroll="1"
+      :show-navigators="false"
+      :show-indicators="available.length > 1"
+      :circular="available.length > 1"
+      :autoplay-interval="available.length > 1 ? 5000 : 0"
+      :pt="{
+        root: { class: 'min-w-0' },
+        contentContainer: { class: 'min-w-0' },
+        indicatorList: { class: '!mt-3 !gap-2 !p-0' },
+        indicatorButton: { class: '!h-2.5 !w-2.5 !rounded-full transition-all' },
+      }"
+    >
+      <template #item="slotProps">
+        <figure
+          class="m-0 overflow-hidden rounded-xl border border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900"
+        >
+          <RouterLink
+            v-if="isInternalLink(slotProps.data.link_url)"
+            :to="safeHref(slotProps.data.link_url)!"
+            :aria-label="slotProps.data.title ?? '打开展示图链接'"
+            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            <img
+              :src="slotProps.data.image_url"
+              :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
+              referrerpolicy="no-referrer"
+              class="h-64 w-full bg-surface-100 object-cover sm:h-72 lg:h-80 dark:bg-surface-800"
+              @error="failed(slotProps.data.image_url)"
+            />
+          </RouterLink>
+          <a
+            v-else-if="safeHref(slotProps.data.link_url)"
+            :href="safeHref(slotProps.data.link_url) ?? undefined"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="slotProps.data.title ?? '打开展示图链接'"
+            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            <img
+              :src="slotProps.data.image_url"
+              :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
+              referrerpolicy="no-referrer"
+              class="h-64 w-full bg-surface-100 object-cover sm:h-72 lg:h-80 dark:bg-surface-800"
+              @error="failed(slotProps.data.image_url)"
+            />
+          </a>
+          <div v-else class="block">
+            <img
+              :src="slotProps.data.image_url"
+              :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
+              referrerpolicy="no-referrer"
+              class="h-64 w-full bg-surface-100 object-cover sm:h-72 lg:h-80 dark:bg-surface-800"
+              @error="failed(slotProps.data.image_url)"
+            />
+          </div>
+          <figcaption
+            v-if="slotProps.data.title"
+            class="border-t border-surface-200/80 bg-surface-0/90 px-4 py-2.5 text-sm font-medium text-color break-words dark:border-surface-800 dark:bg-surface-900/90"
+          >
+            {{ slotProps.data.title }}
+          </figcaption>
+        </figure>
+      </template>
+    </Carousel>
+    <div
       v-else
-      :src="welcomeImage"
-      alt="济南大学在线测评系统"
-      class="h-64 w-full rounded-lg bg-gray-100 object-cover dark:bg-gray-800"
-    />
-
-    <div v-if="available.length > 1" class="mt-3 flex flex-wrap items-center justify-center gap-2">
-      <Button type="button" size="small" severity="secondary" label="上一张" @click="move(-1)" />
-      <span class="px-1 text-sm text-muted-color" aria-live="polite"
-        >第 {{ index + 1 }} 张，共 {{ available.length }} 张</span
-      >
-      <Button type="button" size="small" severity="secondary" label="下一张" @click="move(1)" />
+      class="overflow-hidden rounded-xl border border-surface-200 bg-surface-100 dark:border-surface-800 dark:bg-surface-800"
+    >
+      <img
+        :src="welcomeImage"
+        alt="济南大学在线测评系统"
+        class="h-64 w-full object-cover sm:h-72 lg:h-80"
+      />
     </div>
   </div>
 </template>

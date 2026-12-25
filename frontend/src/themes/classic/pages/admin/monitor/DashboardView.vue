@@ -14,6 +14,9 @@ import MonitorStatus from './MonitorStatus.vue';
 const {
   isToday,
   denied,
+  canManage,
+  resolvingErrorIds,
+  setErrorResolved,
   overview,
   system,
   errors,
@@ -101,7 +104,10 @@ watch(
         :error-state="errors.state.value"
         :operation-state="operations.state.value"
         :diagnostic="diagnostic"
+        :can-manage="canManage"
+        :resolving-error-ids="resolvingErrorIds"
         @error="openDiagnostic"
+        @resolve-error="setErrorResolved"
         @retry-errors="errors.load"
         @retry-operations="operations.load"
       />
@@ -120,7 +126,10 @@ watch(
       :state="diagnostic === 'stuck' ? stuck.state.value : errorDetail.state.value"
       :entries="stuck.data.value"
       :error="errorDetail.data.value"
+      :can-manage="canManage"
+      :resolving="typeof diagnostic === 'number' ? !!resolvingErrorIds[diagnostic] : false"
       @close="closeDiagnostic"
+      @resolve-error="setErrorResolved"
       @retry="diagnostic === 'stuck' ? stuck.load() : errorDetail.load()"
     />
   </div>

@@ -33,8 +33,35 @@ export function isAdminPage(page: unknown): page is AdminPage {
   return typeof page === 'string' && Object.hasOwn(pagePermissions, page);
 }
 
+const roleRankTable: Record<string, number> = {
+  sysadmin: 5,
+  admin: 4,
+  problem_editor: 3,
+  teacher: 2,
+  collaborator: 1,
+  user: 0,
+};
+
+export function roleRank(code: string): number {
+  return roleRankTable[code] ?? 0;
+}
+
+export function maxRoleRank(roles: readonly (string | { code: string })[] | undefined): number {
+  if (!roles?.length) return 0;
+  let max = 0;
+  for (const role of roles) {
+    const rank = roleRank(typeof role === 'string' ? role : role.code);
+    if (rank > max) max = rank;
+  }
+  return max;
+}
+
 export function isSysadmin(user: AuthUser | null): boolean {
   return !!user?.roles.some((role) => (typeof role === 'string' ? role : role.code) === 'sysadmin');
+}
+
+export function isAdmin(user: AuthUser | null): boolean {
+  return !!user?.roles.some((role) => (typeof role === 'string' ? role : role.code) === 'admin');
 }
 
 export function hasAdminPermission(user: AuthUser | null, permission: string): boolean {

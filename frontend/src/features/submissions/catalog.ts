@@ -64,6 +64,7 @@ export function useSubmissionCatalog(contestId?: number) {
     });
   }
   const cursor = computed(() => positiveId(route.query.cursor));
+  const problemId = computed(() => positiveId(route.query.problem_id));
   const pageTrail = ref<(number | null)[]>();
   const mine = computed(() => route.query.mine === 'true' && auth.state.status === 'authenticated');
   const first = computed(() => (pageTrail.value ? pageTrail.value.length * pageSize : undefined));
@@ -112,7 +113,7 @@ export function useSubmissionCatalog(contestId?: number) {
           size: pageSize,
           cursor: cursor.value,
           contest_id: contestId,
-          problem_id: positiveId(route.query.problem_id),
+          problem_id: problemId.value,
           user_id: positiveId(route.query.user_id),
           language_id: positiveId(route.query.language_id),
           status: statusFilter.value,
@@ -162,6 +163,18 @@ export function useSubmissionCatalog(contestId?: number) {
     navigate(pageTrail.value.at(-1), pageTrail.value.slice(0, -1));
   }
 
+  function setProblemId(value: number | undefined) {
+    if (contestId !== undefined) return;
+    const next =
+      value !== undefined && Number.isSafeInteger(value) && value > 0 ? String(value) : undefined;
+    const query = { ...route.query, problem_id: next, cursor: undefined };
+    void router.push({
+      name: 'Submissions',
+      query,
+      state: { submissionTrail: null },
+    });
+  }
+
   function setMine(value: boolean) {
     const target = {
       name: contestId === undefined ? 'Submissions' : 'ContestSubmissions',
@@ -195,6 +208,8 @@ export function useSubmissionCatalog(contestId?: number) {
     loading,
     failed,
     cursor,
+    problemId,
+    setProblemId,
     first,
     mine,
     setMine,

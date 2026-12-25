@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
+import InputGroup from 'primevue/inputgroup';
+import InputText from 'primevue/inputtext';
 import Paginator from 'primevue/paginator';
+import Tag from 'primevue/tag';
 import ToggleSwitch from 'primevue/toggleswitch';
+import { useNotify } from '@/shared/notify';
 import { useSubmissionCatalog, useSubmissionLanguages } from '@/features/submissions/catalog';
 import type { Submission } from '@/features/submissions/api';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
+import { positiveId } from '@/features/submissions/progress';
 import { sequenceLabel } from '../contests/presentation';
 import {
   formatLength,
@@ -20,6 +25,7 @@ import {
 } from './presentation';
 
 const { contestId } = defineProps<{ contestId?: number }>();
+const notify = useNotify();
 
 const {
   rows,
@@ -27,6 +33,8 @@ const {
   loading,
   failed,
   cursor,
+  problemId,
+  setProblemId,
   first,
   mine,
   setMine,
@@ -38,6 +46,30 @@ const {
   reload,
 } = useSubmissionCatalog(contestId);
 const { languageName } = useSubmissionLanguages();
+const problemFilterInput = ref(problemId.value ? String(problemId.value) : '');
+
+watch(problemId, (value) => {
+  problemFilterInput.value = value ? String(value) : '';
+});
+
+function applyProblemFilter() {
+  const raw = problemFilterInput.value.trim();
+  if (!raw) {
+    setProblemId(undefined);
+    return;
+  }
+  const parsed = positiveId(raw);
+  if (parsed === undefined) {
+    notify.warn('请输入有效的正整数题目 ID。');
+    return;
+  }
+  setProblemId(parsed);
+}
+
+function clearProblemFilter() {
+  problemFilterInput.value = '';
+  setProblemId(undefined);
+}
 
 function problemLabel(row: Submission) {
   const sequence = contestId === undefined ? undefined : contestSequence.value.get(row.problem_id);
@@ -64,7 +96,6 @@ const pageReport = computed(() => {
         :value="rows"
         :loading="loading"
         data-key="submit_id"
-        filterDisplay="menu"
         stripedRows
         paginator
         :rows="30"
@@ -111,24 +142,69 @@ const pageReport = computed(() => {
           </Card>
         </template>
         <template #header>
-          <div class="flex flex-row space-x-4 items-center">
-            <h1 class="text-2xl font-bold">评测状态</h1>
-            <div class="flex items-center ml-10">
-              <span>只显示自己</span>
-              <ToggleSwitch
-                :model-value="mine"
-                aria-label="只显示自己"
-                @update:model-value="setMine"
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <h1 class="text-2xl font-bold text-color">评测状态</h1>
+              <div
+                v-if="contestId === undefined && problemId !== undefined"
+                class="inline-flex items-center gap-1"
+              >
+                <Tag :value="`题目 #${problemId}`" severity="info" class="!text-xs" />
+                <Button
+                  type="button"
+                  icon="pi pi-times"
+                  severity="secondary"
+                  text
+                  rounded
+                  size="small"
+                  aria-label="清除题目筛选"
+                  @click="clearProblemFilter"
+                />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3">
+              <form
+                v-if="contestId === undefined"
+                class="w-44 max-w-full"
+                @submit.prevent="applyProblemFilter"
+              >
+                <InputGroup>
+                  <InputText
+                    v-model="problemFilterInput"
+                    inputmode="numeric"
+                    size="small"
+                    placeholder="按题目 ID 筛选"
+                    aria-label="按题目 ID 筛选"
+                    class="min-w-0"
+                  />
+                  <Button
+                    type="submit"
+                    icon="pi pi-search"
+                    severity="secondary"
+                    outlined
+                    size="small"
+                    aria-label="筛选题目"
+                  />
+                </InputGroup>
+              </form>
+              <div class="flex items-center gap-2">
+                <span class="text-sm text-color">只显示自己</span>
+                <ToggleSwitch
+                  :model-value="mine"
+                  aria-label="只显示自己"
+                  @update:model-value="setMine"
+                />
+              </div>
+              <Button
+                icon="pi pi-refresh"
+                severity="secondary"
+                outlined
+                size="small"
+                aria-label="刷新评测记录"
+                @click="reload()"
               />
             </div>
-            <div class="flex-grow"></div>
-
-            <Button
-              icon="pi pi-refresh"
-              class="p-button-outlined"
-              aria-label="刷新评测记录"
-              @click="reload()"
-            />
           </div>
         </template>
         <Column field="submit_id" style="text-align: center">
@@ -160,11 +236,7 @@ const pageReport = computed(() => {
             <span v-else>{{ problemLabel(slotProps.data) }}</span>
           </template>
         </Column>
-        <Column
-          field="status"
-          :showFilterMatchModes="false"
-          style="max-width: 10%; text-align: center"
-        >
+        <Column field="status" style="max-width: 10%; text-align: center">
           <template #header>
             <span class="flex-1 text-center font-bold">状态</span>
           </template>

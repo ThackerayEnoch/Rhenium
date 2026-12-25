@@ -20,6 +20,7 @@ const { api, init, dispose } = vi.hoisted(() => {
       listMonitorErrors: vi.fn(),
       listOperationLogs: vi.fn(),
       listStuckSubmissions: vi.fn(),
+      resolveMonitorError: vi.fn(),
     },
     init: vi.fn(() => ({ setOption: vi.fn(), dispose: disposeChart, resize: vi.fn() })),
     dispose: disposeChart,
@@ -50,7 +51,7 @@ afterEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
 });
 
-async function mountDashboard(size = 0) {
+async function mountDashboard(size = 0, perms: string[] = ['monitor:view']) {
   const errors: ErrorSummary[] = Array.from({ length: size }, (_, index) => ({
     id: 100 + index,
     message: `错误摘要 ${index + 1}`,
@@ -63,7 +64,9 @@ async function mountDashboard(size = 0) {
     id: 1000 + index,
     summary: `维护操作 ${index + 1}`,
     op_type: 'notice.create',
-    user_id: 7,
+    user_id: 7 + index,
+    username: index === 0 ? 'alice_u' : index === 1 ? 'bob_u' : null,
+    nickname: index === 0 ? '爱丽丝' : index === 1 ? '   ' : null,
     is_success: true,
     created_at: createdAt,
   }));
@@ -73,6 +76,10 @@ async function mountDashboard(size = 0) {
   api.getMonitorError.mockImplementation(async (id: number) => ({
     ...errors.find((item) => item.id === id),
     detail: `详细信息 ${id}`,
+  }));
+  api.resolveMonitorError.mockImplementation(async (id: number, isResolved: boolean) => ({
+    id,
+    is_resolved: isResolved,
   }));
 
   const router = createRouter({
@@ -88,7 +95,7 @@ async function mountDashboard(size = 0) {
     nickname: '值班员',
     roles: [],
     password_initialized: true,
-    perms: ['monitor:view'],
+    perms: [...perms],
   };
   const page = document.createElement('div');
   root = page;
@@ -192,4 +199,43 @@ it('formats a measured AC ratio and preserves missing measurements', () => {
   expect(acceptanceRate(300, 82)).toBe('27.3%');
   expect(acceptanceRate(null, 0)).toBe('不可用');
   expect(acceptanceRate(0, undefined)).toBe('不可用');
+});
+
+it('displays actor nickname with username and user-ID fallbacks and gates error resolve controls by monitor:manage', async () => {
+  api.getSystemHealth.mockResolvedValue(healthy);
+  const viewer = await mountDashboard(3, ['monitor:view']);
+  await vi.waitFor(() => expect(viewer.page.textContent).toContain('爱丽丝'));
+  expect(viewer.page.textContent).toContain('bob_u');
+  expect(viewer.page.textContent).toContain('用户 #9');
+  expect(viewer.page.querySelector('[aria-label="标记错误 100 为已解决"]')).toBeNull();
+  control('查看错误 100', viewer.page).click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeTruthy());
+  expect(document.querySelector('[aria-label="详情中标记错误 100 为已解决"]')).toBeNull();
+  app?.unmount();
+  root?.remove();
+
+  const manager = await mountDashboard(2, ['monitor:view', 'monitor:manage']);
+  const resolveBtn = await vi.waitFor(() => control('标记错误 100 为已解决', manager.page));
+  api.listMonitorErrors.mockResolvedValueOnce({
+    items: [{ ...manager.errors[0]!, is_resolved: true }, manager.errors[1]!],
+    has_more: false,
+  });
+  resolveBtn.click();
+  await vi.waitFor(() => {
+    expect(api.resolveMonitorError).toHaveBeenCalledWith(100, true, expect.anything());
+    expect(manager.page.querySelector('[aria-label="标记错误 100 为未解决"]')).toBeTruthy();
+  });
+
+  control('查看错误 101', manager.page).click();
+  const detailResolve = await vi.waitFor(() => control('详情中标记错误 101 为已解决', document));
+  api.getMonitorError.mockResolvedValueOnce({
+    ...manager.errors[1]!,
+    is_resolved: true,
+    detail: '详细信息 101',
+  });
+  detailResolve.click();
+  await vi.waitFor(() => {
+    expect(api.resolveMonitorError).toHaveBeenCalledWith(101, true, expect.anything());
+    expect(document.querySelector('[aria-label="详情中标记错误 101 为未解决"]')).toBeTruthy();
+  });
 });

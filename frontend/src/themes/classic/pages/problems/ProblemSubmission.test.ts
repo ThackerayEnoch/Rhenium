@@ -335,3 +335,41 @@ it('retries a failed policy refresh from the open editor and retains the code an
   });
   expect(toast.mock.calls.filter(([message]) => message.severity === 'error')).toHaveLength(1);
 });
+
+it('filters languages by raw name via dynamic filter-fields and shows live metrics with clear action', async () => {
+  serveSubmission();
+  await mountSubmission([fallback, cpp17, cpp11]);
+  const dialog = await vi.waitFor(editorDialog);
+  expect(dialog.textContent).toContain('题目 #9');
+  expect(dialog.textContent).toContain('0 行 · 0 B / 64 KiB');
+  expect(button(dialog, '清空代码').disabled).toBe(true);
+
+  typeCode('int a = 1;\n// 中文');
+  await vi.waitFor(() => expect(dialog.textContent).toContain('2 行 · 20 B / 64 KiB'));
+  expect(button(dialog, '清空代码').disabled).toBe(false);
+
+  button(dialog, '清空代码').click();
+  await vi.waitFor(() => {
+    expect(editor().value).toBe('');
+    expect(dialog.textContent).toContain('0 行 · 0 B / 64 KiB');
+    expect(button(dialog, '清空代码').disabled).toBe(true);
+  });
+
+  // Open Select dropdown and filter by raw language `name` ('C++ 11' maps to label 'C++')
+  const chooser = dialog.querySelector<HTMLElement>('#submission-language');
+  if (!chooser) throw new Error('Missing Select combobox');
+  chooser.click();
+  const filterInput = await vi.waitFor(() => {
+    const input = document.querySelector<HTMLInputElement>('.p-select-filter');
+    if (!input) throw new Error('Missing Select filter input');
+    return input;
+  });
+  filterInput.value = 'C++ 11';
+  filterInput.dispatchEvent(new Event('input'));
+  await vi.waitFor(() => {
+    const options = Array.from(document.querySelectorAll('[role="option"]'), (el) =>
+      el.textContent?.trim(),
+    );
+    expect(options).toEqual(['C++']);
+  });
+});

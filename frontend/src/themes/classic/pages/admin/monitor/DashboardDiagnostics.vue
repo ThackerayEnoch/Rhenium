@@ -9,13 +9,15 @@ import type { MonitorPanelState } from '@/features/admin/monitorResource';
 import { statusMap } from '../../submissions/presentation';
 import MonitorStatus from './MonitorStatus.vue';
 
-const { selection, state, entries, error } = defineProps<{
+const { selection, state, entries, error, canManage, resolving } = defineProps<{
   selection?: 'stuck' | number;
   state: MonitorPanelState;
   entries?: StuckSubmission[];
   error?: ErrorDetail;
+  canManage?: boolean;
+  resolving?: boolean;
 }>();
-defineEmits<{ close: []; retry: [] }>();
+defineEmits<{ close: []; retry: []; resolveError: [id: number, isResolved: boolean] }>();
 const notify = useNotify();
 
 async function copyDetail() {
@@ -114,7 +116,24 @@ async function copyDetail() {
       <pre
         class="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-surface-200 bg-surface-50 p-3 font-mono text-xs text-color dark:border-surface-800 dark:bg-surface-950">{{ error.detail ?? error.message }}<template v-if="error.context != null">
 {{ JSON.stringify(error.context, null, 2) }}</template></pre>
-      <div class="flex justify-end">
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button
+          v-if="canManage"
+          type="button"
+          :label="error.is_resolved ? '标为未解决' : '标记已解决'"
+          :icon="error.is_resolved ? 'pi pi-replay' : 'pi pi-check'"
+          :aria-label="
+            error.is_resolved
+              ? `详情中标记错误 ${error.id} 为未解决`
+              : `详情中标记错误 ${error.id} 为已解决`
+          "
+          :severity="error.is_resolved ? 'secondary' : 'success'"
+          outlined
+          size="small"
+          :loading="!!resolving"
+          :disabled="!!resolving"
+          @click="$emit('resolveError', error.id, !error.is_resolved)"
+        />
         <Button
           label="复制详情"
           icon="pi pi-copy"

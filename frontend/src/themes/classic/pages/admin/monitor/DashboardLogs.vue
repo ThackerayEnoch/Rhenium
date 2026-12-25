@@ -9,14 +9,21 @@ import { timeLabel } from '@/features/admin/monitorPresentation';
 import type { MonitorPanelState } from '@/features/admin/monitorResource';
 import MonitorStatus from './MonitorStatus.vue';
 
-const { errors, operations } = defineProps<{
+const { errors, operations, canManage, resolvingErrorIds } = defineProps<{
   errors?: ErrorSummary[];
   operations?: OperationLog[];
   errorState: MonitorPanelState;
   operationState: MonitorPanelState;
   diagnostic?: 'stuck' | number;
+  canManage?: boolean;
+  resolvingErrorIds?: Record<number, boolean>;
 }>();
-defineEmits<{ error: [id: number]; retryErrors: []; retryOperations: [] }>();
+defineEmits<{
+  error: [id: number];
+  resolveError: [id: number, isResolved: boolean];
+  retryErrors: [];
+  retryOperations: [];
+}>();
 
 const cardPt = {
   root: {
@@ -35,6 +42,10 @@ function operationSeverity(item: OperationLog) {
   if (item.op_type.endsWith('.delete')) return 'warn';
   if (item.op_type.endsWith('.create')) return 'success';
   return 'info';
+}
+
+function actorLabel(item: OperationLog) {
+  return item.nickname?.trim() || item.username || `用户 #${item.user_id}`;
 }
 
 function markerColor(item: OperationLog) {
@@ -94,10 +105,28 @@ function markerColor(item: OperationLog) {
                 </div>
                 <p class="truncate text-sm text-color">{{ item.message }}</p>
               </div>
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex shrink-0 flex-wrap items-center gap-1.5">
                 <time :datetime="item.created_at" class="text-xs text-muted-color tabular-nums">{{
                   timeLabel(item.created_at)
                 }}</time>
+                <Button
+                  v-if="canManage"
+                  type="button"
+                  :label="item.is_resolved ? '标为未解决' : '标记已解决'"
+                  :icon="item.is_resolved ? 'pi pi-replay' : 'pi pi-check'"
+                  :aria-label="
+                    item.is_resolved
+                      ? `标记错误 ${item.id} 为未解决`
+                      : `标记错误 ${item.id} 为已解决`
+                  "
+                  size="small"
+                  :severity="item.is_resolved ? 'secondary' : 'success'"
+                  text
+                  class="!px-2 !py-1 !text-xs"
+                  :loading="!!resolvingErrorIds?.[item.id]"
+                  :disabled="!!resolvingErrorIds?.[item.id]"
+                  @click="$emit('resolveError', item.id, !item.is_resolved)"
+                />
                 <Button
                   label="查看详情"
                   :aria-label="`查看错误 ${item.id}`"
@@ -167,7 +196,7 @@ function markerColor(item: OperationLog) {
                 <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-color">
                   <Tag :value="item.op_type" :severity="operationSeverity(item)" class="!text-xs" />
                   <span>
-                    {{ item.username ?? `用户 #${item.user_id}` }} ·
+                    {{ actorLabel(item) }} ·
                     {{ item.is_success ? '成功' : '失败' }}
                   </span>
                 </div>

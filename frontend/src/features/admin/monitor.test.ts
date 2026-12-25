@@ -16,6 +16,7 @@ const monitorApi = vi.hoisted(() => ({
   listMonitorErrors: vi.fn(),
   listOperationLogs: vi.fn(),
   listStuckSubmissions: vi.fn(),
+  resolveMonitorError: vi.fn(),
 }));
 
 vi.mock('./monitorApi', () => monitorApi);
@@ -51,7 +52,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function mountDashboard() {
+async function mountDashboard(perms: string[] = ['monitor:view']) {
   let dashboard: ReturnType<typeof useAdminDashboard> | undefined;
   const router = createRouter({
     history: createMemoryHistory(),
@@ -70,6 +71,7 @@ async function mountDashboard() {
   });
   const auth = createAuthSession(authApi);
   await auth.login({ username: 'admin', password: 'fixture' });
+  if (auth.state.user) auth.state.user.perms = [...perms];
   app.provide(authSessionKey, auth);
   app.use(router).use(ToastService);
   root = document.createElement('div');
@@ -263,4 +265,209 @@ it('clears protected data and returns to login when a refresh gets a 401', async
   expect(auth.state.status).toBe('anonymous');
   await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('Login'));
   expect(router.currentRoute.value.query.redirect).toBe('/');
+});
+
+it('invalidates stale pre-PATCH GETs, enforces per-ID single-flight, and converges list, detail, overview, and operations', async () => {
+  let resolveStaleErrors: (value: unknown) => void = () => undefined;
+  let resolveStaleOverview: (value: unknown) => void = () => undefined;
+  let resolveStaleOps: (value: unknown) => void = () => undefined;
+  let resolveStaleDetail: (value: unknown) => void = () => undefined;
+  let finishPatch: (value: unknown) => void = () => undefined;
+
+  monitorApi.getMonitorOverview
+    .mockResolvedValueOnce({ summary: { unresolved_error_count: 2 } })
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveStaleOverview = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({ summary: { unresolved_error_count: 1 } });
+  monitorApi.getSystemHealth.mockResolvedValue({ postgres: { healthy: true } });
+  monitorApi.listMonitorErrors
+    .mockResolvedValueOnce({ items: [{ id: 10, is_resolved: false }], has_more: false })
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveStaleErrors = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({ items: [{ id: 10, is_resolved: true }], has_more: false });
+  monitorApi.listOperationLogs
+    .mockResolvedValueOnce({ items: [], has_more: false })
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveStaleOps = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({ items: [{ id: 99, summary: '标记错误已解决' }], has_more: false });
+  monitorApi.getMonitorError
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveStaleDetail = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({ id: 10, is_resolved: true, detail: 'resolved detail' });
+  monitorApi.resolveMonitorError.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishPatch = resolve;
+    }),
+  );
+
+  const { dashboard } = await mountDashboard(['monitor:view', 'monitor:manage']);
+  await vi.waitFor(() => expect(dashboard.errors.data.value?.items[0]?.id).toBe(10));
+
+  // Trigger in-flight GETs across overview, errors, operations, and detail before PATCH finishes.
+  void dashboard.refresh();
+  dashboard.openDiagnostic(10);
+
+  // Double-click same ID -> strictly one PATCH call.
+  const firstCall = dashboard.setErrorResolved(10, true);
+  const secondCall = dashboard.setErrorResolved(10, true);
+  expect(monitorApi.resolveMonitorError).toHaveBeenCalledTimes(1);
+
+  finishPatch({ id: 10, is_resolved: true });
+  await Promise.all([firstCall, secondCall]);
+
+  // Late pre-PATCH GETs resolve AFTER PATCH and must be ignored.
+  resolveStaleErrors({ items: [{ id: 10, is_resolved: false }], has_more: false });
+  resolveStaleOverview({ summary: { unresolved_error_count: 2 } });
+  resolveStaleOps({ items: [], has_more: false });
+  resolveStaleDetail({ id: 10, is_resolved: false, detail: 'stale detail' });
+
+  await vi.waitFor(() => {
+    expect(dashboard.errors.data.value?.items[0]?.is_resolved).toBe(true);
+    expect(dashboard.errorDetail.data.value?.is_resolved).toBe(true);
+    expect(dashboard.overview.data.value?.summary.unresolved_error_count).toBe(1);
+    expect(dashboard.operations.data.value?.items[0]?.id).toBe(99);
+  });
+});
+
+it('prevents detail A->B pollution, rejects fake success on failure, and ignores late PATCH after permission loss', async () => {
+  let finishA: (value: unknown) => void = () => undefined;
+  monitorApi.getMonitorOverview.mockResolvedValue({ summary: { unresolved_error_count: 2 } });
+  monitorApi.getSystemHealth.mockResolvedValue({ postgres: { healthy: true } });
+  monitorApi.listMonitorErrors.mockResolvedValue({
+    items: [
+      { id: 1, is_resolved: false },
+      { id: 2, is_resolved: false },
+    ],
+    has_more: false,
+  });
+  monitorApi.listOperationLogs.mockResolvedValue({ items: [], has_more: false });
+  monitorApi.getMonitorError
+    .mockResolvedValueOnce({ id: 1, is_resolved: false, detail: 'A' })
+    .mockResolvedValueOnce({ id: 2, is_resolved: false, detail: 'B' });
+  monitorApi.resolveMonitorError
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishA = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(new Error('network fail'));
+
+  const { dashboard, auth } = await mountDashboard(['monitor:view', 'monitor:manage']);
+  await vi.waitFor(() => expect(dashboard.errors.data.value?.items).toHaveLength(2));
+
+  dashboard.openDiagnostic(1);
+  await vi.waitFor(() => expect(dashboard.errorDetail.data.value?.id).toBe(1));
+  const pendingA = dashboard.setErrorResolved(1, true);
+  // Switch detail A -> B while A's PATCH is still in flight.
+  dashboard.openDiagnostic(2);
+  await vi.waitFor(() => expect(dashboard.errorDetail.data.value?.id).toBe(2));
+
+  finishA({ id: 1, is_resolved: true });
+  await pendingA;
+  expect(dashboard.diagnostic.value).toBe(2);
+  expect(dashboard.errorDetail.data.value).toMatchObject({ id: 2, is_resolved: false });
+
+  // Failure must not fake resolved state.
+  await dashboard.setErrorResolved(2, true);
+  expect(dashboard.errors.data.value?.items.find((x) => x.id === 2)?.is_resolved).toBe(false);
+  expect(dashboard.errorDetail.data.value?.is_resolved).toBe(false);
+
+  // Permission loss while PATCH is in flight discards late success without backfilling.
+  let finishLate: (value: unknown) => void = () => undefined;
+  monitorApi.resolveMonitorError.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishLate = resolve;
+    }),
+  );
+  const late = dashboard.setErrorResolved(2, true);
+  if (auth.state.user) auth.state.user.perms = [];
+  finishLate({ id: 2, is_resolved: true });
+  await late;
+  expect(dashboard.denied.value).toBe(true);
+  expect(dashboard.errors.data.value).toBeUndefined();
+});
+
+it('invalidates in-flight writes when monitor:manage is revoked or re-granted while keeping monitor:view data and newer locks intact', async () => {
+  monitorApi.getMonitorOverview.mockResolvedValue({ summary: { unresolved_error_count: 1 } });
+  monitorApi.getSystemHealth.mockResolvedValue({ postgres: { healthy: true } });
+  monitorApi.listMonitorErrors.mockResolvedValue({
+    items: [{ id: 10, is_resolved: false }],
+    has_more: false,
+  });
+  monitorApi.listOperationLogs.mockResolvedValue({ items: [], has_more: false });
+
+  let finishRevokedSuccess: (value: unknown) => void = () => undefined;
+  let failRevokedError: (reason: unknown) => void = () => undefined;
+  let finishOldBeforeRegrant: (value: unknown) => void = () => undefined;
+  let finishNewAfterRegrant: (value: unknown) => void = () => undefined;
+  monitorApi.resolveMonitorError
+    .mockReturnValueOnce(new Promise((r) => (finishRevokedSuccess = r)))
+    .mockReturnValueOnce(new Promise((_, rej) => (failRevokedError = rej)))
+    .mockReturnValueOnce(new Promise((r) => (finishOldBeforeRegrant = r)))
+    .mockReturnValueOnce(new Promise((r) => (finishNewAfterRegrant = r)));
+
+  const { dashboard, auth } = await mountDashboard(['monitor:view', 'monitor:manage']);
+  const toast = vi.spyOn(app!.config.globalProperties.$toast, 'add');
+  await vi.waitFor(() => expect(dashboard.errors.data.value?.items[0]?.id).toBe(10));
+  const initialErrorsCalls = monitorApi.listMonitorErrors.mock.calls.length;
+
+  // Case 1: revoke monitor:manage while keeping monitor:view -> delayed success ignored & readable data kept
+  const p1 = dashboard.setErrorResolved(10, true);
+  auth.state.user!.perms = ['monitor:view'];
+  expect(dashboard.denied.value).toBe(false);
+  expect(dashboard.errors.data.value?.items[0]?.id).toBe(10);
+  finishRevokedSuccess({ id: 10, is_resolved: true });
+  await p1;
+  expect(dashboard.errors.data.value?.items[0]?.is_resolved).toBe(false);
+  expect(monitorApi.listMonitorErrors).toHaveBeenCalledTimes(initialErrorsCalls);
+  expect(toast).not.toHaveBeenCalled();
+
+  // Case 2: re-grant then revoke monitor:manage -> delayed failure ignored (no error toast / no wipe)
+  auth.state.user!.perms = ['monitor:view', 'monitor:manage'];
+  const p2 = dashboard.setErrorResolved(10, true);
+  auth.state.user!.perms = ['monitor:view'];
+  failRevokedError(new ApiError(403, 'PERM_FORBIDDEN'));
+  await p2;
+  expect(dashboard.denied.value).toBe(false);
+  expect(dashboard.errors.data.value?.items[0]?.id).toBe(10);
+  expect(toast).not.toHaveBeenCalled();
+
+  // Case 3: revoke then re-grant monitor:manage; start new PATCH #4; stale PATCH #3 settles -> ignored and does NOT unlock #4
+  auth.state.user!.perms = ['monitor:view', 'monitor:manage'];
+  const stale = dashboard.setErrorResolved(10, true);
+  auth.state.user!.perms = ['monitor:view'];
+  auth.state.user!.perms = ['monitor:view', 'monitor:manage'];
+  const fresh = dashboard.setErrorResolved(10, true);
+  finishOldBeforeRegrant({ id: 10, is_resolved: true });
+  await stale;
+  expect(dashboard.errors.data.value?.items[0]?.is_resolved).toBe(false);
+  expect(dashboard.resolvingErrorIds.value[10]).toBe(true);
+  expect(monitorApi.listMonitorErrors).toHaveBeenCalledTimes(initialErrorsCalls);
+  // Duplicate click while #4 is still active must remain blocked
+  await dashboard.setErrorResolved(10, true);
+  expect(monitorApi.resolveMonitorError).toHaveBeenCalledTimes(4);
+
+  monitorApi.listMonitorErrors.mockResolvedValueOnce({
+    items: [{ id: 10, is_resolved: true }],
+    has_more: false,
+  });
+  finishNewAfterRegrant({ id: 10, is_resolved: true });
+  await fresh;
+  await vi.waitFor(() => {
+    expect(dashboard.errors.data.value?.items[0]?.is_resolved).toBe(true);
+    expect(dashboard.resolvingErrorIds.value[10]).toBeUndefined();
+    expect(monitorApi.listMonitorErrors).toHaveBeenCalledTimes(initialErrorsCalls + 1);
+  });
 });

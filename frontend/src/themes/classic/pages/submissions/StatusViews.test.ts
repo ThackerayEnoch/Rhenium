@@ -71,7 +71,7 @@ async function mountStatus(path: string, responses: Record<string, unknown>, con
   app = createApp({
     render: () => [
       h(Toast, { position: 'top-center' }),
-      path === '/submissions' || contestId !== undefined
+      path === '/submissions' || path.startsWith('/submissions?') || contestId !== undefined
         ? h(StatusIndex, { contestId })
         : h(StatusDetail),
     ],
@@ -290,3 +290,164 @@ it.each([
     });
   },
 );
+
+it('forwards problem_id from URL, shows active chip, preserves it across paging, and allows updating or clearing', async () => {
+  const queries: { problemId: string | null; cursor: string | null }[] = [];
+  fetchResponse.mockImplementation(async (request) => {
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/api/languages') {
+      return Response.json({ code: 'OK', message: 'success', trace_id: 'test', data: [] });
+    }
+    if (url.pathname === '/api/submissions') {
+      const pid = url.searchParams.get('problem_id');
+      queries.push({ problemId: pid, cursor: url.searchParams.get('cursor') });
+      return Response.json({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'test',
+        data: {
+          items: [
+            {
+              ...submission,
+              submit_id: 100,
+              problem_id: pid ? Number(pid) : 9,
+              problem_title: pid ? `题目 ${pid}` : '全部题目',
+            },
+          ],
+          has_more: true,
+          next_cursor: 55,
+        },
+      });
+    }
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/submissions', name: 'Submissions', component: StatusIndex },
+      { path: '/submissions/:submissionId', name: 'Submission', component: StatusDetail },
+      { path: '/problems/:problemId', name: 'Problem', component: StatusIndex },
+      { path: '/users/:userId', name: 'User', component: StatusIndex },
+    ],
+  });
+  await router.push('/submissions?problem_id=2521');
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp({
+    render: () => [h(Toast, { position: 'top-center' }), h(StatusIndex)],
+  })
+    .use(router)
+    .use(PrimeVue)
+    .use(ToastService)
+    .provide(authSessionKey, createAuthSession(authApi));
+  app.mount(container);
+
+  await vi.waitFor(() => {
+    expect(queries[0]).toEqual({ problemId: '2521', cursor: null });
+    expect(container.textContent).toContain('题目 #2521');
+    const next = container.querySelector<HTMLButtonElement>('button[aria-label="下一页"]');
+    expect(next?.disabled).toBe(false);
+  });
+
+  // Next page preserves problem_id=2521 alongside cursor=55
+  container.querySelector<HTMLButtonElement>('button[aria-label="下一页"]')?.click();
+  await vi.waitFor(() => expect(queries.at(-1)).toEqual({ problemId: '2521', cursor: '55' }));
+
+  // Update problem filter via input form -> resets cursor & filters by 3001
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="按题目 ID 筛选"]');
+  if (!input) throw new Error('Missing problem filter input');
+  input.value = '3001';
+  input.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="筛选题目"]')?.click();
+  await vi.waitFor(() => {
+    expect(queries.at(-1)).toEqual({ problemId: '3001', cursor: null });
+    expect(container.textContent).toContain('题目 #3001');
+  });
+
+  // Clear filter -> omits problem_id
+  container.querySelector<HTMLButtonElement>('button[aria-label="清除题目筛选"]')?.click();
+  await vi.waitFor(() => {
+    expect(queries.at(-1)).toEqual({ problemId: null, cursor: null });
+    expect(container.querySelector('button[aria-label="清除题目筛选"]')).toBeNull();
+  });
+});
+
+it('retains problem_id and resets cursor when toggling mine on and off from page two', async () => {
+  const queries: { problemId: string | null; cursor: string | null; mine: string | null }[] = [];
+  fetchResponse.mockImplementation(async (request) => {
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/api/languages') {
+      return Response.json({ code: 'OK', message: 'success', trace_id: 'test', data: [] });
+    }
+    if (url.pathname === '/api/submissions') {
+      queries.push({
+        problemId: url.searchParams.get('problem_id'),
+        cursor: url.searchParams.get('cursor'),
+        mine: url.searchParams.get('mine'),
+      });
+      return Response.json({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'test',
+        data: { items: [{ ...submission, problem_id: 2521 }], has_more: true, next_cursor: 88 },
+      });
+    }
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/submissions', name: 'Submissions', component: StatusIndex },
+      { path: '/submissions/:submissionId', name: 'Submission', component: StatusDetail },
+      { path: '/problems/:problemId', name: 'Problem', component: StatusIndex },
+      { path: '/users/:userId', name: 'User', component: StatusIndex },
+    ],
+  });
+  await router.push('/submissions?problem_id=2521');
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 5,
+    username: 'alice',
+    nickname: 'Alice',
+    password_initialized: true,
+    roles: ['user'],
+    perms: [],
+  };
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp({ render: () => [h(Toast, { position: 'top-center' }), h(StatusIndex)] })
+    .use(router)
+    .use(PrimeVue)
+    .use(ToastService)
+    .provide(authSessionKey, auth);
+  app.mount(container);
+
+  await vi.waitFor(() => {
+    expect(queries[0]).toEqual({ problemId: '2521', cursor: null, mine: null });
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="下一页"]')?.disabled,
+    ).toBe(false);
+  });
+  // Go to page 2 (cursor=88)
+  container.querySelector<HTMLButtonElement>('button[aria-label="下一页"]')?.click();
+  await vi.waitFor(() =>
+    expect(queries.at(-1)).toEqual({ problemId: '2521', cursor: '88', mine: null }),
+  );
+  // Toggle mine ON -> retains problem_id=2521, resets cursor, sets mine=true
+  const mineToggle = container.querySelector<HTMLInputElement>('input[aria-label="只显示自己"]');
+  if (!mineToggle) throw new Error('Missing mine toggle');
+  mineToggle.click();
+  await vi.waitFor(() => {
+    expect(router.currentRoute.value.query).toEqual({ problem_id: '2521', mine: 'true' });
+    expect(queries.at(-1)).toEqual({ problemId: '2521', cursor: null, mine: 'true' });
+  });
+  // Toggle mine OFF -> retains problem_id=2521, removes mine
+  mineToggle.click();
+  await vi.waitFor(() => {
+    expect(router.currentRoute.value.query).toEqual({ problem_id: '2521' });
+    expect(queries.at(-1)).toEqual({ problemId: '2521', cursor: null, mine: null });
+  });
+});

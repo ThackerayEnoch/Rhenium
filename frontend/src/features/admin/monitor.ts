@@ -10,6 +10,7 @@ import {
   listMonitorErrors,
   listOperationLogs,
   listStuckSubmissions,
+  resolveMonitorError,
 } from './monitorApi';
 import { useMonitorResource } from './monitorResource';
 
@@ -30,10 +31,16 @@ export function useAdminDashboard() {
   const now = ref(Date.now());
   const calendar = ref(localCalendar());
   const permitted = computed(() => actor.permits('monitor:view'));
+  const canManage = computed(() => actor.permits('monitor:manage'));
   const deniedByServer = ref(false);
   const denied = computed(() => deniedByServer.value || !permitted.value);
   const diagnostic = ref<'stuck' | number>();
+  const resolvingErrorIds = ref<Record<number, boolean>>({});
+  const resolvingTokens = new Map<number, number>();
   let mounted = false;
+  let sessionGen = 0;
+  let manageGen = 0;
+  let writeToken = 0;
   let interval: number | undefined;
 
   function reportError(reason: unknown) {
@@ -122,13 +129,79 @@ export function useAdminDashboard() {
     void (target === 'stuck' ? stuck.load() : errorDetail.load());
   }
 
+  function invalidateManageWrites() {
+    manageGen += 1;
+    resolvingTokens.clear();
+    resolvingErrorIds.value = {};
+  }
+
   function clear() {
+    sessionGen += 1;
+    invalidateManageWrites();
     overview.reset();
     system.reset();
     errors.reset();
     operations.reset();
     closeDiagnostic();
   }
+
+  async function setErrorResolved(id: number, isResolved: boolean) {
+    if (denied.value || !canManage.value || resolvingErrorIds.value[id]) return;
+    const opSession = sessionGen;
+    const opManage = manageGen;
+    const token = ++writeToken;
+    resolvingTokens.set(id, token);
+    resolvingErrorIds.value = { ...resolvingErrorIds.value, [id]: true };
+    const isCurrentWrite = () =>
+      opSession === sessionGen &&
+      opManage === manageGen &&
+      resolvingTokens.get(id) === token &&
+      !denied.value &&
+      canManage.value &&
+      mounted;
+    try {
+      await resolveMonitorError(id, isResolved, client);
+      if (!isCurrentWrite()) return;
+      const currentErrors = errors.data.value;
+      if (currentErrors) {
+        errors.replace({
+          ...currentErrors,
+          items: currentErrors.items.map((item) =>
+            item.id === id ? { ...item, is_resolved: isResolved } : item,
+          ),
+        });
+      }
+      if (diagnostic.value === id && errorDetail.data.value?.id === id) {
+        errorDetail.replace({ ...errorDetail.data.value, is_resolved: isResolved });
+      }
+      notify.success(isResolved ? '已标记为已解决' : '已重新打开');
+      updateCalendar();
+      const refreshes: Promise<unknown>[] = [
+        overview.reload(),
+        errors.reload(),
+        operations.reload(),
+      ];
+      if (diagnostic.value === id) refreshes.push(errorDetail.reload());
+      void Promise.all(refreshes);
+    } catch (reason) {
+      if (!isCurrentWrite()) return;
+      reportError(reason);
+    } finally {
+      if (resolvingTokens.get(id) === token) {
+        resolvingTokens.delete(id);
+        const { [id]: _done, ...rest } = resolvingErrorIds.value;
+        resolvingErrorIds.value = rest;
+      }
+    }
+  }
+
+  watch(
+    canManage,
+    () => {
+      invalidateManageWrites();
+    },
+    { flush: 'sync' },
+  );
 
   watch(
     [() => actor.user.value?.id, permitted],
@@ -161,6 +234,9 @@ export function useAdminDashboard() {
     isToday,
     denied,
     permitted,
+    canManage,
+    resolvingErrorIds,
+    setErrorResolved,
     overview,
     system,
     errors,

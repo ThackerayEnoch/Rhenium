@@ -173,7 +173,6 @@ const lineupRows = computed(() => {
 
 watch(visible, (open) => {
   if (open) {
-    lineupError.value = '';
     void lineup.loadTitles();
   } else {
     pickerVisible.value = false;

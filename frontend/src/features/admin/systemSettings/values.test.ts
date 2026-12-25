@@ -118,3 +118,25 @@ it('rebases legacy login independently and rejects a malformed saved toggle', ()
     'allow_legacy_login 应为布尔值。',
   ]);
 });
+
+it('accepts site.basic.footer up to 512 Unicode code points (including non-BMP) and rejects 513 or NUL', () => {
+  const linkFooter = `Powered by [Rhenium](https://github.com/ThackerayEnoch/Rhenium) ${'a'.repeat(448)}`;
+  expect([...linkFooter].length).toBe(512);
+  expect(storedIssues('site.basic', { site_name: 'OJ', footer: linkFooter })).toEqual([]);
+  expect(storedIssues('site.basic', { site_name: 'OJ', footer: `${linkFooter}x` })).toEqual([
+    'footer 应为空值或不超过 512 个字符的文本。',
+  ]);
+  expect(storedIssues('site.basic', { site_name: 'OJ', footer: 'bad\0footer' })).toEqual([
+    'footer 应为空值或不超过 512 个字符的文本。',
+  ]);
+  const nonBmp512 = '🎉'.repeat(512);
+  expect(nonBmp512.length).toBe(1024);
+  expect([...nonBmp512].length).toBe(512);
+  expect(storedIssues('site.basic', { site_name: 'OJ', footer: nonBmp512 })).toEqual([]);
+  expect(
+    validationMessage(editableValue('site.basic', { site_name: 'OJ', footer: nonBmp512 })),
+  ).toBeUndefined();
+  expect(
+    validationMessage(editableValue('site.basic', { site_name: 'OJ', footer: `${nonBmp512}🎉` })),
+  ).toBe('footer 应为空值或不超过 512 个字符的文本。');
+});

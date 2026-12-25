@@ -21,7 +21,7 @@ export const featureFlags = [
   { field: 'allow_issue_feedback', label: '允许问题反馈', defaultValue: true },
 ] as const;
 
-const siteFields = { site_name: 64, subtitle: 128, footer: 256 } as const;
+const siteFields = { site_name: 64, subtitle: 128, footer: 512 } as const;
 const bannerFields = ['image_url', 'link_url', 'title'] as const;
 
 function validText(value: unknown, max = Infinity): value is string {

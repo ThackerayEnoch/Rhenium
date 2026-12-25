@@ -24,6 +24,7 @@ const row: AdminUser = {
   password_initialized: true,
   profile: {},
   roles: [{ code: 'student', name: '学生' }],
+  max_role_rank: 0,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
 };
@@ -45,7 +46,11 @@ function response(data: unknown) {
   return Response.json({ code: 'OK', data });
 }
 
-async function mountUserList() {
+async function mountUserList(
+  roles: string[] = ['admin'],
+  perms: string[] = ['user:view:all', 'role:view', 'role:assign', 'user:update', 'user:create'],
+  waitForText = row.username,
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: UserList }],
@@ -58,8 +63,8 @@ async function mountUserList() {
     username: 'operator',
     nickname: '管理员',
     password_initialized: true,
-    roles: [],
-    perms: ['user:view:all', 'role:view', 'role:assign', 'user:update', 'user:create'],
+    roles,
+    perms,
   };
   const page = document.createElement('div');
   root = page;
@@ -71,7 +76,7 @@ async function mountUserList() {
     .provide(authSessionKey, auth);
   const toast = vi.spyOn(app.config.globalProperties.$toast, 'add');
   app.mount(page);
-  await vi.waitFor(() => expect(page.textContent).toContain(row.username));
+  await vi.waitFor(() => expect(page.textContent).toContain(waitForText));
   return { page, toast };
 }
 
@@ -271,3 +276,136 @@ it.each([false, true])(
     }
   },
 );
+
+const hierarchyRows: AdminUser[] = [
+  {
+    ...row,
+    id: 21,
+    username: 'u_user',
+    roles: [{ code: 'user', name: '普通用户' }],
+    max_role_rank: 0,
+  },
+  {
+    ...row,
+    id: 22,
+    username: 'u_unknown',
+    roles: [{ code: 'custom_x', name: '自定义' }],
+    max_role_rank: 0,
+  },
+  {
+    ...row,
+    id: 23,
+    username: 'u_teacher',
+    roles: [{ code: 'teacher', name: '教师' }],
+    max_role_rank: 2,
+  },
+  {
+    ...row,
+    id: 24,
+    username: 'u_editor',
+    roles: [{ code: 'problem_editor', name: '题目管理员' }],
+    max_role_rank: 3,
+  },
+  {
+    ...row,
+    id: 25,
+    username: 'u_disabled_editor',
+    roles: [{ code: 'user', name: '普通用户' }],
+    max_role_rank: 3,
+  },
+  {
+    ...row,
+    id: 26,
+    username: 'u_admin',
+    roles: [{ code: 'admin', name: '管理员' }],
+    max_role_rank: 4,
+  },
+  {
+    ...row,
+    id: 27,
+    username: 'u_disabled_admin',
+    roles: [{ code: 'user', name: '普通用户' }],
+    max_role_rank: 4,
+  },
+  {
+    ...row,
+    id: 28,
+    username: 'u_sysadmin',
+    roles: [{ code: 'sysadmin', name: '系统管理员' }],
+    max_role_rank: 5,
+  },
+];
+
+function rowControls(page: HTMLElement, username: string) {
+  const tr = Array.from(page.querySelectorAll('tbody tr')).find((el) =>
+    el.textContent?.includes(username),
+  );
+  if (!tr) throw new Error(`Missing row for ${username}`);
+  return {
+    canEdit: !!tr.querySelector('[aria-label="编辑昵称"]'),
+    canAssign: !!tr.querySelector('[aria-label="设置用户组"]'),
+  };
+}
+
+it('mirrors backend role hierarchy on edit and role-assign controls including disabled high-rank bindings', async () => {
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/admin/users')
+      return response({ items: hierarchyRows, total: hierarchyRows.length });
+    throw new Error(`Unexpected request: ${pathname}`);
+  });
+
+  // 1. teacher (rank 2) even with custom role:assign cannot edit rank > 2 or disabled-high-rank, and never sees role assign
+  const teacherView = await mountUserList(
+    ['teacher'],
+    ['user:view:all', 'user:update', 'role:view', 'role:assign'],
+    'u_user',
+  );
+  expect(rowControls(teacherView.page, 'u_user')).toEqual({ canEdit: true, canAssign: false });
+  expect(rowControls(teacherView.page, 'u_unknown')).toEqual({ canEdit: true, canAssign: false });
+  expect(rowControls(teacherView.page, 'u_teacher')).toEqual({ canEdit: true, canAssign: false });
+  expect(rowControls(teacherView.page, 'u_editor')).toEqual({ canEdit: false, canAssign: false });
+  expect(rowControls(teacherView.page, 'u_disabled_editor')).toEqual({
+    canEdit: false,
+    canAssign: false,
+  });
+  expect(rowControls(teacherView.page, 'u_admin')).toEqual({ canEdit: false, canAssign: false });
+  expect(rowControls(teacherView.page, 'u_sysadmin')).toEqual({ canEdit: false, canAssign: false });
+  app?.unmount();
+  root?.remove();
+
+  // 2. admin (rank 4) can edit <= 4 (including admin & disabled_admin), cannot edit sysadmin, and can assign ONLY rank < 4
+  const adminView = await mountUserList(
+    ['admin'],
+    ['user:view:all', 'user:update', 'role:view', 'role:assign'],
+    'u_user',
+  );
+  expect(rowControls(adminView.page, 'u_editor')).toEqual({ canEdit: true, canAssign: true });
+  expect(rowControls(adminView.page, 'u_disabled_editor')).toEqual({
+    canEdit: true,
+    canAssign: true,
+  });
+  expect(rowControls(adminView.page, 'u_admin')).toEqual({ canEdit: true, canAssign: false });
+  expect(rowControls(adminView.page, 'u_disabled_admin')).toEqual({
+    canEdit: true,
+    canAssign: false,
+  });
+  expect(rowControls(adminView.page, 'u_sysadmin')).toEqual({ canEdit: false, canAssign: false });
+  app?.unmount();
+  root?.remove();
+
+  // 3. teacher without user:update sees zero edit buttons even on equal/lower rank
+  const readOnlyTeacher = await mountUserList(['teacher'], ['user:view:all'], 'u_user');
+  expect(rowControls(readOnlyTeacher.page, 'u_user')).toEqual({ canEdit: false, canAssign: false });
+  expect(rowControls(readOnlyTeacher.page, 'u_teacher')).toEqual({
+    canEdit: false,
+    canAssign: false,
+  });
+  app?.unmount();
+  root?.remove();
+
+  // 4. sysadmin (rank 5) sees edit & role-assign on every row including sysadmin
+  const sysadminView = await mountUserList(['sysadmin'], ['user:view:all'], 'u_user');
+  expect(rowControls(sysadminView.page, 'u_sysadmin')).toEqual({ canEdit: true, canAssign: true });
+  expect(rowControls(sysadminView.page, 'u_admin')).toEqual({ canEdit: true, canAssign: true });
+});

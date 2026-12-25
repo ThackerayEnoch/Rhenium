@@ -8,6 +8,7 @@ import ErrorState from '@/shared/ErrorState.vue';
 import LoadingState from '@/shared/LoadingState.vue';
 import { formatNoticeDate, useHomeNotices } from '@/features/portal/notices';
 import { useSitePresentation } from '@/features/site/sitePresentation';
+import SiteFooterText from '../components/SiteFooterText.vue';
 import SiteHomeBanner from './SiteHomeBanner.vue';
 
 const { presentation, siteName, presentationFailed, presentationPending, retryPresentation } =
@@ -93,7 +94,9 @@ watch(
         class="pt-6 border-t border-gray-200 text-center text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300"
       >
         <p class="mt-2">推荐浏览器：Chrome Edge Firefox</p>
-        <p v-if="presentation.footer" class="break-words">{{ presentation.footer }}</p>
+        <p v-if="presentation.footer" class="break-words">
+          <SiteFooterText :text="presentation.footer" />
+        </p>
         <p v-else>
           {{ new Date().getFullYear() }} {{ siteName }} | 部分功能基于
           <a href="https://github.com/criyle/go-judge" class="text-blue-600 hover:underline mx-1">
