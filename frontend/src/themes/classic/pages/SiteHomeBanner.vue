@@ -36,7 +36,7 @@ function isInternalLink(href: string | null | undefined): href is string {
 </script>
 
 <template>
-  <div aria-label="首页展示图" class="min-w-0">
+  <div aria-label="首页展示图" class="home-banner min-w-0 overflow-hidden">
     <Carousel
       v-if="available.length"
       :key="carouselKey"
@@ -49,26 +49,24 @@ function isInternalLink(href: string | null | undefined): href is string {
       :autoplay-interval="available.length > 1 ? 5000 : 0"
       :pt="{
         root: { class: 'min-w-0' },
-        contentContainer: { class: 'min-w-0' },
-        indicatorList: { class: '!mt-3 !gap-2 !p-0' },
-        indicatorButton: { class: '!h-2.5 !w-2.5 !rounded-full transition-all' },
+        contentContainer: { class: 'relative min-w-0 overflow-hidden' },
+        content: { class: 'min-w-0' },
+        viewport: { class: 'w-full overflow-hidden' },
       }"
     >
       <template #item="slotProps">
-        <figure
-          class="m-0 overflow-hidden rounded-xl border border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900"
-        >
+        <figure class="relative m-0 overflow-hidden bg-surface-100 dark:bg-surface-800">
           <RouterLink
             v-if="isInternalLink(slotProps.data.link_url)"
             :to="safeHref(slotProps.data.link_url)!"
             :aria-label="slotProps.data.title ?? '打开展示图链接'"
-            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
           >
             <img
               :src="slotProps.data.image_url"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
-              class="h-64 w-full bg-surface-100 object-cover sm:h-72 lg:h-80 dark:bg-surface-800"
+              class="block h-64 w-full object-cover sm:h-72 lg:h-80"
               @error="failed(slotProps.data.image_url)"
             />
           </RouterLink>
@@ -78,13 +76,13 @@ function isInternalLink(href: string | null | undefined): href is string {
             target="_blank"
             rel="noopener noreferrer"
             :aria-label="slotProps.data.title ?? '打开展示图链接'"
-            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
           >
             <img
               :src="slotProps.data.image_url"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
-              class="h-64 w-full bg-surface-100 object-cover sm:h-72 lg:h-80 dark:bg-surface-800"
+              class="block h-64 w-full object-cover sm:h-72 lg:h-80"
               @error="failed(slotProps.data.image_url)"
             />
           </a>
@@ -93,28 +91,76 @@ function isInternalLink(href: string | null | undefined): href is string {
               :src="slotProps.data.image_url"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
-              class="h-64 w-full bg-surface-100 object-cover sm:h-72 lg:h-80 dark:bg-surface-800"
+              class="block h-64 w-full object-cover sm:h-72 lg:h-80"
               @error="failed(slotProps.data.image_url)"
             />
           </div>
           <figcaption
             v-if="slotProps.data.title"
-            class="border-t border-surface-200/80 bg-surface-0/90 px-4 py-2.5 text-sm font-medium text-color break-words dark:border-surface-800 dark:bg-surface-900/90"
+            :class="[
+              'pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent px-5 pt-10 text-sm font-medium text-white drop-shadow-sm break-words',
+              available.length > 1 ? 'pb-11' : 'pb-4',
+            ]"
           >
             {{ slotProps.data.title }}
           </figcaption>
         </figure>
       </template>
     </Carousel>
-    <div
-      v-else
-      class="overflow-hidden rounded-xl border border-surface-200 bg-surface-100 dark:border-surface-800 dark:bg-surface-800"
-    >
+    <div v-else class="overflow-hidden bg-surface-100 dark:bg-surface-800">
       <img
         :src="welcomeImage"
         alt="济南大学在线测评系统"
-        class="h-64 w-full object-cover sm:h-72 lg:h-80"
+        class="block h-64 w-full object-cover sm:h-72 lg:h-80"
       />
     </div>
   </div>
 </template>
+
+<style scoped>
+.home-banner :deep(.p-carousel-content-container) {
+  position: relative;
+  overflow: hidden;
+}
+
+.home-banner :deep(.p-carousel-indicator-list) {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  margin: 0;
+  padding: 0.375rem 0.625rem;
+  gap: 0.5rem;
+  align-items: center;
+  border-radius: 9999px;
+  background: rgb(0 0 0 / 0.32);
+  backdrop-filter: blur(4px);
+}
+
+.home-banner :deep(.p-carousel-indicator-button) {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.55);
+  transition:
+    width 0.2s ease,
+    background-color 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.home-banner :deep(.p-carousel-indicator-button:hover) {
+  background: rgb(255 255 255 / 0.85);
+}
+
+.home-banner :deep(.p-carousel-indicator-active .p-carousel-indicator-button) {
+  width: 1.375rem;
+  background: rgb(255 255 255 / 0.98);
+}
+
+.home-banner :deep(.p-carousel-indicator-button:focus-visible) {
+  outline: 2px solid rgb(255 255 255 / 0.95);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgb(0 0 0 / 0.45);
+}
+</style>

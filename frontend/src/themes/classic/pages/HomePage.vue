@@ -28,28 +28,23 @@ watch(
   <div class="w-full flex flex-col space-y-8 pt-8 pb-4" aria-label="首页">
     <!-- 欢迎图独立容器 -->
     <div class="max-w-7xl w-full mx-auto px-4">
-      <div class="bg-white border rounded-lg shadow-sm dark:bg-gray-900 dark:border-gray-700">
-        <div class="p-4">
-          <p
-            v-if="presentation.subtitle"
-            class="mb-3 break-words text-sm font-medium text-muted-color"
-          >
-            {{ presentation.subtitle }}
-          </p>
-          <SiteHomeBanner :banners="presentation.banners" />
-          <div v-if="presentationFailed" class="mt-2 flex flex-wrap items-center gap-x-2">
-            <Button
-              type="button"
-              text
-              severity="secondary"
-              size="small"
-              label="重试"
-              aria-label="重试读取站点展示设置"
-              :disabled="presentationPending"
-              @click="retryPresentation"
-            />
-          </div>
-        </div>
+      <p v-if="presentation.subtitle" class="mb-3 break-words text-sm font-medium text-muted-color">
+        {{ presentation.subtitle }}
+      </p>
+      <div class="overflow-hidden rounded-lg shadow-sm">
+        <SiteHomeBanner :banners="presentation.banners" />
+      </div>
+      <div v-if="presentationFailed" class="mt-2 flex flex-wrap items-center gap-x-2">
+        <Button
+          type="button"
+          text
+          severity="secondary"
+          size="small"
+          label="重试"
+          aria-label="重试读取站点展示设置"
+          :disabled="presentationPending"
+          @click="retryPresentation"
+        />
       </div>
     </div>
 
