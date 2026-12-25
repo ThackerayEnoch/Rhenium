@@ -3,6 +3,9 @@ import { createApp, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';
+import { authApi } from '@/features/auth/api';
+import { authSessionKey } from '@/features/auth/injection';
+import { createAuthSession } from '@/features/auth/session';
 import type { RankingPage as Ranking } from '@/features/portal/api';
 import RankingPage from './RankingPage.vue';
 
@@ -50,7 +53,7 @@ function rankResponse(page: number, total = 60) {
   return Response.json({ code: 'OK', data });
 }
 
-async function mountRanking() {
+async function mountRanking(currentUserId?: number) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -63,6 +66,19 @@ async function mountRanking() {
   root = page;
   document.body.append(page);
   app = createApp(RankingPage).use(router).use(PrimeVue).use(ToastService);
+  if (currentUserId !== undefined) {
+    const auth = createAuthSession(authApi);
+    auth.state.status = 'authenticated';
+    auth.state.user = {
+      id: currentUserId,
+      username: 'current-user',
+      nickname: `Candidate ${currentUserId}`,
+      roles: [],
+      password_initialized: true,
+      perms: [],
+    };
+    app.provide(authSessionKey, auth);
+  }
   const toast = vi.spyOn(app.config.globalProperties.$toast, 'add');
   app.mount(page);
   return { page, router, toast };
@@ -90,7 +106,7 @@ it('renders ranked public profiles and metrics with PrimeVue without legacy role
   );
   expect(page.querySelector('time')?.dateTime).toBe('2026-12-20T10:00:00Z');
   expect(page.textContent).not.toMatch(/@|角色|管理员|sysadmin/);
-  expect(page.querySelector('section')?.classList.contains('max-w-7xl')).toBe(true);
+  expect(page.querySelector('section')?.classList.contains('w-full')).toBe(true);
 });
 
 it.each(['success', 'error', 'while page 3 loads'])(
@@ -132,3 +148,50 @@ it.each(['success', 'error', 'while page 3 loads'])(
     expect(fetchRanking).toHaveBeenCalledTimes(3);
   },
 );
+
+it('highlights the current signed-in user row and renders my-rank card without leaking username', async () => {
+  fetchRanking.mockImplementation(async (request) => {
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/api/users/1') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          id: 1,
+          username: 'current-user',
+          nickname: 'Candidate 1',
+          avatar_url: null,
+          email: null,
+          profile: {},
+          roles: [{ code: 'sysadmin', name: '管理员' }],
+          stats: {
+            rank: 21,
+            solved_count: 9,
+            submission_count: 20,
+            ac_count: 10,
+            last_solved_at: '2026-12-20T10:00:00Z',
+          },
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      });
+    }
+    const pageNum = Number(url.searchParams.get('page') ?? 1);
+    return rankResponse(pageNum);
+  });
+
+  const { page, router } = await mountRanking(1);
+  await vi.waitFor(() =>
+    expect(page.querySelector('.p-datatable tbody')?.textContent).toContain('Candidate 1'),
+  );
+  const row = page.querySelector<HTMLTableRowElement>('.p-datatable tbody tr');
+  expect(row?.textContent).toContain('我');
+  expect(row?.className).toContain('bg-emerald-500');
+  await vi.waitFor(() => expect(page.textContent).toContain('#21'));
+  expect(page.textContent).not.toMatch(/current-user|@|管理员|sysadmin/);
+
+  const locateButton = [...page.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '定位我',
+  );
+  expect(locateButton).toBeTruthy();
+  locateButton?.click();
+  await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/ranking?page=2'));
+});

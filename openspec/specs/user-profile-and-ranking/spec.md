@@ -31,7 +31,7 @@ Define Rhenium's privacy-safe public user profile view and site-wide solved-prob
 - **AND** disabled users are excluded and neither `username`, `email`, `student_no`, nor role/admin fields (`roles`, `is_admin`) appear in the response or cached payload
 
 ### Requirement: Classic global ranking view uses PrimeVue 4 components without admin indicators
-The Classic global ranking page (`RankingPage.vue`) MUST expand across desktop viewports (`w-full max-w-7xl mx-auto`), present ranked users using PrimeVue 4 components (`DataTable`, `Avatar`, `Tag`, `ProgressBar`, `Paginator`), display only `nickname` (never `username`) linked to `/users/{id}`, guard paginated fetches in `useRanking()` against out-of-order responses with a monotonic request sequence, and omit any role column or admin badge.
+The Classic global ranking page (`RankingPage.vue`) MUST fill the desktop main container (`w-full`) with a 9:3 primary leaderboard + contextual sidebar layout, present ranked users using PrimeVue 4 components (`DataTable`, `Avatar`, `Tag`, `ProgressBar`, `Paginator`, `Card`), display only `nickname` (never `username`) linked to `/users/{id}`, guard paginated fetches in `useRanking()` against out-of-order responses with a monotonic request sequence, and omit any role column or admin badge.
 
 #### Scenario: Classic ranking page displays styled PrimeVue table and omits admin role badges
 - **WHEN** an authenticated user visits `/ranking` and paginates quickly from page 2 to page 3 where page 2 responds slower than page 3
