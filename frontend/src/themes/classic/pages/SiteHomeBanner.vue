@@ -55,19 +55,26 @@ function isInternalLink(href: string | null | undefined): href is string {
       }"
     >
       <template #item="slotProps">
-        <figure class="relative m-0 overflow-hidden bg-surface-100 dark:bg-surface-800">
+        <figure class="relative m-0 overflow-hidden bg-white dark:bg-surface-900">
           <RouterLink
             v-if="isInternalLink(slotProps.data.link_url)"
             :to="safeHref(slotProps.data.link_url)!"
             :aria-label="slotProps.data.title ?? '打开展示图链接'"
-            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+            class="home-banner-frame block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
           >
             <img
               :src="slotProps.data.image_url"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
-              class="block h-64 w-full object-cover sm:h-72 lg:h-80"
+              class="relative z-[1] block h-full w-full object-contain"
               @error="failed(slotProps.data.image_url)"
+            />
+            <img
+              :src="slotProps.data.image_url"
+              alt=""
+              aria-hidden="true"
+              referrerpolicy="no-referrer"
+              class="pointer-events-none absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
             />
           </RouterLink>
           <a
@@ -76,29 +83,43 @@ function isInternalLink(href: string | null | undefined): href is string {
             target="_blank"
             rel="noopener noreferrer"
             :aria-label="slotProps.data.title ?? '打开展示图链接'"
-            class="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+            class="home-banner-frame block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
           >
             <img
               :src="slotProps.data.image_url"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
-              class="block h-64 w-full object-cover sm:h-72 lg:h-80"
+              class="relative z-[1] block h-full w-full object-contain"
               @error="failed(slotProps.data.image_url)"
             />
+            <img
+              :src="slotProps.data.image_url"
+              alt=""
+              aria-hidden="true"
+              referrerpolicy="no-referrer"
+              class="pointer-events-none absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
+            />
           </a>
-          <div v-else class="block">
+          <div v-else class="home-banner-frame block">
             <img
               :src="slotProps.data.image_url"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
-              class="block h-64 w-full object-cover sm:h-72 lg:h-80"
+              class="relative z-[1] block h-full w-full object-contain"
               @error="failed(slotProps.data.image_url)"
+            />
+            <img
+              :src="slotProps.data.image_url"
+              alt=""
+              aria-hidden="true"
+              referrerpolicy="no-referrer"
+              class="pointer-events-none absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
             />
           </div>
           <figcaption
             v-if="slotProps.data.title"
             :class="[
-              'pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/35 to-transparent px-5 pt-10 text-sm font-medium text-white drop-shadow-sm break-words',
+              'pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/70 via-black/35 to-transparent px-5 pt-10 text-sm font-medium text-white drop-shadow-sm break-words',
               available.length > 1 ? 'pb-11' : 'pb-4',
             ]"
           >
@@ -107,17 +128,26 @@ function isInternalLink(href: string | null | undefined): href is string {
         </figure>
       </template>
     </Carousel>
-    <div v-else class="overflow-hidden bg-surface-100 dark:bg-surface-800">
+    <div v-else class="home-banner-frame overflow-hidden bg-white dark:bg-surface-900">
       <img
         :src="welcomeImage"
         alt="济南大学在线测评系统"
-        class="block h-64 w-full object-cover sm:h-72 lg:h-80"
+        class="relative z-[1] block h-full w-full object-contain"
       />
     </div>
   </div>
 </template>
 
 <style scoped>
+.home-banner-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 2;
+  min-height: 10rem;
+  max-height: 18rem;
+  overflow: hidden;
+}
+
 .home-banner :deep(.p-carousel-content-container) {
   position: relative;
   overflow: hidden;

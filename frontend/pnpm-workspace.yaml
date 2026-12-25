@@ -1,5 +1,6 @@
 allowBuilds:
   '@parcel/watcher': false
+  core-js: false
   vue-demi: false
 overrides:
   '@codemirror/state': 6.7.6

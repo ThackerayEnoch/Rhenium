@@ -1,11 +1,22 @@
 import path from 'node:path';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 import vue from '@vitejs/plugin-vue';
+import legacy from '@vitejs/plugin-legacy';
 
 const apiProxyTarget = process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
-  plugins: [lazyPlugins(() => [vue()])],
+  plugins: [
+    lazyPlugins(() => [
+      vue(),
+      legacy({
+        targets: ['defaults', 'not IE 11'],
+        renderModernChunks: true,
+        renderLegacyChunks: true,
+        polyfills: ['es.promise', 'es.array.iterator'],
+      }),
+    ]),
+  ],
 
   server: {
     port: 5173,
@@ -29,7 +40,6 @@ export default defineConfig({
   },
 
   build: {
-    target: 'esnext',
     sourcemap: true,
   },
 
