@@ -23,7 +23,7 @@ The Classic administration menu SHALL expose a single「功能设置」entry und
 - **THEN** the page denies access and does not display configuration or revisions
 
 ### Requirement: Classic edits and applies site presentation
-Authorized editors SHALL be able to edit site title, subtitle and footer and to add, remove, reorder, and upload Banner references via PrimeVue `FileUpload` (replacing native `<input type="file">`). Signed-in pages SHALL show available public site information and Banner items in saved order.
+Authorized editors SHALL be able to edit site title, subtitle and footer and to add, remove, reorder, and upload Banner references via PrimeVue `FileUpload` (replacing native `<input type="file">`). Signed-in and authentication pages, browser `document.title`, navigation chrome, and fallback footers SHALL synchronize with the saved public `site_name`, and signed-in pages SHALL show available public site information and Banner items in saved order.
 
 #### Scenario: An editor uploads a Banner and saves its reference
 - **WHEN** an editor selects a valid site image via PrimeVue `FileUpload`, adds its URL to the unsaved list and saves the edited list

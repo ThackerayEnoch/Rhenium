@@ -16,8 +16,7 @@ const { toggleDarkMode, isDarkTheme } = useLayout();
 const auth = useAuthSession();
 const router = useRouter();
 const route = useRoute();
-const { presentation } = useSitePresentation();
-const siteName = computed(() => presentation.value.siteName ?? 'Rhenium');
+const { siteName } = useSitePresentation();
 
 const activeMenu = computed(() => {
   switch (route.meta.pageId) {

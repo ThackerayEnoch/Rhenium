@@ -99,6 +99,25 @@ async function fixture(page: Page, permissions: string[] | null) {
           201,
         );
       }
+      if (pathname === '/api/auth/site-info') {
+        const basic = rows['site.basic'];
+        return reply(
+          route,
+          basic.is_public
+            ? {
+                site_name: (basic.value.site_name as string | undefined) ?? null,
+                subtitle: (basic.value.subtitle as string | undefined) ?? null,
+              }
+            : { site_name: null, subtitle: null },
+        );
+      }
+      if (pathname === '/api/auth/registration-policy') {
+        return reply(route, {
+          allow_register: true,
+          require_student_no: false,
+          allow_legacy_login: false,
+        });
+      }
       if (pathname === '/api/system/config') {
         records.publicReads++;
         const visible = Object.fromEntries(
@@ -150,17 +169,21 @@ test('private site values stay private and save refreshes public brand without t
   const state = await fixture(page, editor);
   await page.goto('/');
   await expect(page.getByRole('link', { name: '合成站点 首页' })).toBeVisible();
+  await expect(page).toHaveTitle('合成站点 在线评测系统');
   await expect(page.getByText('合成副标题')).toBeVisible();
   await expect(page.getByText('现有系统公告')).toBeVisible();
   await expect(page.getByText('合成页脚')).toBeVisible();
   await page.goto(root);
+  await expect(page).toHaveTitle('功能设置 - 合成站点');
   const before = state.publicReads;
   await page.getByLabel('站点名称（必填）').fill('即时生效的品牌');
   await page.getByRole('button', { name: '保存设置' }).click();
   await expect(page.getByText('设置已保存。')).toBeVisible();
   await expect.poll(() => state.publicReads).toBeGreaterThan(before);
-  await page.locator('aside').getByRole('link', { name: 'Rhenium 首页' }).click();
+  await expect(page).toHaveTitle('功能设置 - 即时生效的品牌');
+  await page.locator('aside').getByRole('link', { name: '即时生效的品牌 首页' }).click();
   await expect(page.getByRole('link', { name: '即时生效的品牌 首页' })).toBeVisible();
+  await expect(page).toHaveTitle('即时生效的品牌 在线评测系统');
   await expect(page.getByText('现有系统公告')).toBeVisible();
   await expect(page.locator('#nprogress')).toHaveCount(0);
   await page.screenshot({
@@ -178,8 +201,22 @@ test('private site values stay private and save refreshes public brand without t
   expect(state.puts.at(-1)?.body).not.toHaveProperty('is_public');
   await page.locator('aside').getByRole('link', { name: 'Rhenium 首页' }).click();
   await expect(page.getByRole('link', { name: 'Rhenium 首页' })).toBeVisible();
+  await expect(page).toHaveTitle('Rhenium 在线评测系统');
   await expect(page.getByText('存量私有站点')).toHaveCount(0);
   await expect(page.getByText('合成副标题')).toHaveCount(0);
+});
+
+test('anonymous login and register pages synchronize with configured public site name and document title', async ({
+  page,
+}) => {
+  await fixture(page, null);
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: '欢迎来到 合成站点!' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '合成站点 首页' })).toBeVisible();
+  await expect(page).toHaveTitle('登录 - 合成站点');
+  await page.goto('/register');
+  await expect(page.getByRole('heading', { name: '创建 合成站点 账户' })).toBeVisible();
+  await expect(page).toHaveTitle('注册 - 合成站点');
 });
 
 test('keeps uploaded banner through a conflict and failed reread, then publishes in saved order', async ({
@@ -247,7 +284,7 @@ test('keeps uploaded banner through a conflict and failed reread, then publishes
       ],
     },
   });
-  await page.locator('aside').getByRole('link', { name: 'Rhenium 首页' }).click();
+  await page.locator('aside').getByRole('link', { name: '合成站点 首页' }).click();
   await expect(page.getByRole('img', { name: '新上传的展示图' })).toHaveAttribute('src', media);
   await expect(page.getByRole('link', { name: '新上传的展示图' })).toHaveAttribute(
     'href',

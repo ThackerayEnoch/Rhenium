@@ -67,6 +67,13 @@ pub struct SiteBasic {
     pub footer: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SitePublicInfo {
+    pub site_name: Option<String>,
+    pub subtitle: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegistrationPolicy {

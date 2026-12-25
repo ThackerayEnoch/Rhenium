@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router';
+import { useSiteName } from '@/features/site/sitePresentation';
+
+const siteName = useSiteName();
 </script>
 
 <template>
@@ -12,7 +15,7 @@ import { RouterLink } from 'vue-router';
 
       <RouterLink to="/" class="action-btn">返回网站首页</RouterLink>
 
-      <div class="footer">Rhenium · 找不到目标</div>
+      <div class="footer">{{ siteName }} · 找不到目标</div>
     </div>
   </div>
 </template>

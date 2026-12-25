@@ -1,0 +1,60 @@
+import type { PageId } from '@/theme/pages';
+
+const PAGE_TITLES: Record<PageId, string> = {
+  Home: '',
+  Login: '登录',
+  Register: '注册',
+  ChangePassword: '修改密码',
+  Notice: '系统公告',
+  User: '用户主页',
+  Profile: '个人设置',
+  Ranking: '用户排行榜',
+  Problems: '题库',
+  Problem: '题目详情',
+  Submissions: '评测状态',
+  Submission: '提交详情',
+  Contests: '比赛',
+  Contest: '比赛详情',
+  ContestProblems: '比赛题目',
+  ContestProblem: '比赛题目',
+  ContestSubmissions: '比赛提交',
+  ContestRank: '比赛排名',
+  ContestAnnouncements: '比赛公告',
+  Clarifications: '比赛答疑',
+  Clarification: '答疑详情',
+  Issues: '问题反馈',
+  NewIssue: '提交反馈',
+  Issue: '反馈详情',
+  AdminProblems: '题目管理',
+  NewProblem: '创建题目',
+  EditProblem: '编辑题目',
+  Testcases: '测试点管理',
+  Tags: '标签管理',
+  Rejudge: '重测管理',
+  AdminContests: '比赛管理',
+  NewContest: '创建比赛',
+  EditContest: '编辑比赛',
+  ContestStats: '比赛统计',
+  AdminDashboard: '管理仪表盘',
+  AdminNotices: '公告管理',
+  AdminSiteBasics: '功能设置',
+  AdminHomeBanners: '功能设置',
+  AdminRegistrationPolicy: '功能设置',
+  AdminFeaturePolicy: '功能设置',
+  Users: '用户管理',
+  UserImport: '导入用户',
+  IpStrategies: 'IP 策略',
+  OnlineUsers: '在线用户',
+  LoginLogs: '登录日志',
+  Roles: '角色管理',
+  Permissions: '权限管理',
+  Forbidden: '访问受限',
+  NotFound: '页面不存在',
+};
+
+export function formatDocumentTitle(pageId: PageId | undefined, siteName: string): string {
+  const brand = siteName.trim() || 'Rhenium';
+  if (!pageId || pageId === 'Home') return `${brand} 在线评测系统`;
+  const pageTitle = PAGE_TITLES[pageId];
+  return pageTitle ? `${pageTitle} - ${brand}` : `${brand} 在线评测系统`;
+}

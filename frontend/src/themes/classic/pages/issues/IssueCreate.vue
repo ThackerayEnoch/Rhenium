@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useApiClient } from '@/api/client';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { MdPreview } from 'md-editor-v3';
 import Button from 'primevue/button';
@@ -9,6 +9,7 @@ import Select from 'primevue/select';
 import { useNotify } from '@/shared/notify';
 import { createIssue, type CreateIssue } from '@/features/issues/api';
 import { useFeaturePolicy } from '@/features/policy/queries';
+import { useSiteName } from '@/features/site/sitePresentation';
 import IssueForm from './IssueForm.vue';
 import { priorityOptions } from './presentation';
 
@@ -30,8 +31,10 @@ async function save(body: CreateIssue) {
   return true;
 }
 
-const guidanceContent = `
-  ### Rhenium 问题反馈指南
+const siteName = useSiteName();
+const guidanceContent = computed(
+  () => `
+  ### ${siteName.value} 问题反馈指南
 
 1. 请清晰描述问题现象
 2. 提供您尝试过的操作步骤（如果有）
@@ -61,7 +64,8 @@ const guidanceContent = `
     Windows11 Firefox 142.0
 \`\`\`
 
-  `;
+  `,
+);
 watch(
   feedbackStatus,
   (state) => {

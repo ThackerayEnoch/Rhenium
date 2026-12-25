@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
 import { safeReturnPath } from '@/features/auth/session';
+import { useSiteName } from '@/features/site/sitePresentation';
 
 const router = useRouter();
+const siteName = useSiteName();
 
 const returnLabel = safeReturnPath(router.options.history.state.back) ? '返回上一页' : '返回首页';
 
@@ -22,7 +24,7 @@ function goBack() {
 
       <button type="button" @click="goBack" class="action-btn">{{ returnLabel }}</button>
 
-      <div class="footer">Rhenium</div>
+      <div class="footer">{{ siteName }}</div>
     </div>
   </div>
 </template>

@@ -5,6 +5,9 @@ import InputGroup from 'primevue/inputgroup';
 import InputGroupAddon from 'primevue/inputgroupaddon';
 import Password from 'primevue/password';
 import { usePasswordForm } from '@/features/auth/forms';
+import { useSiteName } from '@/features/site/sitePresentation';
+
+const siteName = useSiteName();
 
 const {
   newPassword,
@@ -49,7 +52,7 @@ const checks = computed(() => [
           <i class="pi pi-shield text-xl" />
         </div>
         <h2 id="password-title" class="text-xl font-bold tracking-tight text-color">
-          Rhenium 账户密码修改
+          {{ siteName }} 账户密码修改
         </h2>
         <p class="mt-1 text-xs text-muted-color">请设置一个新的高强度密码以完成登录</p>
       </div>

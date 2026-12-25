@@ -10,7 +10,7 @@ import { formatNoticeDate, useHomeNotices } from '@/features/portal/notices';
 import { useSitePresentation } from '@/features/site/sitePresentation';
 import SiteHomeBanner from './SiteHomeBanner.vue';
 
-const { presentation, presentationFailed, presentationPending, retryPresentation } =
+const { presentation, siteName, presentationFailed, presentationPending, retryPresentation } =
   useSitePresentation();
 const { notices, loading, failed, loadNotices } = useHomeNotices();
 const notify = useNotify();
@@ -95,7 +95,7 @@ watch(
         <p class="mt-2">推荐浏览器：Chrome Edge Firefox</p>
         <p v-if="presentation.footer" class="break-words">{{ presentation.footer }}</p>
         <p v-else>
-          {{ new Date().getFullYear() }} Rhenium | 部分功能基于
+          {{ new Date().getFullYear() }} {{ siteName }} | 部分功能基于
           <a href="https://github.com/criyle/go-judge" class="text-blue-600 hover:underline mx-1">
             go-judge
           </a>

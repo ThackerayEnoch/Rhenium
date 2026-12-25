@@ -1029,6 +1029,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/site-info': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['auth_site_info'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/contests': {
     parameters: {
       query?: never;
@@ -2603,6 +2619,15 @@ export interface components {
       data?: {
         /** Format: int64 */
         affected_count: number;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_SitePublicInfo: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        site_name?: string | null;
+        subtitle?: string | null;
       };
       message: string;
       trace_id: string;
@@ -4199,6 +4224,10 @@ export interface components {
     SiteBasic: {
       footer?: string | null;
       site_name: string;
+      subtitle?: string | null;
+    };
+    SitePublicInfo: {
+      site_name?: string | null;
       subtitle?: string | null;
     };
     StorageHealthDto: {
@@ -6863,6 +6892,39 @@ export interface operations {
         };
       };
       /** @description SERVICE_UNAVAILABLE: registration policy unreadable */
+      503: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  auth_site_info: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Public site branding for authentication pages */
+      200: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_SitePublicInfo'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE: site info unreadable */
       503: {
         headers: {
           /** @description no-store */

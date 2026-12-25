@@ -216,8 +216,8 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
                 .count()
         })
         .sum::<usize>();
-    assert_eq!(paths.len(), 98);
-    assert_eq!(operation_count, 119);
+    assert_eq!(paths.len(), 99);
+    assert_eq!(operation_count, 120);
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(!schemas.contains_key("Value"));
     assert_schema_refs_resolve(&document, schemas);

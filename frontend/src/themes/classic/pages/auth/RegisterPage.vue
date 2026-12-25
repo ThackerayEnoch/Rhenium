@@ -6,8 +6,10 @@ import InputGroupAddon from 'primevue/inputgroupaddon';
 import InputText from 'primevue/inputtext';
 import Password from 'primevue/password';
 import { useRegisterForm } from '@/features/auth/forms';
+import { useSiteName } from '@/features/site/sitePresentation';
 
 const router = useRouter();
+const siteName = useSiteName();
 const {
   username,
   nickname,
@@ -37,7 +39,7 @@ const {
         class="mb-6 text-center text-2xl font-bold leading-snug text-surface-900 dark:text-surface-0"
         id="register-title"
       >
-        创建 Rhenium 账户
+        创建 {{ siteName }} 账户
       </h1>
       <p v-if="registrationOpen" class="-mt-2 mb-6 text-center text-sm">注册以继续</p>
       <div aria-live="polite">

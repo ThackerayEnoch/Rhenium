@@ -1,19 +1,17 @@
-<script lang="ts">
+<script setup lang="ts">
+import { useSiteName } from '@/features/site/sitePresentation';
 import { useLayout } from './layout';
-export default {
-  name: 'AuthTopBar',
-  setup() {
-    const { toggleDarkMode, isDarkTheme } = useLayout();
-    return { toggleDarkMode, isDarkTheme };
-  },
-};
+
+const { toggleDarkMode, isDarkTheme } = useLayout();
+const siteName = useSiteName();
 </script>
+
 <template>
   <div class="layout-topbar bg-surface-50 dark:bg-surface-900">
     <div class="layout-topbar-logo-container">
-      <router-link to="/" aria-label="Rhenium 首页" class="layout-topbar-logo">
+      <router-link to="/" :aria-label="`${siteName} 首页`" class="layout-topbar-logo">
         <img src="../assets/ujn.svg" alt="Logo" style="width: 13%; height: auto" />
-        <span class="ml-1">Rhenium</span>
+        <span class="ml-1 min-w-0 truncate" :title="siteName">{{ siteName }}</span>
       </router-link>
     </div>
     <div class="layout-topbar-actions">

@@ -13,6 +13,13 @@ Define public site-configuration delivery and strictly validated administrative 
 - **WHEN** an authenticated caller requests `GET /api/system/config`
 - **THEN** only rows where `is_public = TRUE` are included, private configuration entries are omitted, and the shared payload is loaded under the distributed lock for the current `config_public` epoch
 
+### Requirement: Unauthenticated clients can read public site branding for auth pages
+`GET /api/auth/site-info` MUST run on the public auth tier with `Cache-Control: no-store` and return only `{ site_name, subtitle }` from `site.basic` when `is_public = TRUE` (returning nulls when absent or private), without exposing banners, private configuration, or weakening the login wall on `/api/system/config`.
+
+#### Scenario: Anonymous login page fetches public site branding
+- **WHEN** an unauthenticated caller requests `GET /api/auth/site-info`
+- **THEN** it returns the trimmed public `site_name` and `subtitle` when `site.basic` has `is_public = TRUE`, or null fields when `site.basic` is private or missing
+
 ### Requirement: Administrative system configuration updates require permission, validate known schemas, audit, and invalidate cache
 
 `GET /api/admin/system-configs` MUST require `system_config:view` and return rows with revisions. `PUT /api/admin/system-configs/{key}` MUST require `system_config:update`, update only existing keys, validate `site.basic`, `home.banners`, `auth.policy` (including optional `allow_legacy_login: bool` default `false`), and `site.features`, increment revision, record `operation_log`, bump `config_public`, and invalidate cache after commit.

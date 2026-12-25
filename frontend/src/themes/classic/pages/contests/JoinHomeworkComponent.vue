@@ -3,6 +3,9 @@ import { computed, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import { useNotify } from '@/shared/notify';
+import { useSiteName } from '@/features/site/sitePresentation';
+
+const siteName = useSiteName();
 
 const props = defineProps<{
   title: string;
@@ -97,7 +100,7 @@ watch(
         <div class="pt-4 border-t border-gray-100 dark:border-gray-700">
           <p class="text-sm text-center text-gray-500">
             <i class="pi pi-info-circle mr-2"></i>
-            Rhenium
+            {{ siteName }}
           </p>
         </div>
       </div>

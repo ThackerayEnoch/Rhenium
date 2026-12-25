@@ -23,7 +23,7 @@
                 {{ message || '权限校验未通过' }}
               </p>
             </div>
-            <p class="text-gray-500 text-sm">Rhenium 认证提示（错误码：403）</p>
+            <p class="text-gray-500 text-sm">{{ siteName }} 认证提示（错误码：403）</p>
           </div>
 
           <!-- 操作按钮 -->
@@ -54,6 +54,9 @@
 
 <script setup lang="ts">
 import { RouterLink } from 'vue-router';
+import { useSiteName } from '@/features/site/sitePresentation';
+
+const siteName = useSiteName();
 
 defineProps<{
   message: string;

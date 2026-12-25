@@ -4062,6 +4062,52 @@
         }
       }
     },
+    "/api/auth/site-info": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_site_info",
+        "responses": {
+          "200": {
+            "description": "Public site branding for authentication pages",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SitePublicInfo"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE: site info unreadable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/contests": {
       "get": {
         "tags": [
@@ -10363,6 +10409,43 @@
           }
         }
       },
+      "ApiResponse_SitePublicInfo": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "site_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subtitle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponse_String": {
         "type": "object",
         "required": [
@@ -16353,6 +16436,24 @@
           },
           "site_name": {
             "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SitePublicInfo": {
+        "type": "object",
+        "properties": {
+          "site_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "subtitle": {
             "type": [

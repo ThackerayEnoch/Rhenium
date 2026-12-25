@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onErrorCaptured } from 'vue';
+import { computed, onErrorCaptured, watch } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import Toast from 'primevue/toast';
 import Button from 'primevue/button';
@@ -9,6 +9,8 @@ import InfoCircleIcon from '@primevue/icons/infocircle';
 import TimesCircleIcon from '@primevue/icons/timescircle';
 import { useAuthSession } from '@/features/auth/injection';
 import { isAdminPage } from '@/features/admin/access';
+import { formatDocumentTitle } from '@/features/site/pageTitle';
+import { useSiteName } from '@/features/site/sitePresentation';
 import AdminLayout from '@/themes/classic/layout/admin/AdminLayout.vue';
 import AppLayout from '@/themes/classic/layout/AppLayout.vue';
 import AuthIndex from '@/themes/classic/layout/AuthIndex.vue';
@@ -22,6 +24,14 @@ import { appError } from './errors';
 const route = useRoute();
 const auth = useAuthSession();
 const toastGroup = useToastGroup();
+const siteName = useSiteName();
+watch(
+  [siteName, () => route.meta.pageId],
+  ([name, pageId]) => {
+    document.title = formatDocumentTitle(pageId, name);
+  },
+  { immediate: true },
+);
 const toastIcons = {
   success: CheckIcon,
   info: InfoCircleIcon,

@@ -5,6 +5,8 @@ import { useAuthSession } from '@/features/auth/injection';
 import type { AuthSession, AuthUser } from '@/features/auth/session';
 import { readSitePresentation } from './presentation';
 
+export const DEFAULT_SITE_NAME = 'Rhenium';
+
 const fallback = readSitePresentation(undefined);
 
 interface SitePresentationState {
@@ -13,6 +15,10 @@ interface SitePresentationState {
   request?: Promise<void>;
   generation: number;
   failed: boolean;
+  publicSiteName: string | null;
+  publicSubtitle: string | null;
+  publicRequest?: Promise<void>;
+  publicGeneration: number;
 }
 
 function createState() {
@@ -21,6 +27,9 @@ function createState() {
     value: fallback,
     generation: 0,
     failed: false,
+    publicSiteName: null,
+    publicSubtitle: null,
+    publicGeneration: 0,
   });
 }
 
@@ -38,6 +47,31 @@ function currentUser(auth: AuthSession) {
   return auth.state.status === 'authenticated' ? auth.state.user : null;
 }
 
+function trimText(value: string | null | undefined): string | null {
+  return typeof value === 'string' ? value.trim() || null : null;
+}
+
+function refreshPublicSiteInfo(auth: AuthSession, client: ApiClient, force = false) {
+  const state = getState(auth);
+  if (state.publicRequest && !force) return state.publicRequest;
+
+  const generation = ++state.publicGeneration;
+  state.publicRequest = Promise.resolve().then(async () => {
+    try {
+      const info = unwrap(await client.GET('/api/auth/site-info', { cache: 'no-store' }));
+      if (state.publicGeneration === generation) {
+        state.publicSiteName = trimText(info?.site_name);
+        state.publicSubtitle = trimText(info?.subtitle);
+      }
+    } catch {
+      // Keep fallback/existing public branding if endpoint is temporarily unavailable.
+    } finally {
+      if (state.publicGeneration === generation) state.publicRequest = undefined;
+    }
+  });
+  return state.publicRequest;
+}
+
 export function refreshSitePresentation(auth: AuthSession, client: ApiClient, force = false) {
   const state = getState(auth);
   const owner = currentUser(auth);
@@ -48,15 +82,21 @@ export function refreshSitePresentation(auth: AuthSession, client: ApiClient, fo
     state.generation += 1;
     state.failed = false;
   }
-  if (!owner || (state.request && !force)) return state.request;
+  if (!owner) {
+    return refreshPublicSiteInfo(auth, client, force);
+  }
+  if (state.request && !force) return state.request;
 
   const generation = ++state.generation;
   state.request = Promise.resolve().then(async () => {
     try {
       const value = unwrap(await client.GET('/api/system/config', { cache: 'no-store' }));
       if (state.generation === generation && currentUser(auth) === owner) {
-        state.value = readSitePresentation(value);
+        const parsed = readSitePresentation(value);
+        state.value = parsed;
         state.failed = false;
+        state.publicSiteName = parsed.siteName;
+        state.publicSubtitle = parsed.subtitle;
       }
     } catch (reason) {
       if (isAuthHandled(reason)) return;
@@ -88,10 +128,29 @@ export function useSitePresentation() {
   onScopeDispose(() => document.removeEventListener('visibilitychange', onVisibility));
 
   const belongsToUser = computed(() => state.owner !== null && state.owner === currentUser(auth));
+  const presentation = computed(() => {
+    if (belongsToUser.value) return state.value;
+    if (currentUser(auth) === null) {
+      return {
+        siteName: state.publicSiteName,
+        subtitle: state.publicSubtitle,
+        footer: null,
+        banners: [],
+      };
+    }
+    return fallback;
+  });
+  const siteName = computed(() => presentation.value.siteName ?? DEFAULT_SITE_NAME);
+
   return {
-    presentation: computed(() => (belongsToUser.value ? state.value : fallback)),
+    presentation,
+    siteName,
     presentationFailed: computed(() => belongsToUser.value && state.failed),
     presentationPending: computed(() => belongsToUser.value && !!state.request),
     retryPresentation: refresh,
   };
+}
+
+export function useSiteName() {
+  return useSitePresentation().siteName;
 }

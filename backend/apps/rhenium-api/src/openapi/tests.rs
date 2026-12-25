@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 119);
+    assert_eq!(operation_counts.values().sum::<usize>(), 120);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -85,7 +85,11 @@ fn security_schemes_and_operation_requirements_are_declared() {
     for (path, methods) in paths {
         for (method, operation) in methods.as_object().unwrap() {
             if (method == "post" && public_paths.contains(&path.as_str()))
-                || (method == "get" && path == "/api/auth/registration-policy")
+                || (method == "get"
+                    && matches!(
+                        path.as_str(),
+                        "/api/auth/registration-policy" | "/api/auth/site-info"
+                    ))
             {
                 assert!(operation.get("security").is_none(), "{method} {path}");
             } else {
@@ -107,8 +111,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 98);
-    assert_eq!(operation_count, 119);
+    assert_eq!(paths.len(), 99);
+    assert_eq!(operation_count, 120);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");
@@ -157,12 +161,15 @@ fn configuration_operations_document_permissions_and_distinct_receipts() {
     let paths = &document["paths"];
     let protected = serde_json::json!([{"bearer_auth": []}, {"cookie_auth": []}]);
     let registration = &paths["/api/auth/registration-policy"]["get"];
+    let site_info = &paths["/api/auth/site-info"]["get"];
     let features = &paths["/api/system/feature-policy"]["get"];
     assert_eq!(registration["operationId"], "auth_registration_policy");
     assert!(registration.get("security").is_none());
+    assert_eq!(site_info["operationId"], "auth_site_info");
+    assert!(site_info.get("security").is_none());
     assert_eq!(features["operationId"], "config_feature_policy");
     assert_eq!(features["security"], protected);
-    for policy in [registration, features] {
+    for policy in [registration, site_info, features] {
         for status in ["200", "503"] {
             let header = &policy["responses"][status]["headers"]["Cache-Control"];
             assert_eq!(header["description"], "no-store");

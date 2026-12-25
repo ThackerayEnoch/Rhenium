@@ -1,4 +1,5 @@
 import { expect, it } from 'vite-plus/test';
+import { formatDocumentTitle } from './pageTitle';
 import { readSitePresentation, safeSiteImage, safeSiteLink } from './presentation';
 
 it('uses the two public presentation keys and retains safe banners in server order', () => {
@@ -43,4 +44,11 @@ it('returns a static-fallback signal for every missing or malformed public field
   expect(
     readSitePresentation({ 'site.basic': { site_name: '   ', footer: 12 }, 'home.banners': true }),
   ).toEqual({ siteName: null, subtitle: null, footer: null, banners: [] });
+});
+
+it('formats browser document titles with custom site names and default fallback', () => {
+  expect(formatDocumentTitle('Home', '济大 OJ')).toBe('济大 OJ 在线评测系统');
+  expect(formatDocumentTitle('Login', '济大 OJ')).toBe('登录 - 济大 OJ');
+  expect(formatDocumentTitle('AdminDashboard', '济大 OJ')).toBe('管理仪表盘 - 济大 OJ');
+  expect(formatDocumentTitle(undefined, '   ')).toBe('Rhenium 在线评测系统');
 });

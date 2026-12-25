@@ -18,6 +18,7 @@ afterEach(() => {
 
 function common(path: string) {
   if (path === '/api/auth/registration-policy') return ok(disabledPolicy);
+  if (path === '/api/auth/site-info') return ok({ site_name: null, subtitle: null });
   if (path === '/api/system/config') return ok({});
   if (path === '/api/notices') return ok({ items: [], page: 1, page_size: 10, total: 0 });
   if (path === '/api/users/42') return ok(fixtureUser);
@@ -110,6 +111,7 @@ it.each(['normal', 'legacy'])(
       async (path) => {
         if (path === '/api/users/me') return loggedIn ? ok(user) : rejected();
         if (path === '/api/auth/registration-policy') return ok(enabledPolicy);
+        if (path === '/api/auth/site-info') return ok({ site_name: null, subtitle: null });
         if (path === '/api/auth/login/legacy' || path === '/api/auth/login') {
           loggedIn = true;
           return ok(user);
@@ -264,4 +266,22 @@ it('renders three admin policy toggles and saves the legacy flag with the curren
   expect(
     fetch.mock.calls.some(([request]) => request.url.endsWith('/api/auth/registration-policy')),
   ).toBe(true);
+});
+
+it('synchronizes custom public site_name on login, register, topbar, and document.title', async () => {
+  const { root, router } = await start('/login', async (path) => {
+    if (path === '/api/users/me') return rejected();
+    if (path === '/api/auth/site-info')
+      return ok({ site_name: '济大在线评测', subtitle: '算法训练平台' });
+    if (path === '/api/auth/registration-policy') return ok(enabledPolicy);
+    return common(path);
+  });
+
+  await vi.waitFor(() => expect(root.textContent).toContain('欢迎来到 济大在线评测!'));
+  expect(root.querySelector('.layout-topbar-logo')?.textContent?.trim()).toBe('济大在线评测');
+  expect(document.title).toBe('登录 - 济大在线评测');
+
+  await router.push('/register');
+  await vi.waitFor(() => expect(root.textContent).toContain('创建 济大在线评测 账户'));
+  expect(document.title).toBe('注册 - 济大在线评测');
 });

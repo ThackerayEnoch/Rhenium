@@ -5,8 +5,10 @@ use serde_json::{Map, Value};
 use sqlx::PgExecutor;
 use utoipa::ToSchema;
 
-use super::dto::{FeaturePolicy, RegistrationPolicy};
+use super::dto::{FeaturePolicy, RegistrationPolicy, SitePublicInfo};
 use super::{FEATURES, REGISTRATION};
+
+const SITE_BASIC: &str = "site.basic";
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -65,6 +67,34 @@ pub async fn read_registration_policy(pool: &PgPool) -> AppResult<RegistrationPo
     })
 }
 
+pub async fn read_public_site_info(pool: &PgPool) -> AppResult<SitePublicInfo> {
+    let value: Option<Value> =
+        sqlx::query_scalar("SELECT value FROM system_config WHERE key = $1 AND is_public = TRUE")
+            .bind(SITE_BASIC)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| unavailable())?;
+    Ok(parse_public_site_info(value.as_ref()))
+}
+
+fn parse_public_site_info(value: Option<&Value>) -> SitePublicInfo {
+    let Some(fields) = value.and_then(Value::as_object) else {
+        return SitePublicInfo::default();
+    };
+    let text = |name: &str| {
+        fields
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    SitePublicInfo {
+        site_name: text("site_name"),
+        subtitle: text("subtitle"),
+    }
+}
+
 pub async fn read_feature_policy(pool: &PgPool) -> AppResult<FeaturePolicy> {
     let value = load_policy(pool, FEATURES).await?;
     Ok(FeaturePolicy {
@@ -101,7 +131,9 @@ fn unavailable() -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::is_profile_policy_exempt;
+    use super::{is_profile_policy_exempt, parse_public_site_info};
+    use crate::config::dto::SitePublicInfo;
+    use serde_json::json;
 
     #[test]
     fn profile_exemptions_require_an_explicit_privileged_role() {
@@ -113,5 +145,25 @@ mod tests {
             assert!(!is_profile_policy_exempt(&[role.to_owned()]));
         }
         assert!(!is_profile_policy_exempt(&[]));
+    }
+
+    #[test]
+    fn public_site_info_trims_valid_strings_and_ignores_blank_or_non_string_values() {
+        assert_eq!(parse_public_site_info(None), SitePublicInfo::default());
+        assert_eq!(
+            parse_public_site_info(Some(&json!({
+                "site_name": "  济大评测  ",
+                "subtitle": "  欢迎使用 ",
+                "footer": "ignored"
+            }))),
+            SitePublicInfo {
+                site_name: Some("济大评测".into()),
+                subtitle: Some("欢迎使用".into()),
+            }
+        );
+        assert_eq!(
+            parse_public_site_info(Some(&json!({ "site_name": "   ", "subtitle": 123 }))),
+            SitePublicInfo::default()
+        );
     }
 }

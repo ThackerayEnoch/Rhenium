@@ -5,7 +5,8 @@ mod validation;
 
 pub(crate) use policy::is_profile_policy_exempt;
 pub use policy::{
-    read_feature_policy, read_registration_policy, require_feature, Feature, FeatureDisabledDetails,
+    read_feature_policy, read_public_site_info, read_registration_policy, require_feature, Feature,
+    FeatureDisabledDetails,
 };
 pub use validation::validate_system_config_value;
 
@@ -103,6 +104,19 @@ pub async fn registration_policy(State(pool): State<PgPool>) -> impl IntoRespons
     (
         [(CACHE_CONTROL, "no-store")],
         read_registration_policy(&pool).await.map(ApiResponse::ok),
+    )
+}
+
+#[utoipa::path(get, operation_id = "auth_site_info", path = "/api/auth/site-info", tag = "auth", responses(
+    (status = 200, description = "Public site branding for authentication pages", body = ApiResponse<dto::SitePublicInfo>,
+        headers(("Cache-Control" = String, description = "no-store"))),
+    (status = 503, description = "SERVICE_UNAVAILABLE: site info unreadable", body = EmptyResponse,
+        headers(("Cache-Control" = String, description = "no-store")))
+))]
+pub async fn site_info(State(pool): State<PgPool>) -> impl IntoResponse {
+    (
+        [(CACHE_CONTROL, "no-store")],
+        read_public_site_info(&pool).await.map(ApiResponse::ok),
     )
 }
 
