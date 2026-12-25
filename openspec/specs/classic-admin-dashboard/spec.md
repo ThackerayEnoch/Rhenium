@@ -14,7 +14,7 @@ The classic administration dashboard MUST be available only to authenticated use
 - **THEN** the application denies access and does not expose dashboard data
 
 ### Requirement: Dashboard presents contract-backed monitoring data
-The dashboard MUST fill the admin container width in a compact colorful 3-row PrimeVue + PrimeIcons + modular `echarts/core` layout without displaying「本地日」or「上次收到」headers, integrating site-scale counts into Row 1 metric cards, keeping balanced heights without large vertical gaps, and omitting third-party remote judging or mock slots.
+The dashboard MUST fill the admin container width in a PrimeVue Aura + TailwindCSS + modular `echarts/core` 4-row layout without displaying「本地日」or「上次收到」headers, integrating site-scale counts into Row 1 KPI cards, pairing the 24h trend with a `SelectButton`-switched distribution card, showing neutral health tiles alongside active contests, keeping balanced heights, and omitting third-party remote judging or mock slots.
 
 #### Scenario: Monitor results contain supported and unsupported legacy metrics
 - **WHEN** the dashboard receives overview and system-health responses with measured values and a missing measurement for a contract-backed metric
@@ -24,7 +24,7 @@ The dashboard MUST fill the admin container width in a compact colorful 3-row Pr
 
 #### Scenario: Overview and system health succeed
 - **WHEN** the dashboard receives overview and system-health responses
-- **THEN** it shows colorful Row 1 metric cards (queue, site scale, today's submissions & AC rate, running posture), balanced Row 2 modular ECharts 24h trend and today's verdict/language distributions plus scrollable active contests and component health
+- **THEN** it shows unified Aura Row 1 KPI cards (today's submissions & AC rate, queue & judgers, site scale, running posture), Row 2 modular ECharts 24h trend and `SelectButton`-switched today's verdict/language distributions, Row 3 neutral component health tiles with inline expandable details and scrollable active contests, and Row 4 fixed-height error log and audit timeline
 - **AND** no third-party judge section, orphan collapsed scale block, blank legacy metric positions or mock values are rendered
 
 #### Scenario: Zero results, missing measurements and partial errors are distinct

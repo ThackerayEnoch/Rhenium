@@ -17,6 +17,16 @@ const { errors, operations } = defineProps<{
   diagnostic?: 'stuck' | number;
 }>();
 defineEmits<{ error: [id: number]; retryErrors: []; retryOperations: [] }>();
+
+const cardPt = {
+  root: {
+    class:
+      'min-w-0 !rounded-xl !border !border-surface-200 dark:!border-surface-800 !shadow-sm flex flex-col',
+  },
+  body: { class: '!p-4 sm:!p-5 flex-1 flex flex-col gap-3' },
+  content: { class: '!p-0 flex-1 flex flex-col' },
+};
+
 const recentErrors = computed(() => (errors ?? []).slice(0, 50));
 const recentOperations = computed(() => (operations ?? []).slice(0, 50));
 
@@ -26,20 +36,28 @@ function operationSeverity(item: OperationLog) {
   if (item.op_type.endsWith('.create')) return 'success';
   return 'info';
 }
+
+function markerColor(item: OperationLog) {
+  const sev = operationSeverity(item);
+  if (sev === 'danger') return 'bg-red-500 dark:bg-red-400';
+  if (sev === 'warn') return 'bg-amber-500 dark:bg-amber-400';
+  if (sev === 'success') return 'bg-emerald-500 dark:bg-emerald-400';
+  return 'bg-blue-500 dark:bg-blue-400';
+}
 </script>
 
 <template>
-  <div class="grid min-w-0 items-stretch gap-4 lg:grid-cols-3">
-    <Card id="monitor-errors" class="min-w-0 lg:col-span-2" tabindex="-1">
-      <template #title>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="flex items-center gap-2 text-lg">
-            <i class="pi pi-exclamation-triangle text-red-500" aria-hidden="true" /> 错误日志
-          </h2>
-          <Tag severity="danger" value="最近 50 条" />
-        </div>
-      </template>
+  <div class="grid min-w-0 items-stretch gap-4 xl:grid-cols-12">
+    <Card id="monitor-errors" :pt="cardPt" class="xl:col-span-7" tabindex="-1">
       <template #content>
+        <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold text-color">错误日志</h2>
+            <p class="mt-0.5 text-xs text-muted-color">固定高度内部滚动 · 点击查看详情与上下文</p>
+          </div>
+          <Tag severity="danger" value="最近 50 条" class="!text-xs" />
+        </div>
+
         <div
           class="h-[380px] overflow-y-auto pr-1"
           tabindex="0"
@@ -47,27 +65,37 @@ function operationSeverity(item: OperationLog) {
           aria-label="错误日志列表"
         >
           <MonitorStatus :state="errorState" label="最近错误" @retry="$emit('retryErrors')" />
-          <p v-if="errors && !errors.length" class="text-sm text-muted-color">暂无错误记录</p>
+          <div
+            v-if="errors && !errors.length"
+            class="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-color"
+          >
+            <i class="pi pi-check-circle text-xl text-emerald-500 opacity-70" aria-hidden="true" />
+            <span>暂无错误记录</span>
+          </div>
           <ul
             v-else-if="recentErrors.length"
-            class="divide-y divide-surface-200 dark:divide-surface-700"
+            class="divide-y divide-surface-200/80 dark:divide-surface-800"
           >
             <li
               v-for="item in recentErrors"
               :key="item.id"
               :data-error-id="item.id"
-              class="py-2 first:pt-0"
+              class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg px-2 py-2.5 transition-colors hover:bg-surface-50 dark:hover:bg-surface-800/50"
             >
-              <div class="flex flex-wrap items-center gap-2 text-sm">
-                <Tag
-                  :value="item.is_resolved ? '已解决' : '未解决'"
-                  :severity="item.is_resolved ? 'success' : 'warn'"
-                />
-                <span class="break-words">{{ item.service }} · {{ item.level }}</span>
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <Tag
+                    :value="item.is_resolved ? '已解决' : '未解决'"
+                    :severity="item.is_resolved ? 'success' : 'warn'"
+                    class="!text-xs"
+                  />
+                  <span class="break-words font-medium text-color">{{ item.service }}</span>
+                  <span class="text-muted-color">{{ item.level }}</span>
+                </div>
+                <p class="truncate text-sm text-color">{{ item.message }}</p>
               </div>
-              <p class="mt-1 truncate">{{ item.message }}</p>
-              <div class="mt-1 flex flex-wrap items-center justify-between gap-1">
-                <time :datetime="item.created_at" class="text-sm text-muted-color">{{
+              <div class="flex shrink-0 items-center gap-2">
+                <time :datetime="item.created_at" class="text-xs text-muted-color tabular-nums">{{
                   timeLabel(item.created_at)
                 }}</time>
                 <Button
@@ -76,6 +104,7 @@ function operationSeverity(item: OperationLog) {
                   size="small"
                   severity="secondary"
                   text
+                  class="!px-2 !py-1 !text-xs"
                   aria-haspopup="dialog"
                   :aria-expanded="diagnostic === item.id"
                   :aria-controls="diagnostic === item.id ? 'monitor-diagnostic' : undefined"
@@ -87,16 +116,17 @@ function operationSeverity(item: OperationLog) {
         </div>
       </template>
     </Card>
-    <Card class="min-w-0">
-      <template #title>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="flex items-center gap-2 text-lg">
-            <i class="pi pi-history text-sky-500" aria-hidden="true" /> 重要操作
-          </h2>
-          <Tag severity="info" value="最近 50 条" />
-        </div>
-      </template>
+
+    <Card :pt="cardPt" class="xl:col-span-5">
       <template #content>
+        <div class="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold text-color">重要操作</h2>
+            <p class="mt-0.5 text-xs text-muted-color">管理员关键变更审计时间线</p>
+          </div>
+          <Tag severity="info" value="最近 50 条" class="!text-xs" />
+        </div>
+
         <div
           class="h-[380px] overflow-y-auto pr-1"
           tabindex="0"
@@ -108,27 +138,45 @@ function operationSeverity(item: OperationLog) {
             label="最近操作"
             @retry="$emit('retryOperations')"
           />
-          <p v-if="operations && !operations.length" class="text-sm text-muted-color">
-            暂无操作记录
-          </p>
+          <div
+            v-if="operations && !operations.length"
+            class="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-color"
+          >
+            <i class="pi pi-history text-xl opacity-50" aria-hidden="true" />
+            <span>暂无操作记录</span>
+          </div>
           <Timeline
             v-else-if="recentOperations.length"
             :value="recentOperations"
-            :pt="{ eventOpposite: { class: '!hidden' }, eventContent: { class: 'min-w-0' } }"
+            :pt="{
+              eventOpposite: { class: '!hidden' },
+              eventContent: { class: 'min-w-0 !pr-0 !pb-3.5' },
+              eventConnector: { class: '!bg-surface-200 dark:!bg-surface-700' },
+            }"
           >
+            <template #marker="{ item }">
+              <span
+                class="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-surface-0 dark:ring-surface-900"
+                :class="markerColor(item)"
+                aria-hidden="true"
+              />
+            </template>
             <template #content="{ item }">
-              <div class="min-w-0 space-y-1 break-words pb-4" :data-operation-id="item.id">
-                <p class="font-medium">{{ item.summary ?? item.op_type }}</p>
-                <div class="flex flex-wrap items-center gap-1 text-sm text-muted-color">
-                  <Tag :value="item.op_type" :severity="operationSeverity(item)" />
-                  <span
-                    >{{ item.username ?? `用户 #${item.user_id}` }} ·
-                    {{ item.is_success ? '成功' : '失败' }}</span
-                  >
+              <div class="min-w-0 space-y-1 break-words" :data-operation-id="item.id">
+                <p class="text-sm font-medium text-color">{{ item.summary ?? item.op_type }}</p>
+                <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-color">
+                  <Tag :value="item.op_type" :severity="operationSeverity(item)" class="!text-xs" />
+                  <span>
+                    {{ item.username ?? `用户 #${item.user_id}` }} ·
+                    {{ item.is_success ? '成功' : '失败' }}
+                  </span>
                 </div>
-                <time :datetime="item.created_at" class="block text-xs text-muted-color">{{
-                  timeLabel(item.created_at)
-                }}</time>
+                <time
+                  :datetime="item.created_at"
+                  class="block text-xs text-muted-color tabular-nums"
+                >
+                  {{ timeLabel(item.created_at) }}
+                </time>
               </div>
             </template>
           </Timeline>

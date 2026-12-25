@@ -20,8 +20,8 @@ vi.mock('echarts/charts', () => ({ LineChart: {}, BarChart: {} }));
 vi.mock('echarts/components', () => ({ GridComponent: {}, TooltipComponent: {} }));
 vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
 
-it('displays friendly chart labels and preserves the lowercase unknown fallback', async () => {
-  const data: MonitorOverview = {
+function sampleOverview(): MonitorOverview {
+  return {
     active_contests: [],
     hourly_trend: [],
     summary: {
@@ -61,12 +61,29 @@ it('displays friendly chart labels and preserves the lowercase unknown fallback'
       { language_id: 37, language_name: 'Unknown', submission_count: 1, accepted_count: 0 },
     ],
   };
+}
+
+it('switches to language distribution, displays friendly labels, and preserves lowercase unknown fallback', async () => {
+  drawChart.mockClear();
+  dispose.mockClear();
   const root = document.createElement('div');
-  const app = createApp(DashboardTrends, { data, currentDay: true }).use(PrimeVue);
+  const app = createApp(DashboardTrends, { data: sampleOverview(), currentDay: true }).use(
+    PrimeVue,
+  );
   app.mount(root);
   try {
-    const labels = ['C++ With O2', 'C', '未知语言 #19', 'Unknown'];
     await nextTick();
+    expect(root.textContent).toContain('今日暂无提交');
+    expect(drawChart).toHaveBeenCalledTimes(0);
+
+    const langButton = Array.from(root.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === '语言',
+    );
+    expect(langButton).toBeTruthy();
+    langButton?.click();
+    await nextTick();
+
+    const labels = ['C++ With O2', 'C', '未知语言 #19', 'Unknown'];
     expect(drawChart).toHaveBeenCalledTimes(1);
     expect(drawChart.mock.calls[0]?.[0].yAxis).toMatchObject({ type: 'category', data: labels });
     root.querySelector<HTMLButtonElement>('button[aria-controls="monitor-language-data"]')?.click();
@@ -77,6 +94,33 @@ it('displays friendly chart labels and preserves the lowercase unknown fallback'
         cell.textContent?.trim(),
       ),
     ).toEqual(labels);
+  } finally {
+    app.unmount();
+  }
+});
+
+it('plots non-zero verdicts in chart while keeping all 13 verdicts in the accessible table', async () => {
+  drawChart.mockClear();
+  dispose.mockClear();
+  const data = sampleOverview();
+  data.today_verdicts.accepted = 6;
+  data.today_verdicts.wrong_answer = 4;
+  data.today_verdicts.time_limit_exceeded = 2;
+
+  const root = document.createElement('div');
+  const app = createApp(DashboardTrends, { data, currentDay: true }).use(PrimeVue);
+  app.mount(root);
+  try {
+    await nextTick();
+    expect(drawChart).toHaveBeenCalledTimes(1);
+    expect(drawChart.mock.calls[0]?.[0].yAxis).toMatchObject({
+      type: 'category',
+      data: ['通过', '答案错误', '超时'],
+    });
+    root.querySelector<HTMLButtonElement>('button[aria-controls="monitor-verdict-data"]')?.click();
+    expect(dispose).toHaveBeenCalledOnce();
+    await nextTick();
+    expect(root.querySelectorAll('#monitor-verdict-data tbody tr')).toHaveLength(13);
   } finally {
     app.unmount();
   }

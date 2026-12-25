@@ -298,12 +298,13 @@ for (const width of [1440, 768, 390]) {
       await expect(trend.getByRole('row')).toHaveCount(25);
       await expect(trend.getByRole('row').nth(1)).toContainText('2026/12/20');
       await expect(trend.getByRole('row').last()).toContainText('2026/12/21');
-      await page.getByRole('button', { name: '显示数据表：语言' }).click();
-      await expect(page.getByRole('table', { name: '语言（单位：份）' })).toContainText('C++ 17');
       await page.getByRole('button', { name: '显示数据表：判定' }).click();
       await expect(
         page.getByRole('table', { name: '判定（单位：份）' }).getByRole('row'),
       ).toHaveCount(14);
+      await page.getByRole('button', { name: '语言', exact: true }).click();
+      await page.getByRole('button', { name: '显示数据表：语言' }).click();
+      await expect(page.getByRole('table', { name: '语言（单位：份）' })).toContainText('C++ 17');
     });
   }
 }
@@ -338,7 +339,7 @@ test('real zeros, missing measurements and unconfigured probes have distinct tex
   await page.goto('/admin/dashboard');
 
   await expect(page.getByRole('group', { name: '今日提交' })).toContainText('0 份');
-  await expect(page.getByRole('group', { name: '本地判题' })).toContainText('不可用');
+  await expect(page.getByRole('group', { name: '判题队列' })).toContainText('不可用');
   await expect(page.getByText('未配置探测', { exact: true })).toHaveCount(2);
   await expect(page.getByText('今日暂无提交')).toBeVisible();
   await expect(page.getByText('最多 20 场')).toBeVisible();
@@ -402,7 +403,7 @@ test('failed health refresh keeps stale values and retries independently', async
   offline = true;
   await page.getByRole('button', { name: '刷新仪表盘' }).click();
   await expect(page.getByRole('button', { name: '重试系统健康' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('数据已陈旧');
+  await expect(page.locator('.monitor-dashboard').getByRole('alert')).toContainText('数据已陈旧');
   await expect(page.getByRole('region', { name: 'PostgreSQL' })).toContainText('0 ms');
   const beforeRetry = overviewRequests;
   offline = false;
