@@ -112,6 +112,7 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         .next()
         .expect("teacher grant list");
     for permission in [
+        perm::USER_UPDATE,
         perm::PROBLEM_UPDATE,
         perm::PROBLEM_TESTCASE_MANAGE,
         perm::TAG_MANAGE,
@@ -119,6 +120,7 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
     ] {
         assert!(teacher.contains(&format!("'{permission}'")));
     }
+    assert!(!teacher.contains(perm::ROLE_ASSIGN));
     assert!(!teacher.contains(perm::PROBLEM_UPDATE_ALL));
     assert!(!teacher.contains(perm::PROBLEM_TESTCASE_MANAGE_ALL));
     assert!(!teacher.contains(perm::CONTEST_UPDATE_ALL));
@@ -135,6 +137,7 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         if role_code == "admin" {
             assert!(grants.contains(&format!("'{}'", perm::CONTEST_UPDATE_ALL)));
             assert!(grants.contains("'monitor:manage'"));
+            assert!(grants.contains(&format!("'{}'", perm::ROLE_ASSIGN)));
         }
     }
     for role_code in ["problem_editor", "teacher", "collaborator", "user"] {

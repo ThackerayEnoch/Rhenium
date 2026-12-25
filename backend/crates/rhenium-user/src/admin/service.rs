@@ -3,7 +3,8 @@ use crate::audit::{record_operation_log, OperationLog};
 use crate::auth::{map_user_write_error, normalize_and_validate_username};
 use crate::profile::{bump_creator_contest_meta, invalidate_profile_and_contests};
 use crate::shared::{
-    normalize_email, normalize_student_no, validate_nickname, RoleBadgeDto, UserProfileFields,
+    max_role_rank, normalize_email, normalize_student_no, role_rank, validate_nickname,
+    RoleBadgeDto, UserProfileFields,
 };
 use rhenium_auth::{
     authz::tx_check, perm, role, AuthSession, PasswordPolicyConfig, PolicyGuard, SessionStore,
@@ -32,6 +33,7 @@ pub(super) struct AdminUserRow {
 pub(super) fn map_admin_user(
     row: AdminUserRow,
     roles: Vec<RoleBadgeDto>,
+    max_role_rank: u8,
     last_login_at: Option<UtcDateTime>,
 ) -> dto::AdminUserDto {
     dto::AdminUserDto {
@@ -49,6 +51,7 @@ pub(super) fn map_admin_user(
         updated_at: row.updated_at,
         last_login_at,
         roles,
+        max_role_rank,
     }
 }
 
@@ -69,10 +72,22 @@ pub(super) async fn list_users(
         .bind(pattern).bind(page.limit).bind(page.offset).fetch_all(&pool).await.map_err(AppError::internal)?;
     let ids: Vec<UserId> = rows.iter().map(|row| row.id).collect();
     let mut roles: HashMap<UserId, Vec<RoleBadgeDto>> = HashMap::new();
+    let mut ranks: HashMap<UserId, u8> = HashMap::new();
     let mut logins: HashMap<UserId, UtcDateTime> = HashMap::new();
     if !ids.is_empty() {
         for (id, badge) in crate::auth::load_role_badges(&pool, &ids).await? {
             roles.entry(id).or_default().push(badge);
+        }
+        let bindings: Vec<(UserId, String)> = sqlx::query_as(
+            "SELECT ur.user_id, r.code FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = ANY($1)",
+        )
+        .bind(&ids)
+        .fetch_all(&pool)
+        .await
+        .map_err(AppError::internal)?;
+        for (id, code) in bindings {
+            let rank = ranks.entry(id).or_default();
+            *rank = (*rank).max(role_rank(&code));
         }
         let login_rows: Vec<(UserId, UtcDateTime)> = sqlx::query_as("SELECT user_id, MAX(created_at) FROM login_log WHERE is_success = TRUE AND user_id = ANY($1) GROUP BY user_id")
             .bind(&ids).fetch_all(&pool).await.map_err(AppError::internal)?;
@@ -83,7 +98,8 @@ pub(super) async fn list_users(
         .map(|row| {
             let user_roles = roles.remove(&row.id).unwrap_or_default();
             let last_login_at = logins.remove(&row.id);
-            map_admin_user(row, user_roles, last_login_at)
+            let rank = ranks.remove(&row.id).unwrap_or_default();
+            map_admin_user(row, user_roles, rank, last_login_at)
         })
         .collect();
     Ok(PageData::new(items, total, page.page, page.page_size))
@@ -152,7 +168,7 @@ pub(super) async fn create_user(
         code: role::USER.to_owned(),
         name: user_role_name.clone(),
     }];
-    Ok(map_admin_user(user, roles, None))
+    Ok(map_admin_user(user, roles, 0, None))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -219,19 +235,22 @@ pub(super) async fn update_user(
     let reset_password = password_hash.is_some();
     let actor_id = actor.user_id;
     let ip = context.client_ip.map(|value| value.to_string());
-    let (row, revocation_epoch, contests) = in_transaction(&pool, move |transaction| Box::pin(async move {
+    let (row, target_rank, revocation_epoch, contests) = in_transaction(&pool, move |transaction| Box::pin(async move {
         crate::shared::lock_sysadmin_role(transaction).await?;
         let current: AdminUserRow = sqlx::query_as("SELECT id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at FROM user_account WHERE id=$1 FOR UPDATE")
             .bind(id).fetch_optional(&mut **transaction).await.map_err(AppError::internal)?
             .ok_or_else(|| AppError::biz(ErrorCode::UserNotFound, "用户不存在"))?;
         let actor = tx_check::actor(transaction, &actor).await?;
         PolicyGuard::require_permission(&actor, perm::USER_UPDATE)?;
-        let is_sysadmin = PolicyGuard::is_sysadmin(&actor);
-        let protected: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE ur.user_id=$1 AND r.code=ANY($2))")
-            .bind(id).bind([role::SYSADMIN, role::ADMIN]).fetch_one(&mut **transaction).await.map_err(AppError::internal)?;
-        if protected && !is_sysadmin { return Err(AppError::biz(ErrorCode::PermForbidden, "无权修改管理员用户")); }
-        let sysadmin_target: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE ur.user_id=$1 AND r.code=$2)")
-            .bind(id).bind(role::SYSADMIN).fetch_one(&mut **transaction).await.map_err(AppError::internal)?;
+        let target_roles: Vec<String> = sqlx::query_scalar(
+            "SELECT r.code FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = $1",
+        )
+        .bind(id).fetch_all(&mut **transaction).await.map_err(AppError::internal)?;
+        let target_rank = max_role_rank(&target_roles);
+        if max_role_rank(&actor.roles) < target_rank {
+            return Err(AppError::biz(ErrorCode::PermForbidden, "无权修改更高权限的用户"));
+        }
+        let sysadmin_target = target_roles.iter().any(|code| code == role::SYSADMIN);
 
         let resulting_disabled = request.is_disabled.unwrap_or(current.is_disabled);
         let resulting_expire_at = if request.clear_expire_at == Some(true) {
@@ -273,7 +292,7 @@ pub(super) async fn update_user(
         } else {
             Vec::new()
         };
-        Ok((updated, epoch, contests))
+        Ok((updated, target_rank, epoch, contests))
     })).await?;
 
     invalidate_profile_and_contests(&cache, id, contests).await;
@@ -292,5 +311,5 @@ pub(super) async fn update_user(
     .fetch_one(&pool)
     .await
     .map_err(AppError::internal)?;
-    Ok(map_admin_user(row, roles, last_login_at))
+    Ok(map_admin_user(row, roles, target_rank, last_login_at))
 }

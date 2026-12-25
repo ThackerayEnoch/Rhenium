@@ -6657,7 +6657,8 @@
           "is_disabled",
           "created_at",
           "updated_at",
-          "roles"
+          "roles",
+          "max_role_rank"
         ],
         "properties": {
           "avatar_url": {
@@ -6700,6 +6701,11 @@
                 "$ref": "#/components/schemas/UtcDateTime"
               }
             ]
+          },
+          "max_role_rank": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           },
           "nickname": {
             "type": "string"
@@ -7047,7 +7053,8 @@
               "is_disabled",
               "created_at",
               "updated_at",
-              "roles"
+              "roles",
+              "max_role_rank"
             ],
             "properties": {
               "avatar_url": {
@@ -7090,6 +7097,11 @@
                     "$ref": "#/components/schemas/UtcDateTime"
                   }
                 ]
+              },
+              "max_role_rank": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
               },
               "nickname": {
                 "type": "string"
@@ -8073,6 +8085,12 @@
                     "is_success": {
                       "type": "boolean"
                     },
+                    "nickname": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "op_type": {
                       "type": "string"
                     },
@@ -8947,7 +8965,8 @@
                     "is_disabled",
                     "created_at",
                     "updated_at",
-                    "roles"
+                    "roles",
+                    "max_role_rank"
                   ],
                   "properties": {
                     "avatar_url": {
@@ -8990,6 +9009,11 @@
                           "$ref": "#/components/schemas/UtcDateTime"
                         }
                       ]
+                    },
+                    "max_role_rank": {
+                      "type": "integer",
+                      "format": "int32",
+                      "minimum": 0
                     },
                     "nickname": {
                       "type": "string"
@@ -14833,6 +14857,12 @@
           },
           "is_success": {
             "type": "boolean"
+          },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "op_type": {
             "type": "string"

@@ -48,27 +48,19 @@ fn batch_username_duplicate_detection_is_case_and_whitespace_normalized() {
 }
 
 #[test]
-fn non_sysadmins_cannot_change_admin_or_sysadmin_role_membership() {
-    assert!(!rbac::can_manage_role_set(
-        false,
-        &[],
-        &["admin".to_owned()]
-    ));
-    assert!(!rbac::can_manage_role_set(
-        false,
-        &["sysadmin".to_owned()],
-        &[]
-    ));
-    assert!(rbac::can_manage_role_set(
-        false,
-        &["user".to_owned()],
-        &["teacher".to_owned()]
-    ));
-    assert!(rbac::can_manage_role_set(
-        true,
-        &[],
-        &["sysadmin".to_owned()]
-    ));
+fn role_assignment_requires_management_role_and_respects_protected_roles() {
+    let admin = ["admin".to_owned()];
+    let sysadmin = ["sysadmin".to_owned()];
+    let user = ["user".to_owned()];
+    let teacher = ["teacher".to_owned()];
+    assert!(!rbac::can_manage_role_set(false, false, &user, &teacher));
+    assert!(rbac::can_manage_role_set(false, true, &user, &teacher));
+    for protected in [&admin, &sysadmin] {
+        assert!(!rbac::can_manage_role_set(false, true, &user, protected));
+        assert!(!rbac::can_manage_role_set(false, true, protected, &user));
+        assert!(rbac::can_manage_role_set(true, false, &user, protected));
+        assert!(rbac::can_manage_role_set(true, false, protected, &user));
+    }
 }
 
 #[test]

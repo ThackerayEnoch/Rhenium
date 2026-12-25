@@ -179,7 +179,12 @@ pub(super) async fn update_user_roles(
         let actor = tx_check::actor(tx, &actor).await?;
         PolicyGuard::require_permission(&actor, perm::ROLE_ASSIGN)?;
         let current:Vec<String>=sqlx::query_scalar("SELECT r.code FROM role r JOIN user_role ur ON ur.role_id=r.id WHERE ur.user_id=$1").bind(id).fetch_all(&mut **tx).await.map_err(AppError::internal)?;
-        if !can_manage_role_set(PolicyGuard::is_sysadmin(&actor),&current,&roles){return Err(AppError::biz(ErrorCode::PermForbidden,"无权调整管理员角色"));}
+        let actor_is_sysadmin = PolicyGuard::is_sysadmin(&actor);
+        let actor_is_admin = actor.roles.iter().any(|code| code == role::ADMIN);
+        if !can_manage_role_set(actor_is_sysadmin, actor_is_admin, &current, &roles) {
+            let message = if actor_is_admin { "无权调整管理员角色" } else { "仅管理员和系统管理员可分发权限" };
+            return Err(AppError::biz(ErrorCode::PermForbidden, message));
+        }
         if current.iter().any(|role_code|role_code==role::SYSADMIN) && !roles.iter().any(|role_code|role_code==role::SYSADMIN) {
             let active_sysadmins = crate::shared::active_sysadmins(tx).await?;
             crate::shared::require_another_active_sysadmin(&active_sysadmins, id)?;

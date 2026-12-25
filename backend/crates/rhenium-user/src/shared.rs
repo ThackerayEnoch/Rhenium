@@ -89,6 +89,23 @@ pub struct UserStatsDto {
     pub rank: Option<u64>,
 }
 
+pub(crate) fn role_rank(code: &str) -> u8 {
+    use rhenium_auth::role;
+
+    match code {
+        role::SYSADMIN => 5,
+        role::ADMIN => 4,
+        role::PROBLEM_EDITOR => 3,
+        role::TEACHER => 2,
+        role::COLLABORATOR => 1,
+        _ => 0,
+    }
+}
+
+pub(crate) fn max_role_rank(roles: &[String]) -> u8 {
+    roles.iter().map(|code| role_rank(code)).max().unwrap_or(0)
+}
+
 pub fn validate_nickname(raw: &str) -> AppResult<String> {
     let text = raw.trim();
     if !(2..=32).contains(&text.chars().count()) || text.chars().any(char::is_control) {

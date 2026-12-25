@@ -178,6 +178,7 @@ pub(super) async fn import_users(
                     code: role::USER.to_owned(),
                     name: user_role_name.clone(),
                 }],
+                0,
                 None,
             );
             dto::BatchImportedUserItemDto {

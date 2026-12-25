@@ -1,5 +1,5 @@
 -- ============================================================================
--- Rhenium PostgreSQL 16+ Consolidated Schema DDL (Migrations 0001 - 0013)
+-- Rhenium PostgreSQL 16+ Consolidated Schema DDL (Migrations 0001 - 0014)
 --
 -- Consolidated from:
 --   - db/migrations/0001_init.sql
@@ -15,14 +15,15 @@
 --   - db/migrations/0011_normalize_problem_visibility.sql
 --   - db/migrations/0012_reorder_language_catalog.sql
 --   - db/migrations/0013_add_allow_legacy_login_policy.sql
+--   - db/migrations/0014_rbac_role_hierarchy_and_grants.sql
 --
 -- Notes:
 --   * Contains only the consolidated DDL, constraints, indexes, sequence
 --     defaults, comments, and migration-owned default rows (cache_epoch &
---     system_config) from db/migrations/0001..0013.
+--     system_config) from db/migrations/0001..0014.
 --   * For new databases that will receive incremental upgrades, initialize
 --     with db/DB_init.sql or run scripts/rhenium.sh db-init on an empty database.
---     Both record versions 1..12 in public.schema_migrations. The migration
+--     Both record versions 1..14 in public.schema_migrations. The migration
 --     runner in scripts/lib/db-migrate.sh also records those versions.
 --   * schema.sql plus db/seed/001_init_rbac_languages.sql is a standalone
 --     schema reference without a migration ledger. Do not run rhenium.sh db-init
@@ -1020,6 +1021,7 @@ COMMENT ON COLUMN cache_epoch.updated_at IS '版本号最后更新时间';
 
 -- On a fresh database, migrations 0009 and 0013 advance config_public.
 -- Migrations 0010 and 0012 advance languages_global.
+-- Migration 0014 leaves rbac_global at 1 before the initial RBAC seed.
 INSERT INTO cache_epoch (scope, entity_id, version)
 VALUES
     ('rbac_global', 0, 1),

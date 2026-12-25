@@ -133,12 +133,14 @@ pub async fn list_permissions(
 
 pub fn can_manage_role_set(
     actor_is_sysadmin: bool,
+    actor_is_admin: bool,
     current_roles: &[String],
     requested_roles: &[String],
 ) -> bool {
     actor_is_sysadmin
-        || !current_roles
-            .iter()
-            .chain(requested_roles)
-            .any(|role_code| matches!(role_code.as_str(), role::SYSADMIN | role::ADMIN))
+        || (actor_is_admin
+            && !current_roles
+                .iter()
+                .chain(requested_roles)
+                .any(|role_code| matches!(role_code.as_str(), role::SYSADMIN | role::ADMIN)))
 }

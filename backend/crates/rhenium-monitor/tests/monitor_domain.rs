@@ -386,3 +386,43 @@ async fn invalid_resolve_paths_return_validation_envelope_without_database_io() 
         );
     }
 }
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires isolated PostgreSQL via DATABASE_URL"]
+async fn operation_logs_include_nickname_when_actor_exists(pool: PgPool) -> sqlx::Result<()> {
+    use rhenium_monitor::operation_logs::service::{list, OperationLogQuery};
+
+    sqlx::query(
+        "INSERT INTO user_account (id, username, nickname, password_hash)
+         VALUES (101, 'audit_actor', 'Audit nickname', 'fixture')",
+    )
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO operation_log (user_id, op_type) VALUES (101, 'UPDATE'), (102, 'UPDATE')",
+    )
+    .execute(&pool)
+    .await?;
+    let page = list(
+        &pool,
+        OperationLogQuery {
+            cursor: None,
+            size: None,
+            user_id: None,
+            op_type: None,
+            target_type: None,
+            target_id: None,
+            is_success: None,
+        },
+    )
+    .await
+    .expect("audit listing succeeds with a missing user row");
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items[0].user_id.get(), 102);
+    assert_eq!(page.items[0].username, None);
+    assert_eq!(page.items[0].nickname, None);
+    assert_eq!(page.items[1].user_id.get(), 101);
+    assert_eq!(page.items[1].username.as_deref(), Some("audit_actor"));
+    assert_eq!(page.items[1].nickname.as_deref(), Some("Audit nickname"));
+    Ok(())
+}

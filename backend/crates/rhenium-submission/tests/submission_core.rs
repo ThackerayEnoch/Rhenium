@@ -293,7 +293,7 @@ async fn real_factories_enforce_authentication_and_exact_rejudge_permission(
     let pool_extractions = Arc::new(AtomicUsize::new(0));
     let state = RouterState {
         pool: PgPoolOptions::new()
-            .connect_lazy("postgres://127.0.0.1/rhenium_submission_router_test")?,
+            .connect_lazy("postgres://127.0.0.1:1/rhenium_submission_router_test")?,
         pool_extractions: Arc::clone(&pool_extractions),
     };
     let app = Router::new()
@@ -343,4 +343,24 @@ async fn real_factories_enforce_authentication_and_exact_rejudge_permission(
     );
     assert_eq!(pool_extractions.load(Ordering::Relaxed), 1);
     Ok(())
+}
+
+#[tokio::test]
+async fn submission_list_rejects_invalid_problem_ids_during_query_extraction() {
+    let state = RouterState {
+        pool: PgPoolOptions::new()
+            .connect_lazy("postgres://127.0.0.1:1/submission_query_test")
+            .unwrap(),
+        pool_extractions: Arc::new(AtomicUsize::new(0)),
+    };
+    let app = Router::new()
+        .nest("/api", submission_optional_routes())
+        .with_state(state);
+    for invalid in ["", "0", "-1", "abc", "1.5", "9223372036854775808"] {
+        let request = Request::get(format!("/api/submissions?problem_id={invalid}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{invalid:?}");
+    }
 }

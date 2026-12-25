@@ -58,7 +58,7 @@ pub async fn list(
     let op_type = norm(query.op_type)?;
     let target_type = norm(query.target_type)?;
     let rows: Vec<OperationLogDto> = sqlx::query_as(
-        "SELECT ol.id,ol.user_id,u.username,ol.op_type,ol.target_type,ol.target_id,ol.summary,
+        "SELECT ol.id,ol.user_id,u.username,u.nickname,ol.op_type,ol.target_type,ol.target_id,ol.summary,
          ol.detail,ol.ip_address,ol.is_success,ol.created_at FROM operation_log ol
          LEFT JOIN user_account u ON u.id=ol.user_id WHERE ($1::bigint IS NULL OR ol.id<$1)
          AND ($2::bigint IS NULL OR ol.user_id=$2) AND ($3::text IS NULL OR ol.op_type=$3)

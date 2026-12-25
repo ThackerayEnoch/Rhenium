@@ -1686,6 +1686,8 @@ export interface components {
       id: components['schemas']['UserId'];
       is_disabled: boolean;
       last_login_at?: null | components['schemas']['UtcDateTime'];
+      /** Format: int32 */
+      max_role_rank: number;
       nickname: string;
       password_initialized: boolean;
       profile: components['schemas']['UserProfileFields'];
@@ -1775,6 +1777,8 @@ export interface components {
         id: components['schemas']['UserId'];
         is_disabled: boolean;
         last_login_at?: null | components['schemas']['UtcDateTime'];
+        /** Format: int32 */
+        max_role_rank: number;
         nickname: string;
         password_initialized: boolean;
         profile: components['schemas']['UserProfileFields'];
@@ -2010,6 +2014,7 @@ export interface components {
           id: number;
           ip_address?: string | null;
           is_success: boolean;
+          nickname?: string | null;
           op_type: string;
           summary?: string | null;
           /** Format: int64 */
@@ -2234,6 +2239,8 @@ export interface components {
           id: components['schemas']['UserId'];
           is_disabled: boolean;
           last_login_at?: null | components['schemas']['UtcDateTime'];
+          /** Format: int32 */
+          max_role_rank: number;
           nickname: string;
           password_initialized: boolean;
           profile: components['schemas']['UserProfileFields'];
@@ -3796,6 +3803,7 @@ export interface components {
       id: number;
       ip_address?: string | null;
       is_success: boolean;
+      nickname?: string | null;
       op_type: string;
       summary?: string | null;
       /** Format: int64 */

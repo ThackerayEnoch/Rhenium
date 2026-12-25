@@ -189,7 +189,7 @@ async fn verify_reset(
     router: &Router,
     owner: &str,
     admin: &str,
-    admin_id: UserId,
+    owner_id: UserId,
 ) -> TestResult<String> {
     let target = state
         .account("part4_target", "Target nickname", "user")
@@ -232,10 +232,10 @@ async fn verify_reset(
         assert!(after == before);
         me(router, &old_cookie, StatusCode::OK).await?;
     }
-    let admin_before = state.credentials(admin_id).await?;
-    let hierarchy = update(router, admin_id, admin, mode.clone(), StatusCode::FORBIDDEN).await?;
+    let owner_before = state.credentials(owner_id).await?;
+    let hierarchy = update(router, owner_id, admin, mode.clone(), StatusCode::FORBIDDEN).await?;
     assert_eq!(hierarchy["code"], json!(ErrorCode::PermForbidden));
-    assert!(state.credentials(admin_id).await? == admin_before);
+    assert!(state.credentials(owner_id).await? == owner_before);
     let forbidden = update(
         router,
         target,
@@ -254,6 +254,7 @@ async fn verify_reset(
     assert_no_credentials(&reset, &[FIXED, ORIGINAL]);
     assert!(reset["data"].get("reset_password").is_none());
     assert_eq!(reset["data"]["password_initialized"], false);
+    assert_eq!(reset["data"]["max_role_rank"], 0);
     let (hash, initialized, restricted) = state.credentials(target).await?;
     assert!(!initialized && restricted && hash.starts_with("$argon2id$"));
     assert!(state
@@ -373,6 +374,7 @@ async fn verify_manual_import(state: &State, router: &Router, owner: &str) -> Te
         assert!(row["generated_password"].is_null());
         assert_eq!(row["user"]["username"], name);
         assert_eq!(row["user"]["password_initialized"], initialized);
+        assert_eq!(row["user"]["max_role_rank"], 0);
         let (hash, db_initialized, restricted) = state
             .credentials(serde_json::from_value(row["user"]["id"].clone())?)
             .await?;
@@ -478,10 +480,10 @@ async fn part4_admin_users_and_online() -> TestResult {
         policy,
         config,
     };
-    state
+    let owner_id = state
         .account("part4_owner", "Owner nickname", "sysadmin")
         .await?;
-    let admin_id = state
+    state
         .account("part4_admin", "Admin nickname", "admin")
         .await?;
     let router = state.router(Some(FixedInitialPassword::configured(
@@ -490,7 +492,7 @@ async fn part4_admin_users_and_online() -> TestResult {
     )));
     let (_, owner) = login(&router, "part4_owner", ORIGINAL).await?;
     let (_, admin) = login(&router, "part4_admin", ORIGINAL).await?;
-    let ordinary = verify_reset(&state, &router, &owner, &admin, admin_id).await?;
+    let ordinary = verify_reset(&state, &router, &owner, &admin, owner_id).await?;
     verify_manual_import(&state, &router, &owner).await?;
     verify_online(&state, &router, &owner, &ordinary).await
 }

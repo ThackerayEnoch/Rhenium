@@ -218,7 +218,7 @@ JOIN permission AS p ON
     (r.code = 'sysadmin')
     OR (r.code = 'admin' AND p.code IN (
         'user:view:all', 'user:create', 'user:update', 'user:update:nickname',
-        'role:view', 'role:view:all',
+        'role:view', 'role:view:all', 'role:assign',
         'online:view', 'online:delete', 'login_log:view', 'whitelist:view', 'whitelist:manage',
         'notice:view', 'notice:manage', 'issue:view:all', 'issue:manage', 'system_config:view',
         'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
@@ -232,7 +232,7 @@ JOIN permission AS p ON
         'tag:manage', 'notice:view', 'issue:view:all'
     ))
     OR (r.code = 'teacher' AND p.code IN (
-        'user:view:all', 'user:create', 'problem:view', 'problem:view:all', 'problem:create',
+        'user:view:all', 'user:create', 'user:update', 'problem:view', 'problem:view:all', 'problem:create',
         'problem:update', 'problem:testcase:manage', 'tag:manage', 'contest:view',
         'contest:view:all', 'contest:create', 'contest:update',
         'submission:view:all', 'judge:rejudge', 'notice:view', 'issue:view:all', 'issue:manage'

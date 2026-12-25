@@ -75,7 +75,7 @@ pub fn validate_system_config_value(key: &str, value: &Value) -> AppResult<()> {
                 || basic
                     .subtitle
                     .is_some_and(|text| text.chars().count() > 128)
-                || basic.footer.is_some_and(|text| text.chars().count() > 256)
+                || basic.footer.is_some_and(|text| text.chars().count() > 512)
             {
                 return Err(validation_error("站点基本信息长度无效"));
             }
@@ -110,4 +110,35 @@ pub fn validate_system_config_value(key: &str, value: &Value) -> AppResult<()> {
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rhenium_core::{AppError, ErrorCode};
+    use serde_json::json;
+
+    #[test]
+    fn footer_counts_characters_and_rejects_nul() {
+        let link = "[Rhenium](https://example.test/project)";
+        let footer = |length: usize| format!("{}{link}", "链".repeat(length - link.len()));
+        let validate = |footer: String| {
+            validate_system_config_value(
+                "site.basic",
+                &json!({"site_name": "OJ", "footer": footer}),
+            )
+        };
+        for length in 257..=512 {
+            assert!(validate(footer(length)).is_ok(), "{length} characters");
+        }
+        for invalid in [footer(513), format!("{link}\0")] {
+            assert!(matches!(
+                validate(invalid),
+                Err(AppError::Business {
+                    code: ErrorCode::ValidationFailed,
+                    ..
+                })
+            ));
+        }
+    }
 }

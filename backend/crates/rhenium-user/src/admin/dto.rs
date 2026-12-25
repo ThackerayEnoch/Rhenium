@@ -19,6 +19,7 @@ pub struct AdminUserDto {
     pub updated_at: UtcDateTime,
     pub last_login_at: Option<UtcDateTime>,
     pub roles: Vec<RoleBadgeDto>,
+    pub max_role_rank: u8,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]

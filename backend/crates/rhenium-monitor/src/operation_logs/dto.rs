@@ -6,6 +6,7 @@ pub struct OperationLogDto {
     pub id: i64,
     pub user_id: rhenium_core::UserId,
     pub username: Option<String>,
+    pub nickname: Option<String>,
     pub op_type: String,
     pub target_type: Option<String>,
     pub target_id: Option<i64>,
