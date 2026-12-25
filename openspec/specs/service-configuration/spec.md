@@ -128,3 +128,11 @@ The API process MUST load optional `HUSTOJ_SESSION_DIR`, `HUSTOJ_SESSION_MAX_AGE
 - **AND** when `HUSTOJ_LEGACY_MYSQL_URL` is set to a valid MySQL URL, `Debug` output redacts the credential string and startup does not block on remote MySQL reachability
 - **AND** malformed `HUSTOJ_LEGACY_MYSQL_URL`, out-of-range `HUSTOJ_SESSION_MAX_AGE_SECS`, or TOML files declaring legacy HUSTOJ fields fail fast at startup
 - **AND** composing with `deploy/compose.legacy-hustoj.example.yml` passes configured opt-in mount and env values without echoing secrets
+
+### Requirement: Compose stacks pass optional ADMIN_BATCH_FIXED_INITIAL_PASSWORD only to rhenium-api without committing secrets
+`deploy/compose.dev.yml` and `deploy/compose.prod.yml` MUST pass optional `ADMIN_BATCH_FIXED_INITIAL_PASSWORD: ${ADMIN_BATCH_FIXED_INITIAL_PASSWORD:-}` exclusively to `rhenium-api` (never to `rhenium-judger` or frontend bundles), and `.env.example` / `.env.prod.example` MUST document commented placeholders without committing any real password value.
+
+#### Scenario: Compose rendering passes ADMIN_BATCH_FIXED_INITIAL_PASSWORD to rhenium-api only
+- **WHEN** `deploy/compose.dev.yml` and `deploy/compose.prod.yml` are rendered offline with `ADMIN_BATCH_FIXED_INITIAL_PASSWORD` unset or set to a test value
+- **THEN** `rhenium-api` receives empty string when unset (keeping fixed-initial-password mode safely unavailable) and receives the configured value when set
+- **AND** `rhenium-judger` never receives `ADMIN_BATCH_FIXED_INITIAL_PASSWORD`, and tracked `.env.example` / `.env.prod.example` contain no real secret
