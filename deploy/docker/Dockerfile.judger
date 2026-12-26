@@ -13,7 +13,11 @@ WORKDIR /app
 COPY backend ./backend
 COPY config/languages.toml ./config/languages.toml
 
-RUN cargo build --release --locked --manifest-path backend/Cargo.toml -p rhenium-judger
+RUN --mount=type=cache,id=rhenium-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=rhenium-cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=rhenium-cargo-target,target=/app/backend/target,sharing=locked \
+    cargo build --release --locked --manifest-path backend/Cargo.toml -p rhenium-judger \
+    && install -Dm755 /app/backend/target/release/rhenium-judger /out/rhenium-judger
 
 FROM debian:bookworm-slim AS runtime
 
@@ -25,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && mkdir -p /data/rhenium/judge/testcase \
   && chown -R rhenium:rhenium /data/rhenium
 
-COPY --from=builder /app/backend/target/release/rhenium-judger /usr/local/bin/rhenium-judger
+COPY --from=builder /out/rhenium-judger /usr/local/bin/rhenium-judger
 
 USER rhenium
 EXPOSE 8090

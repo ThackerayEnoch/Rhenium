@@ -4,7 +4,7 @@ import Button from 'primevue/button';
 import FileUpload, { type FileUploadUploaderEvent } from 'primevue/fileupload';
 import InputText from 'primevue/inputtext';
 import type { components } from '@/api/generated/schema';
-import { safeSiteImage, safeSiteLink } from '@/features/site/presentation';
+import { resolveSiteImageUrl, safeSiteImage, safeSiteLink } from '@/features/site/presentation';
 
 type Banner = components['schemas']['Banner'];
 type HomeBanners = components['schemas']['HomeBanners'];
@@ -55,7 +55,7 @@ function upload(event: FileUploadUploaderEvent, index: number) {
   }
 }
 function preview(url: string) {
-  return failed.value.includes(url) ? null : safeSiteImage(url);
+  return failed.value.includes(url) ? null : resolveSiteImageUrl(url);
 }
 </script>
 

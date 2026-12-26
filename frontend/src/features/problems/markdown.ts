@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import MarkdownIt from 'markdown-it';
 import 'katex/dist/katex.min.css';
+import { withAppBase } from '@/shared/appBase';
 
 const markdown = new MarkdownIt({
   html: false,
@@ -82,6 +83,7 @@ markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
   if (!token || !/^\/api\/uploads\/problem\/[A-Za-z0-9._-]+$/.test(src) || src.includes('..')) {
     return renderer.renderInline(token?.children ?? [], options, env);
   }
+  token.attrSet('src', withAppBase(src));
   return defaultImage
     ? defaultImage(tokens, index, options, env, renderer)
     : renderer.renderToken(tokens, index, options);

@@ -5,7 +5,19 @@ import legacy from '@vitejs/plugin-legacy';
 
 const apiProxyTarget = process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:8080';
 
+function normalizeViteBase(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed === '/') return '/';
+  const withLeadingSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${withLeadingSlash.replace(/\/+$/, '')}/`;
+}
+
+const appBase = normalizeViteBase(process.env.VITE_APP_BASE ?? process.env.APP_BASE_PATH);
+const appBasePrefix = appBase === '/' ? '' : appBase.slice(0, -1);
+
 export default defineConfig({
+  base: appBase,
+
   plugins: [
     lazyPlugins(() => [
       vue(),
@@ -21,13 +33,15 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': {
+      [`${appBasePrefix}/api`]: {
         target: apiProxyTarget,
         changeOrigin: true,
+        rewrite: appBasePrefix ? (p) => p.slice(appBasePrefix.length) : undefined,
       },
-      '/health': {
+      [`${appBasePrefix}/health`]: {
         target: apiProxyTarget,
         changeOrigin: true,
+        rewrite: appBasePrefix ? (p) => p.slice(appBasePrefix.length) : undefined,
       },
     },
   },

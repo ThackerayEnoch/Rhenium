@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
+import { withAppBase } from '@/shared/appBase';
 
 const markdown = new MarkdownIt({
   html: false,
@@ -36,6 +37,8 @@ markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
     token.attrSet('data-local-image', String(draftIndex));
   } else if (typeof env?.allowImage !== 'function' || !env.allowImage(src)) {
     return renderer.renderInline(token.children ?? [], options, env);
+  } else {
+    token.attrSet('src', withAppBase(src));
   }
   return defaultImage
     ? defaultImage(tokens, index, options, env, renderer)

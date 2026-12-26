@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import Carousel from 'primevue/carousel';
-import { safeSiteLink, type SiteBanner } from '@/features/site/presentation';
+import { resolveSiteImageUrl, safeSiteLink, type SiteBanner } from '@/features/site/presentation';
 import welcomeImage from '../assets/logo.png';
 
 const { banners } = defineProps<{ banners: SiteBanner[] }>();
@@ -23,6 +23,10 @@ function failed(url: string) {
   if (!rejected.value.includes(url)) {
     rejected.value = [...rejected.value, url];
   }
+}
+
+function resolveImageSrc(url: string): string {
+  return resolveSiteImageUrl(url) ?? url;
 }
 
 function safeHref(href: string | null | undefined): string | null {
@@ -63,14 +67,14 @@ function isInternalLink(href: string | null | undefined): href is string {
             class="home-banner-frame block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
           >
             <img
-              :src="slotProps.data.image_url"
+              :src="resolveImageSrc(slotProps.data.image_url)"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
               class="relative z-[1] block h-full w-full object-contain"
               @error="failed(slotProps.data.image_url)"
             />
             <img
-              :src="slotProps.data.image_url"
+              :src="resolveImageSrc(slotProps.data.image_url)"
               alt=""
               aria-hidden="true"
               referrerpolicy="no-referrer"
@@ -86,14 +90,14 @@ function isInternalLink(href: string | null | undefined): href is string {
             class="home-banner-frame block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
           >
             <img
-              :src="slotProps.data.image_url"
+              :src="resolveImageSrc(slotProps.data.image_url)"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
               class="relative z-[1] block h-full w-full object-contain"
               @error="failed(slotProps.data.image_url)"
             />
             <img
-              :src="slotProps.data.image_url"
+              :src="resolveImageSrc(slotProps.data.image_url)"
               alt=""
               aria-hidden="true"
               referrerpolicy="no-referrer"
@@ -102,14 +106,14 @@ function isInternalLink(href: string | null | undefined): href is string {
           </a>
           <div v-else class="home-banner-frame block">
             <img
-              :src="slotProps.data.image_url"
+              :src="resolveImageSrc(slotProps.data.image_url)"
               :alt="slotProps.data.title ?? `首页展示图 ${slotProps.index + 1}`"
               referrerpolicy="no-referrer"
               class="relative z-[1] block h-full w-full object-contain"
               @error="failed(slotProps.data.image_url)"
             />
             <img
-              :src="slotProps.data.image_url"
+              :src="resolveImageSrc(slotProps.data.image_url)"
               alt=""
               aria-hidden="true"
               referrerpolicy="no-referrer"

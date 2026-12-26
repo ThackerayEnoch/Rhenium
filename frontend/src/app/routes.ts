@@ -8,6 +8,7 @@ import {
 import type { AuthSession } from '@/features/auth/session';
 import { canOpenAdminPage, isAdminPage } from '@/features/admin/access';
 import { safeReturnPath } from '@/features/auth/session';
+import { APP_BASE_URL } from '@/shared/appBase';
 import type { PageId } from '@/theme/pages';
 import { classicPages, type ClassicPageDefinition } from '@/themes/classic/registry';
 
@@ -23,7 +24,7 @@ declare module 'vue-router' {
 
 export function createAppRouter(
   auth: AuthSession,
-  history: RouterHistory = createWebHistory(import.meta.env.BASE_URL),
+  history: RouterHistory = createWebHistory(APP_BASE_URL),
 ) {
   const routes: RouteRecordRaw[] = (Object.keys(classicPages) as PageId[]).map((pageId) => {
     const page: ClassicPageDefinition = classicPages[pageId];

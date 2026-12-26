@@ -1,8 +1,9 @@
 import createClient, { type ClientOptions } from 'openapi-fetch';
 import { inject, type InjectionKey } from 'vue';
+import { APP_BASE_PREFIX, withAppBase } from '@/shared/appBase';
 import type { components, paths } from './generated/schema';
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE ?? '/api';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE ?? withAppBase('/api');
 
 export type ApiEnvelope<T> = {
   code: components['schemas']['ErrorCode'];
@@ -16,7 +17,7 @@ export type ApiClientOptions = Pick<ClientOptions, 'baseUrl' | 'fetch'>;
 export function createApiClient(options: ApiClientOptions = {}) {
   return createClient<paths>({
     ...options,
-    baseUrl: options.baseUrl ?? import.meta.env.VITE_API_ORIGIN ?? '',
+    baseUrl: options.baseUrl ?? import.meta.env.VITE_API_ORIGIN ?? APP_BASE_PREFIX,
     credentials: 'include',
   });
 }
@@ -30,7 +31,7 @@ export function useApiClient(): ApiClient {
 }
 
 export function checkHealth(baseUrl = import.meta.env.VITE_API_ORIGIN ?? ''): Promise<Response> {
-  return fetch(baseUrl ? new URL('/health', baseUrl) : '/health', {
+  return fetch(baseUrl ? new URL('/health', baseUrl) : withAppBase('/health'), {
     credentials: 'include',
   });
 }

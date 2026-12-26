@@ -6,21 +6,24 @@ RUN corepack enable \
   && corepack prepare pnpm@12.23.0 --activate
 
 WORKDIR /workspace
-COPY contracts ./contracts
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./frontend/
 
 WORKDIR /workspace/frontend
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=rhenium-pnpm-store,target=/pnpm/store,sharing=locked \
+    pnpm install --frozen-lockfile --store-dir=/pnpm/store
 
+COPY contracts /workspace/contracts
 COPY frontend ./
-RUN pnpm run check && pnpm run build
+RUN pnpm run check && VITE_APP_BASE=/__RHENIUM_BASE__/ pnpm run build
 
 FROM nginx:1.27-alpine AS runtime
 
 COPY deploy/nginx/prod.conf /etc/nginx/conf.d/default.conf
 COPY deploy/nginx/15-rhenium-proxy.sh /docker-entrypoint.d/15-rhenium-proxy.sh
-RUN chmod +x /docker-entrypoint.d/15-rhenium-proxy.sh \
-  && /docker-entrypoint.d/15-rhenium-proxy.sh
-COPY --from=builder /workspace/frontend/dist /usr/share/nginx/html
+COPY deploy/nginx/16-rhenium-base.sh /docker-entrypoint.d/16-rhenium-base.sh
+COPY --from=builder /workspace/frontend/dist /usr/share/nginx/html-template
+RUN chmod +x /docker-entrypoint.d/15-rhenium-proxy.sh /docker-entrypoint.d/16-rhenium-base.sh \
+  && /docker-entrypoint.d/15-rhenium-proxy.sh \
+  && /docker-entrypoint.d/16-rhenium-base.sh
 
 EXPOSE 80

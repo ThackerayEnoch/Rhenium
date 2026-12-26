@@ -1,5 +1,6 @@
 import type { components } from '@/api/generated/schema';
 import { safeReturnPath } from '@/features/auth/session';
+import { withAppBase } from '@/shared/appBase';
 
 export type SiteBanner = components['schemas']['Banner'];
 
@@ -33,6 +34,11 @@ export function safeSiteImage(value: unknown): string | null {
   if (!source) return null;
   if (/^\/api\/uploads\/site\/[A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp)$/i.test(source)) return source;
   return safeHttpUrl(source);
+}
+
+export function resolveSiteImageUrl(value: unknown): string | null {
+  const source = safeSiteImage(value);
+  return source ? withAppBase(source) : null;
 }
 
 export function safeSiteLink(value: unknown): string | null {

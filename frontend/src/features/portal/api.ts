@@ -1,6 +1,7 @@
 import type { components } from '@/api/generated/schema';
 import { apiClient, type ApiClient } from '@/api/client';
 import { unwrap } from '@/api/errors';
+import { withAppBase } from '@/shared/appBase';
 
 export type Notice = components['schemas']['NoticeDto'];
 export type NoticePage = NonNullable<
@@ -95,5 +96,5 @@ export function safeAvatarUrl(value: string | null | undefined): string | null {
   ) {
     return null;
   }
-  return value;
+  return withAppBase(value);
 }

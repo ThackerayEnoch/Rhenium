@@ -2,6 +2,7 @@ import type { Middleware } from 'openapi-fetch';
 import type { Router } from 'vue-router';
 import type { ApiClient } from '@/api/client';
 import { markAuthResponseHandled } from '@/api/errors';
+import { stripAppBase } from '@/shared/appBase';
 import { safeReturnPath, type AuthSession } from './session';
 
 const publicAuthRequests = new Set([
@@ -32,7 +33,7 @@ export function attachAuthGuardMiddleware(
   let expiredGeneration: number | undefined;
   const middleware: Middleware = {
     onRequest({ request }) {
-      const { pathname } = new URL(request.url);
+      const pathname = stripAppBase(new URL(request.url).pathname);
       if (publicAuthRequests.has(`${request.method} ${pathname}`)) return;
       requests.set(request, {
         generation: auth.generation(),
