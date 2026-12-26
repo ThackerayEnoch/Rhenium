@@ -1835,6 +1835,8 @@ export interface components {
         id: number;
         is_from_admin: boolean;
         sender_id: components['schemas']['UserId'];
+        sender_nickname?: string | null;
+        sender_username?: string | null;
         /** Format: int64 */
         thread_id: number;
       };
@@ -2019,6 +2021,7 @@ export interface components {
           summary?: string | null;
           /** Format: int64 */
           target_id?: number | null;
+          target_label?: string | null;
           target_type?: string | null;
           user_id: components['schemas']['UserId'];
           username?: string | null;
@@ -2814,14 +2817,20 @@ export interface components {
         id: number;
         last_message_at: components['schemas']['UtcDateTime'];
         last_replied_by?: null | components['schemas']['UserId'];
+        nickname?: string | null;
+        /** Format: int32 */
+        problem_display_seq?: number | null;
         problem_id?: null | components['schemas']['ProblemId'];
+        problem_title?: string | null;
         /** Format: int32 */
         status: number;
+        student_no?: string | null;
         title: string;
         updated_at: components['schemas']['UtcDateTime'];
         user_id: components['schemas']['UserId'];
         /** Format: int32 */
         user_unread_count: number;
+        username?: string | null;
       }[];
       message: string;
       trace_id: string;
@@ -3118,6 +3127,8 @@ export interface components {
       id: number;
       is_from_admin: boolean;
       sender_id: components['schemas']['UserId'];
+      sender_nickname?: string | null;
+      sender_username?: string | null;
       /** Format: int64 */
       thread_id: number;
     };
@@ -3130,14 +3141,20 @@ export interface components {
       id: number;
       last_message_at: components['schemas']['UtcDateTime'];
       last_replied_by?: null | components['schemas']['UserId'];
+      nickname?: string | null;
+      /** Format: int32 */
+      problem_display_seq?: number | null;
       problem_id?: null | components['schemas']['ProblemId'];
+      problem_title?: string | null;
       /** Format: int32 */
       status: number;
+      student_no?: string | null;
       title: string;
       updated_at: components['schemas']['UtcDateTime'];
       user_id: components['schemas']['UserId'];
       /** Format: int32 */
       user_unread_count: number;
+      username?: string | null;
     };
     CompileCheckerRequest: {
       code: string;
@@ -3808,6 +3825,7 @@ export interface components {
       summary?: string | null;
       /** Format: int64 */
       target_id?: number | null;
+      target_label?: string | null;
       target_type?: string | null;
       user_id: components['schemas']['UserId'];
       username?: string | null;
@@ -4156,6 +4174,12 @@ export interface components {
           problem_id: components['schemas']['ProblemId'];
           /** @enum {string} */
           scope: 'contest_problem';
+        }
+      | {
+          /** @enum {string} */
+          scope: 'stuck';
+          /** Format: int64 */
+          threshold_secs?: number | null;
         };
     ReplyClarificationRequest: {
       content: string;

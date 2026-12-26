@@ -10,7 +10,7 @@ import { acceptanceRate } from '@/features/admin/monitorPresentation';
 import type { ErrorSummary, OperationLog } from '@/features/admin/monitorApi';
 import DashboardView from './DashboardView.vue';
 
-const { api, init, dispose } = vi.hoisted(() => {
+const { api, contestApi, init, dispose } = vi.hoisted(() => {
   const disposeChart = vi.fn();
   return {
     api: {
@@ -22,12 +22,16 @@ const { api, init, dispose } = vi.hoisted(() => {
       listStuckSubmissions: vi.fn(),
       resolveMonitorError: vi.fn(),
     },
+    contestApi: {
+      getContest: vi.fn(),
+    },
     init: vi.fn(() => ({ setOption: vi.fn(), dispose: disposeChart, resize: vi.fn() })),
     dispose: disposeChart,
   };
 });
 
 vi.mock('@/features/admin/monitorApi', () => api);
+vi.mock('@/features/contests/api', () => contestApi);
 vi.mock('echarts/core', () => ({ use: vi.fn(), init }));
 vi.mock('echarts/charts', () => ({ LineChart: {}, BarChart: {} }));
 vi.mock('echarts/components', () => ({ GridComponent: {}, TooltipComponent: {} }));
@@ -49,6 +53,7 @@ afterEach(() => {
   root?.remove();
   vi.clearAllMocks();
   for (const mock of Object.values(api)) mock.mockReset();
+  contestApi.getContest.mockReset();
 });
 
 async function mountDashboard(size = 0, perms: string[] = ['monitor:view']) {
@@ -64,6 +69,9 @@ async function mountDashboard(size = 0, perms: string[] = ['monitor:view']) {
     id: 1000 + index,
     summary: `维护操作 ${index + 1}`,
     op_type: 'notice.create',
+    target_type: index === 0 ? 'problem' : index === 1 ? 'testcase' : null,
+    target_id: index === 0 ? 1001 : index === 1 ? 12 : null,
+    target_label: index === 0 ? '题目 #1001 A+B Problem' : null,
     user_id: 7 + index,
     username: index === 0 ? 'alice_u' : index === 1 ? 'bob_u' : null,
     nickname: index === 0 ? '爱丽丝' : index === 1 ? '   ' : null,
@@ -84,7 +92,14 @@ async function mountDashboard(size = 0, perms: string[] = ['monitor:view']) {
 
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', component: DashboardView }],
+    routes: [
+      { path: '/', component: DashboardView },
+      {
+        path: '/contests/:contestId/clarifications',
+        name: 'Clarifications',
+        component: { render: () => null },
+      },
+    ],
   });
   await router.push('/');
   const auth = createAuthSession(authApi);
@@ -205,6 +220,8 @@ it('displays actor nickname with username and user-ID fallbacks and gates error 
   api.getSystemHealth.mockResolvedValue(healthy);
   const viewer = await mountDashboard(3, ['monitor:view']);
   await vi.waitFor(() => expect(viewer.page.textContent).toContain('爱丽丝'));
+  expect(viewer.page.textContent).toContain('题目 #1001 A+B Problem');
+  expect(viewer.page.textContent).toContain('测试点 #12');
   expect(viewer.page.textContent).toContain('bob_u');
   expect(viewer.page.textContent).toContain('用户 #9');
   expect(viewer.page.querySelector('[aria-label="标记错误 100 为已解决"]')).toBeNull();
@@ -238,4 +255,38 @@ it('displays actor nickname with username and user-ID fallbacks and gates error 
     expect(api.resolveMonitorError).toHaveBeenCalledWith(101, true, expect.anything());
     expect(document.querySelector('[aria-label="详情中标记错误 101 为未解决"]')).toBeTruthy();
   });
+});
+
+it('opens the clarification dialog directly when clicking an active contest on the dashboard', async () => {
+  contestApi.getContest.mockResolvedValue({
+    id: 42,
+    title: '校内热身赛',
+    can_manage: false,
+  });
+  api.getSystemHealth.mockResolvedValue(healthy);
+  const { page } = await mountDashboard(0, ['monitor:view', 'contest:update:all']);
+  await vi.waitFor(() => expect(page.textContent).toContain('PostgreSQL'));
+  api.getMonitorOverview.mockResolvedValue({
+    ...overview,
+    summary: { ...overview.summary, active_contest_count: 1 },
+    active_contests: [
+      {
+        contest_id: 42,
+        title: '校内热身赛',
+        end_time: createdAt,
+        remaining_secs: 1200,
+        pending_submissions: 2,
+        unread_clarifications: 3,
+      },
+    ],
+  });
+  control('刷新仪表盘', page).click();
+  const openBtn = await vi.waitFor(() => control('打开 校内热身赛 的答疑框', page));
+  openBtn.click();
+  await vi.waitFor(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('校内热身赛 · 答疑');
+    expect(dialog?.textContent).toContain('当前账号无权管理该比赛的答疑');
+  });
+  expect(contestApi.getContest).toHaveBeenCalledWith(42, expect.anything());
 });

@@ -11,32 +11,80 @@ import {
   getLineup,
   listClarifications,
   replyClarification,
+  setClarificationStatus,
+  type ClarificationDetail,
+  type ClarificationMessage,
+  type ClarificationThread,
   type Contest,
 } from './api';
 import { contestError, sequence, useContestResource } from './resource';
 
-export function useClarifications(contest: () => Contest) {
+export type EnrichedClarificationThread = ClarificationThread;
+export type EnrichedClarificationMessage = ClarificationMessage;
+export type EnrichedClarificationDetail = ClarificationDetail;
+
+export interface UseClarificationsOptions {
+  mode?: 'route' | 'embedded';
+  onActivity?: () => void;
+}
+
+export function useClarifications(contest: () => Contest, options: UseClarificationsOptions = {}) {
+  const mode = options.mode ?? 'route';
   const client = useApiClient();
   const route = useRoute();
   const router = useRouter();
   const auth = useAuthSession();
   const notify = useNotify();
   const account = computed(() => auth.state.user?.id);
-  const threadId = computed(() => positiveId(route.params.threadId));
-  const creating = computed(() => !threadId.value && route.query.compose === '1');
-  const status = computed(() => sequence(route.query.status));
-  const problemSeq = computed(() => sequence(route.query.problem_seq));
+
+  const isStaff = computed(() => contest().can_manage === true);
+  const canChangeStatus = computed(() => {
+    if (!isStaff.value) return false;
+    const perms = auth.state.user?.perms ?? [];
+    return perms.includes('contest:update') || perms.includes('contest:update:all');
+  });
+
+  const localThreadId = ref<number>();
+  const localCreating = ref(false);
+  const localStatus = ref<number>();
+  const localProblemSeq = ref<number>();
+  const unreadOnly = ref(false);
+  const keyword = ref('');
+
+  const threadId = computed(() =>
+    mode === 'route' ? positiveId(route.params.threadId) : localThreadId.value,
+  );
+  const creating = computed(() =>
+    mode === 'route' ? !threadId.value && route.query.compose === '1' : localCreating.value,
+  );
+  const status = computed(() =>
+    mode === 'route' ? sequence(route.query.status) : localStatus.value,
+  );
+  const problemSeq = computed(() =>
+    mode === 'route' ? sequence(route.query.problem_seq) : localProblemSeq.value,
+  );
+
   const title = ref('');
   const content = ref('');
   const problem = ref<number>();
   const sending = ref(false);
   const sendError = ref('');
-  const list = useContestResource(
-    computed(() => `${contest().id}/${status.value}/${problemSeq.value}`),
+  const updatingStatus = ref(false);
+
+  const canLoad = computed(() =>
+    Boolean(account.value && (isStaff.value || contest().is_registered)),
+  );
+
+  const list = useContestResource<EnrichedClarificationThread[]>(
+    computed(() =>
+      canLoad.value
+        ? `${contest().id}/${isStaff.value ? 'staff' : 'user'}/${status.value}/${problemSeq.value}`
+        : undefined,
+    ),
     async () => {
       const id = contest().id;
       const user = account.value;
-      if (!user || !contest().is_registered) return undefined;
+      if (!user || (!isStaff.value && !contest().is_registered)) return undefined;
       const rows = await listClarifications(
         id,
         {
@@ -45,73 +93,186 @@ export function useClarifications(contest: () => Contest) {
         },
         client,
       );
-      // The same API also serves staff. Participant views use the owner's threads.
+      if (isStaff.value) return rows.filter((row) => row.contest_id === id);
       return rows.filter((row) => row.user_id === user && row.contest_id === id);
     },
     15000,
   );
-  const detail = useContestResource(
-    computed(() => `${contest().id}/${threadId.value}`),
-    () => {
+
+  const detail = useContestResource<EnrichedClarificationDetail>(
+    computed(() =>
+      canLoad.value && threadId.value !== undefined
+        ? `${contest().id}/${isStaff.value ? 'staff' : 'user'}/${threadId.value}`
+        : undefined,
+    ),
+    async () => {
       const id = threadId.value;
       const user = account.value;
-      if (!id || !user || !contest().is_registered) return undefined;
-      return getClarification(contest().id, id, client).then((result) =>
-        result.thread.user_id === user ? result : undefined,
-      );
+      if (!id || !user || (!isStaff.value && !contest().is_registered)) return undefined;
+      const result = await getClarification(contest().id, id, client);
+      if (!isStaff.value && result.thread.user_id !== user) return undefined;
+      // Opening a thread marks unread messages as read on the backend; sync local list unread count.
+      const rows = list.data.value;
+      if (rows) {
+        const idx = rows.findIndex((row) => row.id === id);
+        const target = idx >= 0 ? rows[idx] : undefined;
+        const hadUnread = target
+          ? isStaff.value
+            ? target.admin_unread_count > 0
+            : target.user_unread_count > 0
+          : false;
+        if (target && hadUnread) {
+          const updated = [...rows];
+          updated[idx] = {
+            ...target,
+            admin_unread_count: result.thread.admin_unread_count,
+            user_unread_count: result.thread.user_unread_count,
+          };
+          list.data.value = updated;
+          options.onActivity?.();
+        }
+      }
+      return result;
     },
     10000,
   );
+
   const lineup = useContestResource(
     computed(() => contest().id),
     () => getLineup(contest().id, client),
   );
-  const canCompose = computed(() => contest().is_registered && contest().phase === 'running');
-  const canReply = computed(
-    () =>
-      canCompose.value && detail.data.value !== undefined && detail.data.value.thread.status !== 2,
+
+  const canCompose = computed(
+    () => !isStaff.value && contest().is_registered && contest().phase === 'running',
   );
+  const canReply = computed(() => {
+    const current = detail.data.value;
+    if (!current || current.thread.status === 2) return false;
+    if (isStaff.value) return true;
+    return canCompose.value;
+  });
+
   const listTarget = computed(() => ({
     name: 'Clarifications',
     params: { contestId: contest().id },
     query: { status: status.value, problem_seq: problemSeq.value },
   }));
 
-  function filter(key: 'status' | 'problem_seq', value: number | undefined) {
-    void router.push({ ...listTarget.value, query: { ...listTarget.value.query, [key]: value } });
+  function selectThread(id: number | undefined) {
+    if (mode === 'route') {
+      if (id === undefined) {
+        void router.push(listTarget.value);
+      } else {
+        void router.push({
+          name: 'Clarification',
+          params: { contestId: contest().id, threadId: id },
+          query: listTarget.value.query,
+        });
+      }
+    } else {
+      localCreating.value = false;
+      localThreadId.value = id;
+    }
+  }
+
+  function openCompose() {
+    if (!canCompose.value) return;
+    if (mode === 'route') {
+      void router.push({ ...listTarget.value, query: { ...listTarget.value.query, compose: '1' } });
+    } else {
+      localCreating.value = true;
+    }
+  }
+
+  function closeCompose() {
+    if (sending.value) return;
+    if (mode === 'route') {
+      void router.push(listTarget.value);
+    } else {
+      localCreating.value = false;
+    }
+  }
+
+  function filter(key: 'status' | 'problem_seq', value: number | null | undefined) {
+    const next = value ?? undefined;
+    if (mode === 'route') {
+      void router.push({
+        ...listTarget.value,
+        query: { ...listTarget.value.query, [key]: next },
+      });
+    } else if (key === 'status') {
+      localStatus.value = next;
+    } else {
+      localProblemSeq.value = next;
+    }
   }
 
   let revision = 0;
+  let disposed = false;
   function resetComposer() {
     revision += 1;
     title.value = '';
     content.value = '';
     problem.value = undefined;
     sending.value = false;
+    updatingStatus.value = false;
     sendError.value = '';
   }
+
   watch([account, threadId, creating], resetComposer, { flush: 'sync' });
-  onScopeDispose(resetComposer);
+  watch(
+    () => contest().id,
+    () => {
+      if (mode === 'embedded') {
+        localThreadId.value = undefined;
+        localCreating.value = false;
+        localStatus.value = undefined;
+        localProblemSeq.value = undefined;
+        unreadOnly.value = false;
+        keyword.value = '';
+      }
+    },
+    { flush: 'sync' },
+  );
+  onScopeDispose(() => {
+    disposed = true;
+    resetComposer();
+  });
 
   async function send() {
-    if (sending.value || !account.value || !content.value.trim()) return;
+    if (sending.value || !account.value || !content.value.trim()) return false;
     const id = contest().id;
     const existing = threadId.value;
-    if (creating.value ? !canCompose.value || !title.value.trim() : !existing || !canReply.value)
-      return;
+    if (creating.value ? !canCompose.value || !title.value.trim() : !existing || !canReply.value) {
+      return false;
+    }
     const request = revision;
     sending.value = true;
     sendError.value = '';
     try {
-      if (existing) {
+      if (existing && !creating.value) {
         const message = await replyClarification(id, existing, content.value, client);
-        if (request !== revision) return;
+        if (request !== revision) return false;
         const current = detail.data.value;
         if (current && !current.messages.some(({ id: messageId }) => messageId === message.id)) {
-          detail.data.value = { ...current, messages: [...current.messages, message] };
+          detail.data.value = {
+            ...current,
+            thread: {
+              ...current.thread,
+              status: isStaff.value ? 1 : 0,
+              admin_unread_count: isStaff.value ? 0 : current.thread.admin_unread_count + 1,
+              user_unread_count: isStaff.value ? current.thread.user_unread_count + 1 : 0,
+              last_message_at: message.created_at,
+            },
+            messages: [...current.messages, message],
+          };
         }
         content.value = '';
         await detail.reload();
+        if (disposed || request !== revision) return false;
+        if (account.value) void list.reload();
+        options.onActivity?.();
+        return true;
       } else {
         const result = await createClarification(
           id,
@@ -122,41 +283,95 @@ export function useClarifications(contest: () => Contest) {
           },
           client,
         );
-        if (request !== revision) return;
-        await router.replace({
-          name: 'Clarification',
-          params: { contestId: id, threadId: result.thread.id },
-          query: listTarget.value.query,
-        });
+        if (disposed || request !== revision) return false;
+        title.value = '';
+        content.value = '';
+        problem.value = undefined;
+        if (mode === 'route') {
+          await router.replace({
+            name: 'Clarification',
+            params: { contestId: id, threadId: result.thread.id },
+            query: listTarget.value.query,
+          });
+          if (disposed) return false;
+        } else {
+          localCreating.value = false;
+          localThreadId.value = result.thread.id;
+        }
+        if (account.value) void list.reload();
+        options.onActivity?.();
+        return true;
       }
-      if (account.value) void list.reload();
     } catch (reason) {
-      if (isAuthHandled(reason)) return;
+      if (disposed || isAuthHandled(reason)) return false;
       if (request === revision) {
         sendError.value = contestError(reason);
         notify.error(sendError.value);
       }
+      return false;
     } finally {
-      if (request === revision) sending.value = false;
+      if (!disposed && request === revision) sending.value = false;
     }
   }
+
+  async function updateStatus(nextStatus: number) {
+    const id = threadId.value;
+    if (!id || !canChangeStatus.value || updatingStatus.value) return;
+    if (detail.data.value?.thread.status === nextStatus) return;
+    const request = revision;
+    updatingStatus.value = true;
+    try {
+      await setClarificationStatus(contest().id, id, nextStatus, client);
+      if (disposed || request !== revision) return;
+      if (detail.data.value && detail.data.value.thread.id === id) {
+        detail.data.value = {
+          ...detail.data.value,
+          thread: { ...detail.data.value.thread, status: nextStatus },
+        };
+      }
+      const rows = list.data.value;
+      if (rows) {
+        list.data.value = rows.map((row) => (row.id === id ? { ...row, status: nextStatus } : row));
+      }
+      const label = nextStatus === 2 ? '已关闭' : nextStatus === 1 ? '已回复' : '待回复';
+      notify.success(`答疑状态已更新为「${label}」。`);
+      void list.reload();
+      options.onActivity?.();
+    } catch (reason) {
+      if (!disposed && request === revision && !isAuthHandled(reason)) {
+        notify.error(contestError(reason));
+      }
+    } finally {
+      if (!disposed && request === revision) updatingStatus.value = false;
+    }
+  }
+
   return {
+    isStaff,
+    canChangeStatus,
     threadId,
     creating,
     status,
     problemSeq,
+    unreadOnly,
+    keyword,
     title,
     content,
     problem,
     sending,
     sendError,
+    updatingStatus,
     list,
     detail,
     lineup,
     canCompose,
     canReply,
     listTarget,
+    selectThread,
+    openCompose,
+    closeCompose,
     filter,
     send,
+    updateStatus,
   };
 }

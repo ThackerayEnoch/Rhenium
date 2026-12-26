@@ -128,11 +128,15 @@ const pageSelection = computed({
   },
 });
 
-watch(visible, (open) => {
-  if (!open) return;
-  selected.value = new Map(initialSelection.map((problem) => [problem.id, problem]));
-  problemSearch.reload();
-});
+watch(
+  visible,
+  (open) => {
+    if (!open) return;
+    selected.value = new Map(initialSelection.map((problem) => [problem.id, problem]));
+    problemSearch.reload();
+  },
+  { immediate: true },
+);
 
 function searchProblems() {
   void problemSearch.search();

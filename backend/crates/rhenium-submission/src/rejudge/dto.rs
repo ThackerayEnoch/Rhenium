@@ -20,6 +20,10 @@ pub enum RejudgeScope {
         contest_id: ContestId,
         problem_id: ProblemId,
     },
+    Stuck {
+        #[serde(default)]
+        threshold_secs: Option<i64>,
+    },
 }
 
 pub type RejudgeRequest = RejudgeScope;

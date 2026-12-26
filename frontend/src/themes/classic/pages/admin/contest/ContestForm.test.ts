@@ -236,3 +236,111 @@ it('creates a contest and redirects to AdminContests without ReferenceError on c
   submitBtn.click();
   await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('AdminContests'));
 });
+
+it('hides password input behind change-password button when editing a protected contest with saved password', async () => {
+  const puts: unknown[] = [];
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/languages') {
+      return Response.json({ code: 'OK', data: [optimized] });
+    }
+    if (pathname === '/api/admin/contests/4' && request.method === 'GET') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          id: 4,
+          title: '保护赛',
+          start_time: '2026-12-22T12:00:00Z',
+          end_time: '2026-12-22T14:00:00Z',
+          access_mode: 'protected',
+          has_password: true,
+          is_visible: true,
+          hide_admin_in_rank: true,
+          open_case_result: false,
+          code_share: false,
+          language_ids: [17],
+          problems: [{ problem_id: 101, display_seq: 0 }],
+          collaborators: [],
+          can_edit_core: true,
+          can_manage: false,
+        },
+      });
+    }
+    if (pathname === '/api/contests/4/problems') {
+      return Response.json({
+        code: 'OK',
+        data: [{ problem_id: 101, display_seq: 0, title: 'A+B' }],
+      });
+    }
+    if (pathname === '/api/admin/contests/4' && request.method === 'PUT') {
+      puts.push(await request.json());
+      return Response.json({ code: 'OK', data: null });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:contestId?', component: ContestForm }],
+  });
+  await router.push('/4');
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 8,
+    username: 'editor',
+    nickname: 'Editor',
+    password_initialized: true,
+    roles: [],
+    perms: ['contest:update:all'],
+  };
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp(ContestForm)
+    .use(router)
+    .use(ToastService)
+    .use(PrimeVue)
+    .provide(authSessionKey, auth);
+  app.mount(container);
+
+  const changeBtn = await vi.waitFor(() => {
+    const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((el) =>
+      el.textContent?.includes('更改比赛密码'),
+    );
+    if (!btn) throw new Error('Missing change password button');
+    return btn;
+  });
+  expect(container.querySelector('#contest-password')).toBeNull();
+  expect(container.textContent).toContain('已设置密码');
+
+  // Editing title and saving without changing password must succeed and omit password.
+  const titleInput = container.querySelector<HTMLInputElement>('#contest-title');
+  if (!titleInput) throw new Error('Missing contest title input');
+  titleInput.value = '保护赛（已更新）';
+  titleInput.dispatchEvent(new Event('input'));
+  const saveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+    (el) => el.textContent?.trim() === '保存',
+  );
+  if (!saveBtn) throw new Error('Missing save button');
+  saveBtn.click();
+  await vi.waitFor(() => expect(puts).toHaveLength(1));
+  expect((puts[0] as { password?: string }).password).toBeUndefined();
+
+  // Clicking change password reveals input; cancelling hides it again.
+  changeBtn.click();
+  await vi.waitFor(() => expect(container.querySelector('#contest-password')).not.toBeNull());
+  const cancelBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((el) =>
+    el.textContent?.includes('取消更改'),
+  );
+  cancelBtn?.click();
+  await vi.waitFor(() => expect(container.querySelector('#contest-password')).toBeNull());
+
+  // Lineup dialog displays visible sequence number and letter badge.
+  container.querySelector<HTMLButtonElement>('#contest-lineup')?.click();
+  await vi.waitFor(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    const seqInput = dialog?.querySelector<HTMLInputElement>('input[aria-label="题号"]');
+    expect(seqInput?.value).toBe('0');
+    expect(dialog?.textContent).toContain('A');
+  });
+});

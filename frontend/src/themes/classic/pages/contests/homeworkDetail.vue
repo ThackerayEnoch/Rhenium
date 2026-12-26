@@ -364,7 +364,7 @@ function getProgressBarColor(accuracy: number) {
             公告
           </RouterLink>
           <RouterLink
-            v-if="!homework.can_manage"
+            v-if="openContent"
             :to="{ name: 'Clarifications', params: { contestId: homework.id } }"
             :class="{
               'text-blue-500 border-b-2 border-blue-500': selectedTab === 'clarifications',
@@ -457,13 +457,13 @@ function getProgressBarColor(accuracy: number) {
               v-else-if="selectedTab === 'notifications'"
               :key="homework.id"
               :contest-id="homework.id"
+              :can-manage="homework.can_manage"
             />
             <ClarificationsComponent
-              v-else-if="selectedTab === 'clarifications' && !homework.can_manage"
+              v-else-if="selectedTab === 'clarifications'"
               :key="homework.id"
               :contest="homework"
             />
-            <p v-else-if="selectedTab === 'clarifications'" role="status">此处显示参赛者答疑。</p>
           </template>
           <p v-else role="status">
             {{ phase === 'upcoming' ? '竞赛尚未开始。' : '您没有权限访问此竞赛内容。' }}

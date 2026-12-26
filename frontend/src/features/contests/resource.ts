@@ -36,9 +36,11 @@ export function useContestResource<T>(
   const loading = ref(false);
   const failure = shallowRef<{ status?: number; message: string }>();
   let revision = 0;
+  let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function reload(preserve = true) {
+    if (disposed) return;
     const request = ++revision;
     clearTimeout(timer);
     if (!preserve) data.value = undefined;
@@ -56,7 +58,7 @@ export function useContestResource<T>(
       notify.error(failure.value.message);
       if ([401, 403, 404].includes(failure.value.status ?? 0)) data.value = undefined;
     } finally {
-      if (request === revision) {
+      if (request === revision && !disposed) {
         loading.value = false;
         if (refreshMs && !failure.value && data.value !== undefined) {
           timer = setTimeout(() => void reload(), refreshMs);
@@ -70,6 +72,7 @@ export function useContestResource<T>(
     flush: 'sync',
   });
   onScopeDispose(() => {
+    disposed = true;
     revision += 1;
     clearTimeout(timer);
   });

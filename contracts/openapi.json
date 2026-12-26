@@ -7327,6 +7327,18 @@
               "sender_id": {
                 "$ref": "#/components/schemas/UserId"
               },
+              "sender_nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sender_username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "thread_id": {
                 "type": "integer",
                 "format": "int64"
@@ -8106,6 +8118,12 @@
                         "null"
                       ],
                       "format": "int64"
+                    },
+                    "target_label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "target_type": {
                       "type": [
@@ -11153,6 +11171,19 @@
                     }
                   ]
                 },
+                "nickname": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "problem_display_seq": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
                 "problem_id": {
                   "oneOf": [
                     {
@@ -11163,9 +11194,21 @@
                     }
                   ]
                 },
+                "problem_title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "status": {
                   "type": "integer",
                   "format": "int32"
+                },
+                "student_no": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "title": {
                   "type": "string"
@@ -11179,6 +11222,12 @@
                 "user_unread_count": {
                   "type": "integer",
                   "format": "int32"
+                },
+                "username": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             }
@@ -12418,6 +12467,18 @@
           "sender_id": {
             "$ref": "#/components/schemas/UserId"
           },
+          "sender_nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "thread_id": {
             "type": "integer",
             "format": "int64"
@@ -12466,6 +12527,19 @@
               }
             ]
           },
+          "nickname": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem_display_seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "problem_id": {
             "oneOf": [
               {
@@ -12476,9 +12550,21 @@
               }
             ]
           },
+          "problem_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "type": "integer",
             "format": "int32"
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "type": "string"
@@ -12492,6 +12578,12 @@
           "user_unread_count": {
             "type": "integer",
             "format": "int32"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -14880,6 +14972,12 @@
             ],
             "format": "int64"
           },
+          "target_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "target_type": {
             "type": [
               "string",
@@ -16148,6 +16246,27 @@
                 "enum": [
                   "contest_problem"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "scope"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "stuck"
+                ]
+              },
+              "threshold_secs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
               }
             }
           }

@@ -5,6 +5,7 @@ import { ApiError, isAuthHandled } from '@/api/errors';
 import type { components } from '@/api/generated/schema';
 import { getLineup } from '@/features/contests/api';
 import { positiveId } from '@/features/submissions/progress';
+import { listStuckSubmissions } from './monitorApi';
 import {
   getRejudgeContest,
   requestRejudge,
@@ -20,6 +21,10 @@ export function useRejudge() {
     () => permits('contest:update') || permits('contest:update:all'),
   );
   const mayIncludeContest = computed(() => permits('contest:update:all'));
+  const mayRejudgeStuck = computed(
+    () => permits('problem:update:all') && permits('contest:update:all'),
+  );
+  const mayViewMonitor = computed(() => permits('monitor:view'));
   const selectedContest = ref<number>();
   const selectedProblemContest = ref<number>();
   const selectedProblem = ref<number>();
@@ -28,6 +33,12 @@ export function useRejudge() {
   const submitId = ref('');
   const problemId = ref('');
   const includeContest = ref(false);
+  const stuckThresholdSecs = ref(300);
+  const stuckSubmissions = useAdminQuery(() =>
+    mayViewMonitor.value
+      ? listStuckSubmissions(stuckThresholdSecs.value, client)
+      : Promise.resolve([]),
+  );
   const contests = useAdminQuery(async () =>
     (
       await searchRejudgeContests(
@@ -93,11 +104,22 @@ export function useRejudge() {
     await action.run(async () => {
       const outcome = await requestRejudge(scope, client);
       result.value = { scope, outcome };
-      const message = `影响提交 ${outcome.total_count} 条，派发失败 ${outcome.failed_count} 条。`;
-      if (outcome.failed_count) notify.warn(message);
-      else notify.success(message);
+      if (scope.scope === 'stuck' && outcome.total_count === 0) {
+        notify.info('当前没有卡住的提交。');
+      } else {
+        const message = `影响提交 ${outcome.total_count} 条，派发失败 ${outcome.failed_count} 条。`;
+        if (outcome.failed_count) notify.warn(message);
+        else notify.success(message);
+      }
+      if (scope.scope === 'stuck' && mayViewMonitor.value) {
+        void stuckSubmissions.load();
+      }
     });
   }
+
+  watch(stuckThresholdSecs, () => {
+    if (mayViewMonitor.value) void stuckSubmissions.load();
+  });
 
   watch(selectedProblemContest, (id) => {
     if (id) rememberContest(id, problemContests.data.value);
@@ -110,10 +132,15 @@ export function useRejudge() {
     void contests.load();
     void problemContests.load();
   }
+  if (mayViewMonitor.value) {
+    void stuckSubmissions.load();
+  }
 
   return {
     mayManageContests,
     mayIncludeContest,
+    mayRejudgeStuck,
+    mayViewMonitor,
     selectedContest,
     selectedProblemContest,
     selectedProblem,
@@ -122,6 +149,8 @@ export function useRejudge() {
     submission,
     problem,
     includeContest,
+    stuckThresholdSecs,
+    stuckSubmissions,
     contests,
     problemContests,
     problems,

@@ -10,6 +10,8 @@ pub struct OperationLogDto {
     pub op_type: String,
     pub target_type: Option<String>,
     pub target_id: Option<i64>,
+    #[sqlx(default)]
+    pub target_label: Option<String>,
     pub summary: Option<String>,
     pub detail: Option<serde_json::Value>,
     pub ip_address: Option<String>,

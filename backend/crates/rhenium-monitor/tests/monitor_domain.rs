@@ -405,6 +405,7 @@ async fn operation_logs_include_nickname_when_actor_exists(pool: PgPool) -> sqlx
     .await?;
     let page = list(
         &pool,
+        &actor(false),
         OperationLogQuery {
             cursor: None,
             size: None,
@@ -424,5 +425,76 @@ async fn operation_logs_include_nickname_when_actor_exists(pool: PgPool) -> sqlx
     assert_eq!(page.items[1].user_id.get(), 101);
     assert_eq!(page.items[1].username.as_deref(), Some("audit_actor"));
     assert_eq!(page.items[1].nickname.as_deref(), Some("Audit nickname"));
+    Ok(())
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires isolated PostgreSQL via DATABASE_URL"]
+async fn operation_log_labels_enforce_clarification_privacy(pool: PgPool) -> sqlx::Result<()> {
+    use rhenium_monitor::operation_logs::service::{list, OperationLogQuery};
+
+    sqlx::raw_sql(
+        r#"INSERT INTO contest (id, creator_id, title, start_time, end_time)
+         VALUES (10, 2, 'Final', NOW(), NOW() + INTERVAL '1 hour'),
+                (11, 5, 'Other contest', NOW(), NOW() + INTERVAL '1 hour');
+         INSERT INTO contest_collaborator (contest_id, user_id) VALUES (10, 3), (11, 4);
+         INSERT INTO contest_clarification_thread (id, contest_id, user_id, title)
+         VALUES (20, 10, 6, 'Private title');
+         INSERT INTO problem (id, title, display_id) VALUES (30, 'Sorting', 'A001');
+         INSERT INTO problem_case (id, problem_id, input_file, output_file, sort_order)
+         VALUES (40, 30, '1.in', '1.out', 1);
+         INSERT INTO operation_log (id, user_id, op_type, target_type, target_id, detail)
+         VALUES (301, 6, 'UPDATE', 'CONTEST_CLARIFICATION', 20, '{"status":2}'),
+                (302, 6, 'UPDATE', 'CONTEST_CLARIFICATION', 21, '{"status":2}'),
+                (303, 6, 'REJUDGE', 'contest_problem', 10, '{"scope":{"problem_id":30}}'),
+                (304, 6, 'UPDATE', 'problem_case', 40, NULL);"#,
+    )
+    .execute(&pool)
+    .await?;
+    let query = || OperationLogQuery {
+        cursor: None,
+        size: None,
+        user_id: None,
+        op_type: None,
+        target_type: None,
+        target_id: None,
+        is_success: None,
+    };
+    for (id, permission, expected) in [
+        (1, None, "比赛答疑 #20"),
+        (2, None, "比赛答疑 #20 Private title"),
+        (3, None, "比赛答疑 #20 Private title"),
+        (4, None, "比赛答疑 #20"),
+        (6, None, "比赛答疑 #20"),
+        (
+            1,
+            Some(perm::CONTEST_VIEW_ALL),
+            "比赛答疑 #20 Private title",
+        ),
+        (
+            1,
+            Some(perm::CONTEST_UPDATE_ALL),
+            "比赛答疑 #20 Private title",
+        ),
+    ] {
+        let mut viewer = actor(false);
+        viewer.user_id = UserId::new(id).unwrap();
+        viewer.perms.extend(permission.map(ToString::to_string));
+        let page = list(&pool, &viewer, query()).await.unwrap();
+        let labels: Vec<_> = page
+            .items
+            .iter()
+            .map(|row| row.target_label.as_deref())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                Some("测试点 #2（题目 #A001 Sorting）"),
+                Some("比赛 #10 Final · 题目 #A001 Sorting"),
+                Some("比赛答疑 #21"),
+                Some(expected),
+            ]
+        );
+    }
     Ok(())
 }

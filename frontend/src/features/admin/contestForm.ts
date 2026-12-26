@@ -1,6 +1,6 @@
 import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import { defaultAllowedLanguageIds } from '@/features/problems/languages';
 import { listLanguages } from '@/features/submissions/api';
@@ -94,7 +94,32 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   });
   const accessMode = ref<ContestWrite['access_mode']>('public');
   const password = ref('');
+  const changingPassword = ref(false);
+  const hasSavedPassword = computed(
+    () => contestId !== undefined && detail.value?.has_password === true,
+  );
+  const passwordInputVisible = computed(
+    () => accessMode.value === 'protected' && (!hasSavedPassword.value || changingPassword.value),
+  );
   const visible = ref(true);
+
+  function startPasswordChange() {
+    if (!canEditCore.value) return;
+    changingPassword.value = true;
+    password.value = '';
+  }
+
+  function cancelPasswordChange() {
+    changingPassword.value = false;
+    password.value = '';
+  }
+
+  watch(accessMode, (mode) => {
+    if (mode !== 'protected') {
+      changingPassword.value = false;
+      password.value = '';
+    }
+  });
   const hideAdmin = ref(true);
   const languageIds = ref<number[]>([]);
   const collaboratorIds = ref<number[]>([]);
@@ -146,10 +171,29 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         endTime.value = new Date(current.end_time);
         invalidDateText.value = { start: false, end: false };
         accessMode.value = current.access_mode;
+        password.value = '';
+        changingPassword.value = false;
         visible.value = current.is_visible;
         hideAdmin.value = current.hide_admin_in_rank;
         languageIds.value = [...current.language_ids];
         lineup.hydrate(current.problems);
+        void lineup.loadTitles();
+        if (contestId !== undefined) {
+          savedCore = JSON.stringify({
+            access_mode: current.access_mode,
+            code_share: current.code_share,
+            description: current.description ?? '',
+            end_time: new Date(current.end_time).toISOString(),
+            hide_admin_in_rank: current.hide_admin_in_rank,
+            is_visible: current.is_visible,
+            language_ids: [...current.language_ids],
+            open_case_result: current.open_case_result,
+            password: undefined,
+            problems: lineup.problems.value.map((problem) => ({ ...problem })),
+            start_time: new Date(current.start_time).toISOString(),
+            title: current.title.trim(),
+          });
+        }
         collaboratorOptions.value = current.collaborators;
         collaboratorIds.value = current.collaborators.map((item) => item.user_id);
         if (current.can_manage && (contestId === undefined || canManage.value)) {
@@ -250,11 +294,18 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     const lineupError = lineup.validate();
     if (lineupError) return { field: 'lineup', message: lineupError };
     if (accessMode.value === 'protected') {
-      const required = contestId === undefined || !detail.value?.has_password;
-      if (!password.value.trim() && required) {
-        return { field: 'password', message: '保护比赛必须设置密码。' };
+      if (!hasSavedPassword.value) {
+        if (!password.value.trim()) {
+          return { field: 'password', message: '保护比赛必须设置密码。' };
+        }
+      } else if (changingPassword.value && !password.value.trim()) {
+        return {
+          field: 'password',
+          message: '请输入新的比赛密码，或点击“取消更改”保留原密码。',
+        };
       }
       if (
+        passwordInputVisible.value &&
         password.value &&
         (!password.value.trim() ||
           [...password.value.trim()].length > 64 ||
@@ -305,7 +356,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
           is_visible: visible.value,
           language_ids: [...languageIds.value],
           open_case_result: detail.value?.open_case_result ?? false,
-          password: accessMode.value === 'protected' && password.value ? password.value : undefined,
+          password: passwordInputVisible.value && password.value ? password.value : undefined,
           problems: lineup.problems.value.map((problem) => ({ ...problem })),
           start_time: start.toISOString(),
           title: title.value.trim(),
@@ -335,8 +386,19 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
             client,
           );
           savedCore = withoutPassword;
+          if (detail.value) {
+            detail.value = {
+              ...detail.value,
+              access_mode: body.access_mode,
+              has_password:
+                body.access_mode === 'protected'
+                  ? Boolean(body.password || latest.has_password)
+                  : false,
+            };
+          }
           confirmed.push('比赛设置已保存');
           password.value = '';
+          changingPassword.value = false;
         }
         const previousCollaborators = new Set(
           detail.value?.collaborators.map((user) => user.user_id),
@@ -417,6 +479,11 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     saveField,
     accessMode,
     password,
+    changingPassword,
+    hasSavedPassword,
+    passwordInputVisible,
+    startPasswordChange,
+    cancelPasswordChange,
     visible,
     hideAdmin,
     languageIds,

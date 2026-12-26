@@ -16,6 +16,10 @@ import { apiErrorMessage, isAuthHandled } from '@/api/errors';
 import type { Language } from '@/features/submissions/api';
 import { useFeaturePolicy } from '@/features/policy/queries';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
+import {
+  resolvePreferredLanguageId,
+  savePreferredLanguage,
+} from '@/features/submissions/languagePreference';
 import { isJudging, useSubmissionPolling } from '@/features/submissions/progress';
 import { useSubmissionWorkspace } from '@/features/submissions/workspace';
 import { formatLength, formatMemory, statusClassMap, statusMap } from '../submissions/presentation';
@@ -112,12 +116,20 @@ function openEditor() {
   }
   current.resultOpen = false;
   if (!problem.languages.some(({ id }) => current.language === id)) {
-    current.language =
-      problem.languages.find(({ name }) => name === 'C++ 11')?.id ??
-      problem.languages.find(({ name }) => name === 'C++ 17')?.id ??
-      problem.languages[0]?.id;
+    current.language = resolvePreferredLanguageId(problem.languages);
   }
   visible.value = true;
+}
+
+function handleLanguageChange(languageId: number | undefined) {
+  if (!draft.value) return;
+  draft.value.language = languageId;
+  const chosen = problem.languages.find((item) => item.id === languageId);
+  if (chosen) savePreferredLanguage(chosen);
+}
+
+function submitDraft() {
+  void workspace.submit(problem.id, problem.languages, contestId);
 }
 
 watch(
@@ -255,11 +267,7 @@ watch(
         <Tag :value="`题目 #${problem.id}`" severity="secondary" class="!text-xs" />
       </div>
     </template>
-    <form
-      v-if="draft"
-      @submit.prevent="workspace.submit(problem.id, problem.languages, contestId)"
-      class="flex flex-col gap-4"
-    >
+    <form v-if="draft" @submit.prevent="submitDraft" class="flex flex-col gap-4">
       <!-- 顶部工具条 -->
       <div
         class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-3.5 py-2.5 dark:border-surface-700 dark:bg-surface-800/60"
@@ -267,7 +275,7 @@ watch(
         <div class="flex flex-wrap items-center gap-2.5">
           <label for="submission-language" class="text-sm font-medium text-color">编程语言</label>
           <Select
-            v-model="draft.language"
+            :model-value="draft.language"
             :options="languageOptions"
             option-label="label"
             option-value="id"
@@ -278,6 +286,7 @@ watch(
             :filter="true"
             :filter-fields="['label', 'name']"
             required
+            @update:model-value="handleLanguageChange"
           />
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
@@ -304,7 +313,7 @@ watch(
 
       <!-- 代码编辑区 -->
       <div
-        class="overflow-hidden rounded-xl border border-surface-200 bg-[#282C34] dark:border-surface-700"
+        class="submission-code-editor flex h-[min(55vh,460px)] min-h-[380px] flex-col overflow-hidden rounded-xl border border-surface-200 bg-[#282C34] dark:border-surface-700"
       >
         <CodeMirror
           v-model:model-value="draft.code"
@@ -314,8 +323,7 @@ watch(
           :extensions="extensions"
           basic
           :lang="lang"
-          class="w-full min-h-[380px] max-h-[55vh] overflow-y-auto bg-[#282C34]"
-          style="height: auto"
+          class="h-full w-full flex-1 bg-[#282C34]"
           :tab-size="4"
         />
       </div>
@@ -469,3 +477,22 @@ watch(
     </div>
   </Dialog>
 </template>
+
+<style scoped>
+.submission-code-editor :deep(.vue-codemirror),
+.submission-code-editor :deep(.cm-editor) {
+  height: 100%;
+  min-height: 100%;
+}
+
+.submission-code-editor :deep(.cm-editor) {
+  display: flex;
+  flex-direction: column;
+}
+
+.submission-code-editor :deep(.cm-scroller) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+</style>

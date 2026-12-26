@@ -246,7 +246,7 @@ pub(crate) async fn record_admin_operation(
     actor: &AuthSession,
     context: &rhenium_core::RequestContext,
     target_type: &str,
-    target_id: i64,
+    target_id: Option<i64>,
     detail: serde_json::Value,
 ) -> AppResult<()> {
     sqlx::query("INSERT INTO operation_log (user_id, op_type, target_type, target_id, summary, detail, ip_address, is_success)

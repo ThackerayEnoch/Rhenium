@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import Button from 'primevue/button';
 import Card from 'primevue/card';
 import Tag from 'primevue/tag';
 import type { MonitorOverview } from '@/features/admin/monitorApi';
 import { duration, quantity, timeLabel } from '@/features/admin/monitorPresentation';
 
 defineProps<{ contests: MonitorOverview['active_contests']; total?: number }>();
+defineEmits<{ openClarifications: [contest: { contest_id: number; title: string }] }>();
 
 const cardPt = {
   root: {
@@ -23,7 +25,7 @@ const cardPt = {
         <div class="min-w-0">
           <h2 class="text-base font-semibold text-color">活跃比赛</h2>
           <p v-if="contests?.length" class="mt-0.5 text-xs text-muted-color">
-            运营汇总 · 共 {{ quantity(total, '场')
+            点击比赛直接打开答疑 · 共 {{ quantity(total, '场')
             }}<template v-if="total != null && total > contests.length"
               >，目前显示 {{ contests.length }} 场（最多 20 场）</template
             >
@@ -54,12 +56,22 @@ const cardPt = {
         <li
           v-for="contest in contests"
           :key="contest.contest_id"
-          class="rounded-xl border border-surface-200/90 bg-surface-50/70 p-3 dark:border-surface-800 dark:bg-surface-800/40"
+          class="group rounded-xl border border-surface-200/90 bg-surface-50/70 p-3 transition-all hover:border-primary/40 hover:bg-surface-50 hover:shadow-sm dark:border-surface-800 dark:bg-surface-800/40 dark:hover:border-primary/50 dark:hover:bg-surface-800/70"
         >
           <div class="flex flex-wrap items-start justify-between gap-2">
-            <h3 class="min-w-0 flex-1 break-words text-sm font-semibold text-color">
+            <button
+              type="button"
+              class="min-w-0 flex-1 break-words text-left text-sm font-semibold text-color transition-colors hover:text-primary"
+              :aria-label="`打开比赛 ${contest.title} 答疑`"
+              @click="
+                $emit('openClarifications', {
+                  contest_id: contest.contest_id,
+                  title: contest.title,
+                })
+              "
+            >
               {{ contest.title }}
-            </h3>
+            </button>
             <Tag
               :severity="
                 contest.remaining_secs != null && contest.remaining_secs < 1800 ? 'warn' : 'success'
@@ -71,16 +83,34 @@ const cardPt = {
           <p class="mt-1.5 text-xs text-muted-color tabular-nums">
             结束时间 {{ timeLabel(contest.end_time) }}
           </p>
-          <div class="mt-2.5 flex flex-wrap gap-1.5">
-            <Tag
-              :severity="(contest.pending_submissions ?? 0) > 0 ? 'info' : 'secondary'"
-              :value="`处理中 ${quantity(contest.pending_submissions, '份')}`"
-              class="!text-xs tabular-nums"
-            />
-            <Tag
+          <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5">
+              <Tag
+                :severity="(contest.pending_submissions ?? 0) > 0 ? 'info' : 'secondary'"
+                :value="`处理中 ${quantity(contest.pending_submissions, '份')}`"
+                class="!text-xs tabular-nums"
+              />
+              <Tag
+                :severity="(contest.unread_clarifications ?? 0) > 0 ? 'warn' : 'secondary'"
+                :value="`管理员未读答疑 ${quantity(contest.unread_clarifications, '条')}`"
+                class="!text-xs tabular-nums"
+              />
+            </div>
+            <Button
+              type="button"
+              label="答疑"
+              icon="pi pi-comments"
               :severity="(contest.unread_clarifications ?? 0) > 0 ? 'warn' : 'secondary'"
-              :value="`管理员未读答疑 ${quantity(contest.unread_clarifications, '条')}`"
-              class="!text-xs tabular-nums"
+              :outlined="(contest.unread_clarifications ?? 0) === 0"
+              size="small"
+              class="!px-2.5 !py-1 !text-xs"
+              :aria-label="`打开 ${contest.title} 的答疑框`"
+              @click="
+                $emit('openClarifications', {
+                  contest_id: contest.contest_id,
+                  title: contest.title,
+                })
+              "
             />
           </div>
         </li>

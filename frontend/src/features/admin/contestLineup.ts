@@ -1,5 +1,5 @@
 import { useApiClient } from '@/api/client';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { getLineup } from '@/features/contests/api';
 import type { ContestWrite } from './contestApi';
 import { useAdminQuery } from './requests';
@@ -19,17 +19,32 @@ export function useContestLineup(sourceId?: number) {
     sourceId === undefined ? Promise.resolve([]) : getLineup(sourceId, client),
   );
 
+  const sourceTitleMap = computed(() => {
+    const map = new Map<number, string>();
+    for (const problem of sourceTitles.data.value ?? []) {
+      map.set(problem.problem_id, problem.title);
+    }
+    return map;
+  });
+
   function hydrate(entries: LineupEntry[]) {
     chosenTitles.clear();
+    sourceTitles.clear();
     problems.value = entries.map((entry) => ({ ...entry }));
   }
 
   function title(id: number) {
-    return (
-      chosenTitles.get(id) ??
-      sourceTitles.data.value?.find((problem) => problem.problem_id === id)?.title ??
-      ''
-    );
+    return chosenTitles.get(id) ?? sourceTitleMap.value.get(id) ?? '';
+  }
+
+  function loadTitles() {
+    if (
+      sourceId === undefined ||
+      sourceTitles.data.value !== undefined ||
+      sourceTitles.loading.value
+    )
+      return Promise.resolve();
+    return sourceTitles.load();
   }
 
   function replaceSelection(selection: ContestProblemChoice[]) {
@@ -93,6 +108,6 @@ export function useContestLineup(sourceId?: number) {
     replaceSelection,
     validate,
     remove,
-    loadTitles: sourceTitles.load,
+    loadTitles,
   };
 }

@@ -1,7 +1,7 @@
-use super::dto::OperationLogDto;
+use super::{dto::OperationLogDto, labels};
 use crate::ok;
 use axum::extract::{FromRef, Query, State};
-use rhenium_auth::CurrentUser;
+use rhenium_auth::{AuthSession, CurrentUser};
 use rhenium_core::{ApiResponse, AppError, AppResult, CursorPageData};
 use rhenium_infra::db::PgPool;
 use serde::Deserialize;
@@ -31,18 +31,19 @@ fn norm(raw: Option<String>) -> AppResult<Option<String>> {
 pub async fn handler<S>(
     State(pool): State<PgPool>,
     query: Result<Query<OperationLogQuery>, axum::extract::rejection::QueryRejection>,
-    _user: CurrentUser,
+    CurrentUser(actor): CurrentUser,
 ) -> AppResult<axum::Json<ApiResponse<CursorPageData<OperationLogDto>>>>
 where
     S: Clone + Send + Sync + 'static,
     PgPool: FromRef<S>,
 {
     let Query(query) = query.map_err(|_| crate::invalid("invalid operation log query"))?;
-    Ok(ok(list(&pool, query).await?))
+    Ok(ok(list(&pool, &actor, query).await?))
 }
 
 pub async fn list(
     pool: &PgPool,
+    actor: &AuthSession,
     query: OperationLogQuery,
 ) -> AppResult<CursorPageData<OperationLogDto>> {
     let size = query.size.unwrap_or(20);
@@ -75,5 +76,7 @@ pub async fn list(
     .fetch_all(pool)
     .await
     .map_err(AppError::internal)?;
-    Ok(CursorPageData::from_fetched(rows, size, |row| row.id))
+    let mut page = CursorPageData::from_fetched(rows, size, |row| row.id);
+    labels::enrich(pool, actor, &mut page.items).await?;
+    Ok(page)
 }

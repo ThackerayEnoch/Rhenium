@@ -111,8 +111,8 @@
           </div>
         </div>
       </div>
-      <div class="mt-6 max-w-3xl space-y-4">
-        <div class="grid grid-cols-3 gap-4">
+      <div class="mt-6 max-w-4xl space-y-4">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div class="flex flex-col">
             <label class="text-gray-500">
               <span class="text-red-500">*</span> 比赛权限
@@ -134,20 +134,58 @@
             />
           </div>
           <div v-if="accessMode === 'protected'" class="flex flex-col">
-            <label for="contest-password" class="text-gray-500"
-              ><span v-if="!contestId || !detail?.has_password" class="text-red-500">*</span>
-              密码</label
+            <label for="contest-password" class="text-gray-500">
+              <span v-if="!hasSavedPassword || changingPassword" class="text-red-500">*</span>
+              比赛密码
+            </label>
+            <div
+              v-if="hasSavedPassword && !changingPassword"
+              class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-200 bg-surface-50 px-3 py-1.5 dark:border-surface-700 dark:bg-surface-800/50"
             >
-            <InputText
-              id="contest-password"
-              v-model="password"
-              type="password"
-              autocomplete="new-password"
-              class="mt-2 w-full"
-              placeholder="密码"
-              :aria-description="contestId && detail?.has_password ? '留空保留原密码' : undefined"
-              :disabled="!canEditCore"
-            />
+              <span
+                class="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400"
+              >
+                <i class="pi pi-lock text-xs" aria-hidden="true" />
+                已设置密码
+              </span>
+              <Button
+                type="button"
+                label="更改比赛密码"
+                icon="pi pi-key"
+                size="small"
+                severity="secondary"
+                outlined
+                :disabled="!canEditCore"
+                @click="openPasswordChange"
+              />
+            </div>
+            <div v-else class="mt-2 flex items-center gap-2">
+              <InputText
+                id="contest-password"
+                v-model="password"
+                type="password"
+                autocomplete="new-password"
+                class="min-w-0 flex-1"
+                :placeholder="hasSavedPassword ? '请输入新的比赛密码' : '请设置比赛密码'"
+                :disabled="!canEditCore"
+              />
+              <Button
+                v-if="hasSavedPassword"
+                type="button"
+                label="取消更改"
+                size="small"
+                severity="secondary"
+                text
+                class="shrink-0"
+                @click="cancelPasswordChange"
+              />
+            </div>
+            <p
+              v-if="contestId && detail?.access_mode === 'protected' && !detail.has_password"
+              class="mt-1.5 text-xs text-amber-600 dark:text-amber-400"
+            >
+              当前保护比赛尚未设置密码，请设置密码后再保存。
+            </p>
           </div>
           <div class="flex flex-col">
             <label class="text-gray-500"><span class="text-red-500">*</span> 用户是否可见</label>
@@ -355,6 +393,10 @@ const {
   saveField,
   accessMode,
   password,
+  changingPassword,
+  hasSavedPassword,
+  startPasswordChange,
+  cancelPasswordChange,
   visible,
   hideAdmin,
   languageIds,
@@ -394,6 +436,12 @@ onScopeDispose(registerMarkdownPreview(editorId, renderContestMarkdown));
 
 function onDateInput(field: 'start' | 'end', event: Event) {
   if (event.target instanceof HTMLInputElement) changeDateText(field, event.target.value);
+}
+
+async function openPasswordChange() {
+  startPasswordChange();
+  await nextTick();
+  document.getElementById('contest-password')?.focus();
 }
 
 async function saveAndReturn() {

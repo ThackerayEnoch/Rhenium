@@ -107,6 +107,22 @@ async fn password_hash(
     }
 }
 
+async fn validate_update_password(
+    conn: &mut PgConnection,
+    id: ContestId,
+    previously_protected: bool,
+    request: &SaveContestRequest,
+) -> AppResult<(ContestAccessMode, Option<String>)> {
+    let previous = if previously_protected && request.password.is_none() {
+        current_hash(conn, id).await?
+    } else {
+        None
+    };
+    let access_mode = validation::validate_contest(request, previous.is_some())?;
+    let hash = password_hash(access_mode, request.password.as_deref(), previous).await?;
+    Ok((access_mode, hash))
+}
+
 pub(super) async fn create(
     pool: &PgPool,
     audit: Audit<'_>,
@@ -180,13 +196,8 @@ pub(super) async fn update(
     )?;
     access.role(Some(&principal)).require_full_manage()?;
     let previously_protected = access.access_mode == ContestAccessMode::Protected.as_str();
-    let access_mode = validation::validate_contest(&request, previously_protected)?;
-    let previous = if access_mode == ContestAccessMode::Protected && request.password.is_none() {
-        current_hash(&mut tx, id).await?
-    } else {
-        None
-    };
-    let hash = password_hash(access_mode, request.password.as_deref(), previous).await?;
+    let (access_mode, hash) =
+        validate_update_password(&mut tx, id, previously_protected, &request).await?;
     let languages = validation::lock_references(&mut tx, &request).await?;
     sqlx::query(
         "UPDATE contest SET title=$2, description=$3, access_mode=$4, password_hash=$5,
@@ -272,4 +283,84 @@ async fn insert_lineup(
     .await
     .map_err(AppError::internal)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[sqlx::test(migrations = "../../../db/migrations")]
+    #[ignore = "requires isolated PostgreSQL via DATABASE_URL"]
+    async fn protected_update_requires_a_stored_or_new_password(pool: PgPool) -> AppResult<()> {
+        sqlx::query(
+            "INSERT INTO user_account (id, username, nickname, password_hash)
+             VALUES (1, 'owner', 'Owner', 'fixture')",
+        )
+        .execute(&pool)
+        .await
+        .map_err(AppError::internal)?;
+        sqlx::query(
+            "INSERT INTO contest (id, creator_id, title, access_mode, password_hash, start_time, end_time)
+             VALUES (1, 1, 'A', 'protected', 'old-hash', NOW(), NOW() + INTERVAL '1 hour'),
+                    (2, 1, 'B', 'protected', NULL, NOW(), NOW() + INTERVAL '1 hour'),
+                    (3, 1, 'C', 'public', 'legacy-hash', NOW(), NOW() + INTERVAL '1 hour')",
+        )
+        .execute(&pool)
+        .await
+        .map_err(AppError::internal)?;
+        let actor = AuthSession {
+            user_id: rhenium_core::UserId::new(1).unwrap(),
+            username: "owner".into(),
+            roles: vec![],
+            perms: vec![],
+            login_ip: None,
+            login_at: None,
+        };
+        let mut request = SaveContestRequest {
+            title: "Contest".into(),
+            description: None,
+            access_mode: "protected".into(),
+            password: None,
+            is_visible: true,
+            hide_admin_in_rank: true,
+            open_case_result: false,
+            code_share: false,
+            start_time: UtcDateTime::now(),
+            end_time: (UtcDateTime::now().into_inner() + time::Duration::hours(1)).into(),
+            language_ids: vec![1],
+            problems: vec![ContestLineupEntry {
+                problem_id: ProblemId::new(1).unwrap(),
+                display_seq: 0,
+                time_limit_ms: None,
+                memory_limit_mb: None,
+                stack_limit_mb: None,
+            }],
+        };
+        let mut tx = pool.begin().await.map_err(AppError::internal)?;
+        for (number, expected_hash) in [(1, Some("old-hash")), (2, None), (3, None)] {
+            let id = ContestId::new(number).unwrap();
+            let (access, _) = lock_access(&mut tx, id, &actor).await?;
+            let result =
+                validate_update_password(&mut tx, id, access.access_mode == "protected", &request)
+                    .await;
+            if let Some(expected) = expected_hash {
+                assert_eq!(result?.1.as_deref(), Some(expected));
+            } else {
+                assert!(matches!(result, Err(AppError::Business {
+                    code: ErrorCode::ValidationFailed, message, ..
+                }) if message == "保护赛必须设置口令"));
+            }
+        }
+        request.password = Some("replacement".into());
+        let id = ContestId::new(1).unwrap();
+        let (access, _) = lock_access(&mut tx, id, &actor).await?;
+        let (_, hash) =
+            validate_update_password(&mut tx, id, access.access_mode == "protected", &request)
+                .await?;
+        assert!(matches!(
+            verify_password("replacement".into(), hash.unwrap()).await?,
+            VerifyOutcome::Verified
+        ));
+        Ok(())
+    }
 }

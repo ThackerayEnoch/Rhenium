@@ -1,4 +1,5 @@
 mod scope;
+mod stuck;
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -37,16 +38,8 @@ pub(super) async fn rejudge(
         services.pool.begin().await.map_err(AppError::internal)?;
     let initial_actor = tx_check::actor(&mut tx, actor).await?;
     PolicyGuard::require_permission(&initial_actor, perm::JUDGE_REJUDGE)?;
-    let targets = scope::lock_targets(&mut tx, &initial_actor, &request).await?;
-    if targets.is_empty() {
-        return Err(submission_not_found());
-    }
-    if targets.len() > MAX_REJUDGE_BATCH {
-        return Err(AppError::biz(
-            ErrorCode::ValidationFailed,
-            "重判批次不能超过 5000 条提交",
-        ));
-    }
+    let targets = scope::lock_targets(&mut tx, services.cache, &initial_actor, &request).await?;
+    let empty_response = validate_batch(&request, targets.len())?;
     let ids: Vec<_> = targets.iter().map(|row| row.id).collect();
     let metadata_keys: BTreeSet<_> = targets
         .iter()
@@ -74,10 +67,17 @@ pub(super) async fn rejudge(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    lock_statistics_inputs(&mut tx, &problems, &users).await?;
+    if empty_response.is_none() {
+        lock_statistics_inputs(&mut tx, &problems, &users).await?;
+    }
     let principal = tx_check::actor(&mut tx, actor).await?;
     PolicyGuard::require_permission(&principal, perm::JUDGE_REJUDGE)?;
     scope::check_scope(&mut tx, &principal, &request, targets.first()).await?;
+    if let Some(response) = empty_response {
+        record_operation(&mut tx, actor, context, &request, 0).await?;
+        tx.commit().await.map_err(AppError::internal)?;
+        return Ok(response);
+    }
     let cases = load_cases(&mut tx, &problems).await?;
     let (problem_ids, contest_ids, language_ids) = split_metadata_keys(&metadata_keys);
     let metadata_map: HashMap<_, _> =
@@ -93,16 +93,7 @@ pub(super) async fn rejudge(
     reset(&mut tx, &ids).await?;
     recalc::recompute(&mut tx, &problems, &users, &pair_users, &pair_problems).await?;
     let total_count = ids.len();
-    let (kind, target_id) = scope::audit_target(&request);
-    crate::shared::record_admin_operation(
-        &mut tx,
-        actor,
-        context,
-        kind,
-        target_id,
-        serde_json::json!({"scope": request, "total_count": total_count}),
-    )
-    .await?;
+    record_operation(&mut tx, actor, context, &request, total_count).await?;
     crate::shared::bump_statistics_epochs(&mut tx, &users, &contests).await?;
     let pool = services.pool.clone();
     let cache = services.cache.clone();
@@ -139,6 +130,58 @@ pub(super) async fn rejudge(
     .map_err(AppError::internal)?
 }
 
+fn check_batch_size(count: usize) -> AppResult<()> {
+    if count > MAX_REJUDGE_BATCH {
+        return Err(AppError::biz(
+            ErrorCode::ValidationFailed,
+            "重判批次不能超过 5000 条提交",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_batch(scope: &RejudgeRequest, count: usize) -> AppResult<Option<RejudgeResponse>> {
+    check_batch_size(count)?;
+    if count != 0 {
+        return Ok(None);
+    }
+    if matches!(scope, RejudgeRequest::Stuck { .. }) {
+        return Ok(Some(RejudgeResponse {
+            total_count: 0,
+            failed_count: 0,
+        }));
+    }
+    Err(submission_not_found())
+}
+
+fn audit_detail(scope: &RejudgeRequest, total_count: usize) -> AppResult<serde_json::Value> {
+    Ok(match scope {
+        RejudgeRequest::Stuck { threshold_secs } => serde_json::json!({
+            "scope": scope, "threshold_secs": stuck::threshold(*threshold_secs)?, "total_count": total_count
+        }),
+        _ => serde_json::json!({"scope": scope, "total_count": total_count}),
+    })
+}
+
+async fn record_operation(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &AuthSession,
+    context: &RequestContext,
+    scope: &RejudgeRequest,
+    count: usize,
+) -> AppResult<()> {
+    let (kind, target_id) = scope::audit_target(scope);
+    crate::shared::record_admin_operation(
+        tx,
+        actor,
+        context,
+        kind,
+        target_id,
+        audit_detail(scope, count)?,
+    )
+    .await
+}
+
 type MetadataKey = (ProblemId, Option<ContestId>, i64);
 
 fn split_metadata_keys(
@@ -167,4 +210,70 @@ async fn reset(tx: &mut Transaction<'_, Postgres>, ids: &[SubmissionId]) -> AppR
         .await
         .map_err(AppError::internal)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod stuck_tests {
+    use super::*;
+    use serde_json::{from_value, json};
+
+    #[test]
+    fn empty_stuck_batch_succeeds_and_audits_the_effective_threshold() {
+        let request: RejudgeRequest = from_value(json!({"scope":"stuck"})).unwrap();
+        let response = validate_batch(&request, 0).unwrap().unwrap();
+        assert_eq!(response.total_count, 0);
+        assert_eq!(response.failed_count, 0);
+        assert_eq!(scope::audit_target(&request), ("stuck_submissions", None));
+        assert_eq!(
+            audit_detail(&request, 0).unwrap(),
+            json!({
+                "scope": {"scope": "stuck", "threshold_secs": null},
+                "threshold_secs": 300,
+                "total_count": 0
+            })
+        );
+        let request = RejudgeRequest::Stuck {
+            threshold_secs: Some(60),
+        };
+        assert_eq!(audit_detail(&request, 5).unwrap()["threshold_secs"], 60);
+        assert!(validate_batch(&request, MAX_REJUDGE_BATCH)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn resource_scopes_keep_their_audit_id_and_empty_batch_error() {
+        for (input, expected) in [
+            (
+                json!({"scope":"submission","submit_id":1}),
+                ("submission", Some(1)),
+            ),
+            (
+                json!({"scope":"problem","problem_id":2}),
+                ("problem", Some(2)),
+            ),
+            (
+                json!({"scope":"contest","contest_id":3}),
+                ("contest", Some(3)),
+            ),
+            (
+                json!({"scope":"contest_problem","contest_id":3,"problem_id":2}),
+                ("contest_problem", Some(3)),
+            ),
+        ] {
+            let request: RejudgeRequest = from_value(input).unwrap();
+            assert_eq!(scope::audit_target(&request), expected);
+            assert!(audit_detail(&request, 1)
+                .unwrap()
+                .get("threshold_secs")
+                .is_none());
+            assert!(matches!(
+                validate_batch(&request, 0),
+                Err(AppError::Business {
+                    code: ErrorCode::SubmissionNotFound,
+                    ..
+                })
+            ));
+        }
+    }
 }

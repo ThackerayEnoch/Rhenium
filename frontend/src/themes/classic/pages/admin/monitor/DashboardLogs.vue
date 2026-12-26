@@ -48,6 +48,47 @@ function actorLabel(item: OperationLog) {
   return item.nickname?.trim() || item.username || `用户 #${item.user_id}`;
 }
 
+const targetTypeNames: Record<string, string> = {
+  problem: '题目',
+  testcase: '测试点',
+  problem_case: '测试点',
+  problem_testcase: '测试点',
+  problem_image: '题目图片',
+  contest: '比赛',
+  contest_problem: '比赛题目',
+  contest_notification: '比赛公告',
+  contest_clarification: '比赛答疑',
+  contest_image: '比赛图片',
+  user: '用户',
+  user_account: '用户',
+  user_role: '用户角色',
+  user_ip_strategy: 'IP 策略',
+  online_session: '在线会话',
+  role: '角色',
+  role_permission: '角色权限',
+  permission: '权限',
+  tag: '标签',
+  notice: '站点公告',
+  submission: '提交',
+  stuck_submissions: '全部卡住提交',
+  system_config: '系统配置',
+  config: '系统配置',
+  system_error_log: '系统错误',
+  issue: '工单',
+  issue_comment: '工单评论',
+  upload: '上传文件',
+};
+
+function targetLabel(item: OperationLog) {
+  const explicit = item.target_label?.trim();
+  if (explicit) return explicit;
+  const type = item.target_type?.trim().toLowerCase();
+  if (!type) return undefined;
+  const displayType = targetTypeNames[type] ?? item.target_type?.trim() ?? '';
+  if (item.target_id != null) return `${displayType} #${item.target_id}`;
+  return displayType || undefined;
+}
+
 function markerColor(item: OperationLog) {
   const sev = operationSeverity(item);
   if (sev === 'danger') return 'bg-red-500 dark:bg-red-400';
@@ -193,6 +234,13 @@ function markerColor(item: OperationLog) {
             <template #content="{ item }">
               <div class="min-w-0 space-y-1 break-words" :data-operation-id="item.id">
                 <p class="text-sm font-medium text-color">{{ item.summary ?? item.op_type }}</p>
+                <p
+                  v-if="targetLabel(item)"
+                  class="inline-flex max-w-full items-center gap-1 rounded-md border border-surface-200/90 bg-surface-50 px-2 py-0.5 text-xs font-medium text-color dark:border-surface-700 dark:bg-surface-800/70"
+                >
+                  <i class="pi pi-tag text-[10px] text-primary" aria-hidden="true" />
+                  <span class="truncate">{{ targetLabel(item) }}</span>
+                </p>
                 <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-color">
                   <Tag :value="item.op_type" :severity="operationSeverity(item)" class="!text-xs" />
                   <span>

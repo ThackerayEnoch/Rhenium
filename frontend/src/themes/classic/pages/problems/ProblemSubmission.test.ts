@@ -8,6 +8,7 @@ import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
 import { createAuthSession } from '@/features/auth/session';
 import type { SubmissionStatus } from '@/features/submissions/api';
+import { clearPreferredLanguage } from '@/features/submissions/languagePreference';
 import {
   createSubmissionWorkspace,
   submissionWorkspaceKey,
@@ -98,6 +99,7 @@ afterEach(() => {
   app?.unmount();
   root?.remove();
   disposeWorkspace?.();
+  clearPreferredLanguage();
   vi.useRealTimers();
   fetchResponse.mockReset();
   vi.restoreAllMocks();
@@ -385,4 +387,55 @@ it('filters languages by raw name via dynamic filter-fields and shows live metri
     );
     expect(options).toEqual(['C++']);
   });
+});
+
+it('remembers chosen language in localStorage across mounts and preserves preference on fallback', async () => {
+  serveSubmission();
+  await mountSubmission([fallback, cpp17, cpp11]);
+  const dialog = await vi.waitFor(editorDialog);
+  const editorContainer = dialog.querySelector<HTMLElement>('.submission-code-editor');
+  expect(editorContainer).not.toBeNull();
+  expect(editorContainer?.getAttribute('style') ?? '').not.toContain('height: auto');
+
+  const chooser = dialog.querySelector<HTMLElement>('#submission-language');
+  chooser?.click();
+  const cpp17Option = await vi.waitFor(() => {
+    const opt = document.querySelector<HTMLElement>('[role="option"][aria-label="C++ 17"]');
+    if (!opt) throw new Error('Missing C++ 17 option');
+    return opt;
+  });
+  cpp17Option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  await vi.waitFor(() => expect(chooser?.textContent?.trim()).toBe('C++ 17'));
+
+  // Simulate full reload by unmounting and mounting fresh workspace/component.
+  app?.unmount();
+  root?.remove();
+  disposeWorkspace?.();
+  await mountSubmission([fallback, cpp17, cpp11]);
+  await vi.waitFor(() =>
+    expect(document.querySelector<HTMLElement>('#submission-language')?.textContent?.trim()).toBe(
+      'C++ 17',
+    ),
+  );
+
+  // Opening a problem that doesn't allow C++ 17 falls back without overwriting saved preference.
+  app?.unmount();
+  root?.remove();
+  disposeWorkspace?.();
+  await mountSubmission([fallback]);
+  await vi.waitFor(() =>
+    expect(document.querySelector<HTMLElement>('#submission-language')?.textContent?.trim()).toBe(
+      'C With O2',
+    ),
+  );
+
+  app?.unmount();
+  root?.remove();
+  disposeWorkspace?.();
+  await mountSubmission([fallback, cpp17, cpp11]);
+  await vi.waitFor(() =>
+    expect(document.querySelector<HTMLElement>('#submission-language')?.textContent?.trim()).toBe(
+      'C++ 17',
+    ),
+  );
 });

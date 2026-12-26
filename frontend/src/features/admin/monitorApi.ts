@@ -71,11 +71,17 @@ export async function listOperationLogs(query: OperationLogQuery, client: ApiCli
 
 export type StuckSubmission = Schemas['StuckSubmissionDto'];
 
-export async function listStuckSubmissions(client: ApiClient = apiClient) {
+export async function listStuckSubmissions(
+  clientOrThreshold: ApiClient | number = apiClient,
+  maybeClient?: ApiClient,
+) {
+  const threshold_secs = typeof clientOrThreshold === 'number' ? clientOrThreshold : 300;
+  const client =
+    typeof clientOrThreshold === 'number' ? (maybeClient ?? apiClient) : clientOrThreshold;
   return required(
     unwrap(
       await client.GET('/api/admin/monitor/stuck-submissions', {
-        params: { query: { threshold_secs: 300, limit: 50 } },
+        params: { query: { threshold_secs, limit: 50 } },
       }),
     ),
   );

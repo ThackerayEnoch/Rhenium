@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vite-plus/test';
 import { useContestLineup } from './contestLineup';
 
 vi.mock('./requests', () => ({
-  useAdminQuery: () => ({ data: { value: undefined }, load: vi.fn() }),
+  useAdminQuery: () => ({ data: { value: undefined }, load: vi.fn(), clear: vi.fn() }),
 }));
 
 it('replaces a selection by ID while retaining existing order and limits', () => {

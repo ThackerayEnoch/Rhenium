@@ -7,6 +7,11 @@ export type Contest = Schemas['ContestOverviewDto'];
 export type ContestRow = Schemas['ContestListItemDto'];
 export type ContestProblem = Schemas['ContestProblemDetailDto'];
 export type ContestLineupEntry = Schemas['ContestProblemDto'];
+export type ContestAnnouncement = Schemas['ContestAnnouncementDto'];
+export type ContestAnnouncementWrite = Schemas['SaveContestAnnouncementRequest'];
+export type ClarificationThread = Schemas['ClarificationThreadDto'];
+export type ClarificationMessage = Schemas['ClarificationMessageDto'];
+export type ClarificationDetail = Schemas['ClarificationDetailDto'];
 export type ContestHallQuery = NonNullable<operations['hall']['parameters']['query']>;
 export type ClarificationQuery = NonNullable<
   operations['list_clarifications']['parameters']['query']
@@ -64,6 +69,63 @@ export async function getContestRank(id: number, client: ApiClient = apiClient) 
 export async function getAnnouncements(id: number, client: ApiClient = apiClient) {
   return required(
     unwrap(await client.GET('/api/contests/{id}/announcements', { params: { path: { id } } })),
+  );
+}
+
+export async function createContestAnnouncement(
+  id: number,
+  body: ContestAnnouncementWrite,
+  client: ApiClient = apiClient,
+) {
+  return required(
+    unwrap(
+      await client.POST('/api/admin/contests/{id}/announcements', {
+        params: { path: { id } },
+        body,
+      }),
+    ),
+  );
+}
+
+export async function updateContestAnnouncement(
+  id: number,
+  announcementId: number,
+  body: ContestAnnouncementWrite,
+  client: ApiClient = apiClient,
+) {
+  return required(
+    unwrap(
+      await client.PUT('/api/admin/contests/{id}/announcements/{announcement_id}', {
+        params: { path: { id, announcement_id: announcementId } },
+        body,
+      }),
+    ),
+  );
+}
+
+export async function deleteContestAnnouncement(
+  id: number,
+  announcementId: number,
+  client: ApiClient = apiClient,
+) {
+  unwrap(
+    await client.DELETE('/api/admin/contests/{id}/announcements/{announcement_id}', {
+      params: { path: { id, announcement_id: announcementId } },
+    }),
+  );
+}
+
+export async function setClarificationStatus(
+  id: number,
+  threadId: number,
+  status: number,
+  client: ApiClient = apiClient,
+) {
+  unwrap(
+    await client.PUT('/api/admin/contests/{id}/clarifications/{thread_id}/status', {
+      params: { path: { id, thread_id: threadId } },
+      body: { status },
+    }),
   );
 }
 
