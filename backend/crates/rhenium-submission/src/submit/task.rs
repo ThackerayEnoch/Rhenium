@@ -224,7 +224,7 @@ impl JudgeMetadata {
             ),
         };
         if cases.is_empty() {
-            return Err(missing_cases());
+            return Err(missing_cases([problem]));
         }
         Ok((info, cases))
     }
@@ -240,8 +240,16 @@ async fn load_problem_cases(
         .unwrap_or_default())
 }
 
-fn missing_cases() -> AppError {
-    AppError::biz(ErrorCode::ProblemTestcaseMissing, "题目缺少启用的测试点")
+fn missing_cases(problems: impl IntoIterator<Item = ProblemId>) -> AppError {
+    let ids = problems
+        .into_iter()
+        .map(|problem| format!("#{problem}"))
+        .collect::<Vec<_>>()
+        .join("、");
+    AppError::biz(
+        ErrorCode::ProblemTestcaseMissing,
+        format!("题目 {ids} 缺少启用的测试点"),
+    )
 }
 
 pub(crate) async fn load_cases(
@@ -249,8 +257,13 @@ pub(crate) async fn load_cases(
     problems: &[ProblemId],
 ) -> AppResult<BTreeMap<ProblemId, Vec<InternalJudgeCaseSpec>>> {
     let cases = query_cases(conn, problems).await?;
-    if problems.iter().any(|problem| !cases.contains_key(problem)) {
-        return Err(missing_cases());
+    let mut missing = problems
+        .iter()
+        .copied()
+        .filter(|problem| !cases.contains_key(problem))
+        .peekable();
+    if missing.peek().is_some() {
+        return Err(missing_cases(missing));
     }
     Ok(cases)
 }

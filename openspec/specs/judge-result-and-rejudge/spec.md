@@ -23,7 +23,7 @@ The `rhenium-api` background consumer MUST process `judge.result` with manual ac
 - **THEN** the consumer records an API `SystemErrorRecord` and rejects the delivery with `requeue = false`
 
 ### Requirement: Administrative rejudge resets submissions, increments judge_version, and idempotently recalculates statistics
-`POST /api/admin/rejudge` MUST require `judge:rejudge`, enforce ownership and a `5000`-row cap across all four scopes, reset rows to `Pending` (`judge_version + 1`), delete `submission_case`, recalculate statistics idempotently, bump `user_profile`/`contest_rank` epochs, log `operation_log`, and execute commit, invalidation, and bounded multi-channel Redis + RabbitMQ batch dispatch inside one managed task without new tables.
+`POST /api/admin/rejudge` MUST require `judge:rejudge`, enforce ownership and a `5000`-row cap across supported scopes, reset rows to `Pending` (`judge_version + 1`), delete `submission_case`, recalculate statistics idempotently, bump `user_profile`/`contest_rank` epochs, log `operation_log`, and execute commit, invalidation, and bounded multi-channel Redis + RabbitMQ batch dispatch inside one managed task without new tables.
 
 #### Scenario: Rejudge recalculates problem and user statistics idempotently without subtractive decrements
 - **WHEN** an authorized administrator triggers `POST /api/admin/rejudge` for a valid scope
@@ -38,3 +38,13 @@ The `rhenium-api` background consumer MUST process `judge.result` with manual ac
 - **WHEN** a caller lacking `judge:rejudge` invokes `POST /api/admin/rejudge`
 - **THEN** the middleware rejects the request with HTTP 403 `PermForbidden` before acquiring a database connection
 - **AND** an authorized batch matching more than 5000 submissions is rejected with HTTP 400 `ValidationFailed`
+
+#### Scenario: An authorized rejudge selects a historical contest submission for a removed problem
+- **WHEN** a historical contest submission matches an authorized rejudge scope and its existing problem is no longer linked to that contest
+- **THEN** its judge task retains the contest ID and uses the problem's default time, memory, and stack limits
+- **AND** submissions with a current lineup binding continue using the configured contest overrides where present
+
+#### Scenario: Rejudge validates judge data before resetting submissions
+- **WHEN** a matched submission references a missing problem or language, or a matched problem has no enabled testcases
+- **THEN** the API returns the applicable problem-not-found error, `SubmissionLanguageUnsupported` with the missing language ID, or `ProblemTestcaseMissing` listing the affected problem IDs
+- **AND** the failed request changes no judge versions or submission state and publishes no tasks

@@ -20,6 +20,8 @@ pub struct AdminUserDto {
     pub last_login_at: Option<UtcDateTime>,
     pub roles: Vec<RoleBadgeDto>,
     pub max_role_rank: u8,
+    /// Whether the caller may edit this account under the current permissions and role bindings.
+    pub can_update: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]

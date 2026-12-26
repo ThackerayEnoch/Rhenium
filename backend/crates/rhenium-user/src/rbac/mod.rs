@@ -1,16 +1,17 @@
-use crate::shared::gated_permission;
+use crate::shared::{gated_permission, max_role_rank};
 pub mod dto;
 mod service;
 
-use crate::shared::RoleBadgeDto;
+use crate::shared::{EmptyResponse, RoleBadgeDto};
 use axum::extract::{FromRef, Path, Query, State};
 use axum::middleware;
 use axum::routing::{get, put};
 use axum::{Json, Router};
-use rhenium_auth::{perm, role, CurrentUser, PolicyGuard, SessionStore};
+use rhenium_auth::{perm, role, AuthSession, CurrentUser, PolicyGuard, SessionStore};
 use rhenium_core::{ApiResponse, AppResult, PageData, PageQuery, RequestContext, UserId};
 use rhenium_infra::cache::CacheClient;
 use rhenium_infra::db::PgPool;
+use std::collections::HashSet;
 
 pub fn routes<S>() -> Router<S>
 where
@@ -106,7 +107,14 @@ pub async fn list_role_users(
     ))
 }
 
-#[utoipa::path(put, path = "/api/admin/users/{id}/roles", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)), request_body = dto::UpdateUserRolesRequest, responses((status = 200, body = ApiResponse<Vec<RoleBadgeDto>>)))]
+#[utoipa::path(put, path = "/api/admin/users/{id}/roles", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), params(("id" = UserId, Path)), request_body = dto::UpdateUserRolesRequest,
+    responses(
+        (status = 200, body = ApiResponse<Vec<RoleBadgeDto>>),
+        (status = 400, body = EmptyResponse, description = "Invalid role set or last active system administrator"),
+        (status = 401, body = EmptyResponse, description = "Authentication required"),
+        (status = 403, body = EmptyResponse, description = "Requires role:assign and authorization for the requested role change"),
+        (status = 404, body = EmptyResponse, description = "Target user not found")
+    ))]
 pub async fn update_user_roles(
     State(pool): State<PgPool>,
     State(cache): State<CacheClient>,
@@ -132,15 +140,43 @@ pub async fn list_permissions(
 }
 
 pub fn can_manage_role_set(
-    actor_is_sysadmin: bool,
-    actor_is_admin: bool,
+    actor: &AuthSession,
+    target_id: UserId,
     current_roles: &[String],
     requested_roles: &[String],
 ) -> bool {
-    actor_is_sysadmin
-        || (actor_is_admin
-            && !current_roles
-                .iter()
-                .chain(requested_roles)
-                .any(|role_code| matches!(role_code.as_str(), role::SYSADMIN | role::ADMIN)))
+    if !PolicyGuard::has_permission(actor, perm::ROLE_ASSIGN) {
+        return false;
+    }
+    if PolicyGuard::is_sysadmin(actor) {
+        return true;
+    }
+    if actor.roles.iter().any(|code| code == role::ADMIN) {
+        return max_role_rank(current_roles).max(max_role_rank(requested_roles)) <= 3;
+    }
+    if !actor.roles.iter().any(|code| code == role::TEACHER)
+        || actor.user_id == target_id
+        || !current_roles.iter().chain(requested_roles).all(|code| {
+            matches!(
+                code.as_str(),
+                role::TEACHER | role::COLLABORATOR | role::USER
+            )
+        })
+    {
+        return false;
+    }
+
+    let mut current: HashSet<&str> = current_roles.iter().map(String::as_str).collect();
+    let requested: HashSet<&str> = requested_roles.iter().map(String::as_str).collect();
+    if current == requested {
+        return true;
+    }
+    if current.remove(role::TEACHER) {
+        if current.is_empty() {
+            return requested == HashSet::from([role::USER]);
+        }
+    } else {
+        current.insert(role::TEACHER);
+    }
+    requested == current
 }

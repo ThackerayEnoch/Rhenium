@@ -9,10 +9,148 @@ use std::{
     time::{Duration, Instant},
 };
 
-use fixture::{Fixture, TestResult};
-use rhenium_core::{InternalJudgeTask, SubmissionId};
+use fixture::{decode, Fixture, TestResult};
+use rhenium_core::{ErrorCode, InternalJudgeTask, SubmissionId};
 use rhenium_infra::cache::RedisKey;
 use serde_json::json;
+
+#[tokio::test]
+#[ignore = "requires disposable BLOCK1A_{PG,REDIS,AMQP}_URL resources and BLOCK1A_API_BIN"]
+async fn rejudge_historical_contest_submissions_and_validate_judge_metadata() -> TestResult {
+    let fixture = Fixture::start(None).await?;
+    let contest = fixture.seed(2, 8).await?;
+    let (submission, problem, language): (SubmissionId, i64, i64) = sqlx::query_as(
+        "SELECT id, problem_id, language_id FROM submission WHERE contest_id = $1 ORDER BY id LIMIT 1",
+    )
+    .bind(contest)
+    .fetch_one(&fixture.db)
+    .await?;
+    sqlx::query(
+        "UPDATE problem SET time_limit_ms = 2522, memory_limit_mb = 321, stack_limit_mb = 23 WHERE id = $1",
+    )
+    .bind(problem)
+    .execute(&fixture.db)
+    .await?;
+    let other_problem: i64 = sqlx::query_scalar(
+        "UPDATE contest_problem SET time_limit_ms = 9100, memory_limit_mb = 416, stack_limit_mb = 12
+         WHERE contest_id = $1 AND problem_id <> $2 RETURNING problem_id",
+    )
+    .bind(contest)
+    .bind(problem)
+    .fetch_one(&fixture.db)
+    .await?;
+    sqlx::query("DELETE FROM contest_problem WHERE contest_id = $1 AND problem_id = $2")
+        .bind(contest)
+        .bind(problem)
+        .execute(&fixture.db)
+        .await?;
+    let by_problem = json!({"scope":"problem","problem_id":problem,"include_contest":true});
+    let by_submission = json!({"scope":"submission","submit_id":submission});
+    for (scope, version, count) in [
+        (by_problem.clone(), 2, 1),
+        (by_submission.clone(), 3, 1),
+        (json!({"scope":"contest","contest_id":contest}), 4, 2),
+    ] {
+        let (status, body) = decode(
+            fixture
+                .request("/api/admin/rejudge", scope)?
+                .wait_with_output()
+                .await?,
+        )?;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["data"]["total_count"], count);
+        assert_eq!(body["data"]["failed_count"], 0);
+        let mut problems = BTreeSet::new();
+        for _ in 0..count {
+            let task = fixture.next_task().await?.ok_or("missing judge task")?;
+            let limits = (
+                task.time_limit_ms,
+                task.memory_limit_mb,
+                task.stack_limit_mb,
+            );
+            assert_eq!(task.contest_id.map(|id| id.get()), Some(contest));
+            assert!(problems.insert(task.problem_id.get()));
+            if task.submit_id == submission {
+                assert_eq!(task.problem_id.get(), problem);
+                assert_eq!(task.submission_judge_version, version);
+                assert_eq!(limits, (2522, 321, 23));
+            } else {
+                assert_eq!(task.problem_id.get(), other_problem);
+                assert_eq!(task.submission_judge_version, 2);
+                assert_eq!(limits, (9100, 416, 12));
+            }
+        }
+        assert!(problems.contains(&problem));
+    }
+    let before = fixture.rows(contest).await?;
+    sqlx::query("UPDATE problem_case SET is_enabled = FALSE WHERE problem_id = $1")
+        .bind(problem)
+        .execute(&fixture.db)
+        .await?;
+    let (status, body) = decode(
+        fixture
+            .request("/api/admin/rejudge", by_problem)?
+            .wait_with_output()
+            .await?,
+    )?;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["code"], json!(ErrorCode::ProblemTestcaseMissing));
+    assert_eq!(body["message"], format!("题目 #{problem} 缺少启用的测试点"));
+    assert_eq!(fixture.rows(contest).await?, before);
+    assert!(fixture.next_task().await?.is_none());
+
+    sqlx::query("UPDATE problem_case SET is_enabled = FALSE WHERE problem_id = $1")
+        .bind(other_problem)
+        .execute(&fixture.db)
+        .await?;
+    let (status, body) = fixture.rejudge_status(contest).await?;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["code"], json!(ErrorCode::ProblemTestcaseMissing));
+    assert_eq!(
+        body["message"],
+        format!("题目 #{problem}、#{other_problem} 缺少启用的测试点")
+    );
+    assert_eq!(fixture.rows(contest).await?, before);
+    assert!(fixture.next_task().await?.is_none());
+
+    sqlx::query("DELETE FROM language WHERE id = $1")
+        .bind(language)
+        .execute(&fixture.db)
+        .await?;
+    let (status, body) = decode(
+        fixture
+            .request("/api/admin/rejudge", by_submission.clone())?
+            .wait_with_output()
+            .await?,
+    )?;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(
+        body["code"],
+        json!(ErrorCode::SubmissionLanguageUnsupported)
+    );
+    assert!(body["message"]
+        .as_str()
+        .ok_or("missing message")?
+        .contains(&format!("#{language}")));
+    assert_eq!(fixture.rows(contest).await?, before);
+    assert!(fixture.next_task().await?.is_none());
+
+    sqlx::query("DELETE FROM problem WHERE id = $1")
+        .bind(problem)
+        .execute(&fixture.db)
+        .await?;
+    let (status, body) = decode(
+        fixture
+            .request("/api/admin/rejudge", by_submission)?
+            .wait_with_output()
+            .await?,
+    )?;
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["code"], json!(ErrorCode::ProblemNotFound));
+    assert_eq!(fixture.rows(contest).await?, before);
+    assert!(fixture.next_task().await?.is_none());
+    Ok(())
+}
 
 #[tokio::test]
 #[ignore = "requires disposable BLOCK1A_{PG,REDIS,AMQP}_URL resources and BLOCK1A_API_BIN"]

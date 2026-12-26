@@ -78,7 +78,6 @@ pub(super) async fn rejudge(
         tx.commit().await.map_err(AppError::internal)?;
         return Ok(response);
     }
-    let cases = load_cases(&mut tx, &problems).await?;
     let (problem_ids, contest_ids, language_ids) = split_metadata_keys(&metadata_keys);
     let metadata_map: HashMap<_, _> =
         TaskMetadata::load(&mut tx, &problem_ids, &contest_ids, &language_ids)
@@ -89,6 +88,7 @@ pub(super) async fn rejudge(
     if metadata_map.len() != metadata_keys.len() {
         return Err(problem_not_found());
     }
+    let cases = load_cases(&mut tx, &problems).await?;
     let (pair_users, pair_problems): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
     reset(&mut tx, &ids).await?;
     recalc::recompute(&mut tx, &problems, &users, &pair_users, &pair_problems).await?;

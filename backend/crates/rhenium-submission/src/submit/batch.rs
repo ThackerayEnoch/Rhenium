@@ -4,7 +4,7 @@ use std::{
 };
 
 use rhenium_core::{
-    AppError, AppResult, ContestId, InternalJudgeCaseSpec, ProblemId, SubmissionId,
+    AppError, AppResult, ContestId, ErrorCode, InternalJudgeCaseSpec, ProblemId, SubmissionId,
 };
 use rhenium_infra::{
     cache::{CacheClient, JudgeStatusCache},
@@ -31,29 +31,48 @@ impl TaskMetadata {
         languages: &[i64],
     ) -> AppResult<Vec<Self>> {
         let contests: Vec<_> = contests.iter().map(|id| id.map(ContestId::get)).collect();
-        sqlx::query(
+        let rows = sqlx::query(
             "SELECT p.id AS problem_id, input.contest_id,
                     p.judge_version AS problem_judge_version,
                     COALESCE(cp.time_limit_ms, p.time_limit_ms) AS time_limit_ms,
                     COALESCE(cp.memory_limit_mb, p.memory_limit_mb) AS memory_limit_mb,
                     COALESCE(cp.stack_limit_mb, p.stack_limit_mb) AS stack_limit_mb,
-                    input.language_id, COALESCE(l.name, '') AS language_name, l.compile_command,
+                    input.language_id, l.id IS NULL AS language_missing, l.name AS language_name,
+                    l.compile_command,
                     p.judge_mode, p.judge_case_mode, p.remove_end_blank, p.spj_code, p.spj_language
                FROM UNNEST($1::bigint[], $2::bigint[], $3::bigint[]) AS input(problem_id, contest_id, language_id)
                JOIN problem p ON p.id = input.problem_id
                LEFT JOIN contest_problem cp ON cp.problem_id = p.id AND cp.contest_id = input.contest_id
-               LEFT JOIN language l ON l.id = input.language_id
-              WHERE input.contest_id IS NULL OR cp.problem_id IS NOT NULL",
-        ).bind(problems).bind(contests).bind(languages)
-            .try_map(|row: sqlx::postgres::PgRow| {
+               LEFT JOIN language l ON l.id = input.language_id",
+        )
+        .bind(problems)
+        .bind(contests)
+        .bind(languages)
+        .fetch_all(conn)
+        .await
+        .map_err(AppError::internal)?;
+
+        rows.into_iter()
+            .map(|row| {
                 use sqlx::{FromRow, Row};
-                let mut metadata = Self::from_row(&row)?;
-                let raw: String = row.try_get("judge_case_mode")?;
+                if row
+                    .try_get::<bool, _>("language_missing")
+                    .map_err(AppError::internal)?
+                {
+                    let language_id: i64 =
+                        row.try_get("language_id").map_err(AppError::internal)?;
+                    return Err(AppError::biz(
+                        ErrorCode::SubmissionLanguageUnsupported,
+                        format!("提交引用的语言 #{language_id} 不存在"),
+                    ));
+                }
+                let mut metadata = Self::from_row(&row).map_err(AppError::internal)?;
+                let raw: String = row.try_get("judge_case_mode").map_err(AppError::internal)?;
                 metadata.judge_case_mode = rhenium_core::JudgeCaseMode::parse(&raw)
-                    .ok_or_else(|| sqlx::Error::Decode("invalid stored judge case mode".into()))?;
+                    .ok_or_else(|| AppError::internal("invalid stored judge case mode"))?;
                 Ok(metadata)
             })
-            .fetch_all(conn).await.map_err(AppError::internal)
+            .collect()
     }
 }
 

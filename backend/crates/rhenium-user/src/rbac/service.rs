@@ -146,9 +146,6 @@ pub(super) async fn update_user_roles(
     request: dto::UpdateUserRolesRequest,
 ) -> AppResult<Vec<RoleBadgeDto>> {
     let client_ip = context.client_ip;
-    if request.role_ids.is_empty() {
-        return Err(AppError::biz(ErrorCode::BadRequest, "至少需要一个角色"));
-    }
     let role_ids: Vec<i64> = request
         .role_ids
         .into_iter()
@@ -157,33 +154,44 @@ pub(super) async fn update_user_roles(
         .collect();
     let ip = client_ip.map(|value| value.to_string());
     let (new_epoch, old_tags, contests) = in_transaction(&pool,move|tx|Box::pin(async move{
-        let locked_roles: Vec<(i64, String, bool)> = sqlx::query_as(
-            "SELECT id,code,is_enabled FROM role WHERE code=$1 OR id=ANY($2) ORDER BY id FOR UPDATE",
+        crate::shared::lock_sysadmin_role(tx).await?;
+        let locked_roles: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT code,is_enabled FROM role WHERE id=ANY($1) ORDER BY id FOR UPDATE",
         )
-        .bind(role::SYSADMIN)
         .bind(&role_ids)
         .fetch_all(&mut **tx)
         .await
         .map_err(AppError::internal)?;
-        if !locked_roles.iter().any(|(_, code, _)| code == role::SYSADMIN) {
-            return Err(AppError::internal("sysadmin role is missing"));
-        }
-        let roles: Vec<String> = locked_roles.into_iter()
-            .filter_map(|(id, code, enabled)| (enabled && role_ids.contains(&id)).then_some(code))
-            .collect();
-        if roles.len() != role_ids.len() {
-            return Err(AppError::biz(ErrorCode::BadRequest, "角色不存在或已禁用"));
-        }
         let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_account WHERE id=$1 FOR UPDATE)").bind(id).fetch_one(&mut **tx).await.map_err(AppError::internal)?;
         if !exists{return Err(AppError::biz(ErrorCode::UserNotFound,"用户不存在"));}
         let actor = tx_check::actor(tx, &actor).await?;
         PolicyGuard::require_permission(&actor, perm::ROLE_ASSIGN)?;
-        let current:Vec<String>=sqlx::query_scalar("SELECT r.code FROM role r JOIN user_role ur ON ur.role_id=r.id WHERE ur.user_id=$1").bind(id).fetch_all(&mut **tx).await.map_err(AppError::internal)?;
-        let actor_is_sysadmin = PolicyGuard::is_sysadmin(&actor);
         let actor_is_admin = actor.roles.iter().any(|code| code == role::ADMIN);
-        if !can_manage_role_set(actor_is_sysadmin, actor_is_admin, &current, &roles) {
-            let message = if actor_is_admin { "无权调整管理员角色" } else { "仅管理员和系统管理员可分发权限" };
+        if actor.user_id == id
+            && !PolicyGuard::is_sysadmin(&actor)
+            && !actor_is_admin
+            && actor.roles.iter().any(|code| code == role::TEACHER)
+        {
+            return Err(AppError::biz(ErrorCode::PermForbidden, "不能修改自己的角色"));
+        }
+        if locked_roles.len() != role_ids.len() {
+            return Err(AppError::biz(ErrorCode::BadRequest, "角色不存在或已禁用"));
+        }
+        let current: Vec<String> = sqlx::query_scalar(
+            "SELECT COALESCE(r.code, '') FROM user_role ur LEFT JOIN role r ON ur.role_id=r.id WHERE ur.user_id=$1",
+        )
+        .bind(id).fetch_all(&mut **tx).await.map_err(AppError::internal)?;
+        let has_disabled_role = locked_roles.iter().any(|(_, enabled)| !enabled);
+        let roles: Vec<String> = locked_roles.into_iter().map(|(code, _)| code).collect();
+        if !can_manage_role_set(&actor, id, &current, &roles) {
+            let message = if actor_is_admin { "无权调整管理员角色" } else { "无权分配或调整这些角色" };
             return Err(AppError::biz(ErrorCode::PermForbidden, message));
+        }
+        if role_ids.is_empty() {
+            return Err(AppError::biz(ErrorCode::BadRequest, "至少需要一个角色"));
+        }
+        if has_disabled_role {
+            return Err(AppError::biz(ErrorCode::BadRequest, "角色不存在或已禁用"));
         }
         if current.iter().any(|role_code|role_code==role::SYSADMIN) && !roles.iter().any(|role_code|role_code==role::SYSADMIN) {
             let active_sysadmins = crate::shared::active_sysadmins(tx).await?;

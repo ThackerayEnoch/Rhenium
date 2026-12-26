@@ -150,17 +150,44 @@
           <div class="flex flex-wrap items-end gap-3">
             <div class="min-w-0 flex-1">
               <label
-                for="rejudge-problem-id"
+                for="rejudge-problem-select"
                 class="mb-1.5 block text-xs font-medium text-muted-color"
               >
-                题目 ID
+                选择题目（支持内部 ID / 展示编号 / 标题搜索）
               </label>
-              <InputText
-                id="rejudge-problem-id"
-                v-model="problemId"
-                placeholder="请输入题目 ID"
+              <Select
+                inputId="rejudge-problem-select"
+                v-model="selectedStandaloneProblem"
+                :options="standaloneProblemOptions"
+                optionLabel="label"
+                optionValue="id"
+                aria-label="选择题目"
+                placeholder="输入题目 ID、展示编号（如 2522）或标题搜索"
                 class="w-full"
-              />
+                filter
+                filterPlaceholder="输入内部 ID / 展示编号 / 标题"
+                :showClear="true"
+                :loading="standaloneProblemLoading"
+                @filter="filterStandaloneProblems($event.value)"
+              >
+                <template #option="slotProps">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="shrink-0 font-mono text-xs text-muted-color tabular-nums">
+                      #{{ slotProps.option.id }}
+                    </span>
+                    <Tag
+                      v-if="
+                        slotProps.option.display_id &&
+                        slotProps.option.display_id !== String(slotProps.option.id)
+                      "
+                      :value="`展示 ${slotProps.option.display_id}`"
+                      severity="secondary"
+                      class="!py-0.5 !text-[11px]"
+                    />
+                    <span class="truncate font-medium">{{ slotProps.option.title }}</span>
+                  </div>
+                </template>
+              </Select>
             </div>
             <Button
               type="button"
@@ -307,13 +334,15 @@ const {
   selectedContest,
   selectedProblemContest,
   selectedProblem,
+  selectedStandaloneProblem,
   submitId,
-  problemId,
   submission,
   problem,
   includeContest,
   stuckThresholdSecs,
   stuckSubmissions,
+  standaloneProblems,
+  standaloneProblemOptions,
   contests,
   problemContests,
   problems: lineup,
@@ -324,8 +353,10 @@ const {
   problemContestOptions,
   filterContests,
   filterProblemContests,
+  filterStandaloneProblems,
 } = useRejudge();
 
+const { loading: standaloneProblemLoading } = standaloneProblems;
 const { loading: contestLoading } = contests;
 const { loading: problemContestLoading } = problemContests;
 const { data: problems, loading: problemLoading } = lineup;

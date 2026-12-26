@@ -2,7 +2,14 @@ import { useApiClient } from '@/api/client';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import { useNotify } from '@/shared/notify';
 import { computed, reactive, ref, watch } from 'vue';
-import { canOpenAdminPage, isAdmin, isSysadmin, maxRoleRank } from './access';
+import {
+  canModifyUser,
+  canOpenAdminPage,
+  isAdmin,
+  isSysadmin,
+  isTeacherOnlyAssigner,
+  maxRoleRank,
+} from './access';
 import {
   createUser,
   listRoles,
@@ -25,6 +32,7 @@ export function useAdminUsers() {
   const selectedUser = ref<AdminUser>();
   const dialog = ref<UserAction>();
   const selectedRoleIds = ref<number[]>([]);
+  const teacherGrantChecked = ref(false);
   const nickname = ref('');
   const newPassword = ref('');
   const resetMode = ref<'custom' | 'owner_default'>('custom');
@@ -60,6 +68,7 @@ export function useAdminUsers() {
   const displayedUsers = computed(() => query.data.value?.items ?? []);
   const total = computed(() => query.data.value?.total ?? 0);
   const assigning = computed(() => permits('role:assign') && canOpenAdminPage(user.value, 'Roles'));
+  const teacherAssignMode = computed(() => isTeacherOnlyAssigner(user.value));
   const roleOptions = computed(
     () =>
       roles.data.value?.filter(
@@ -67,30 +76,50 @@ export function useAdminUsers() {
           role.is_enabled && (isSysadmin(user.value) || !['sysadmin', 'admin'].includes(role.code)),
       ) ?? [],
   );
-  const roleSelectionComplete = computed(
-    () =>
-      !!selectedUser.value &&
-      !!roles.data.value &&
-      !roles.loading.value &&
-      selectedUser.value.roles.every((role) =>
-        roleOptions.value.some(({ code }) => code === role.code),
-      ),
+  const teacherRoleOption = computed(() =>
+    roles.data.value?.find((role) => role.is_enabled && role.code === 'teacher'),
   );
-
-  const actorRank = computed(() => maxRoleRank(user.value?.roles));
+  const userRoleOption = computed(() =>
+    roles.data.value?.find((role) => role.is_enabled && role.code === 'user'),
+  );
+  const lockedNonTeacherRoles = computed(
+    () => selectedUser.value?.roles.filter((role) => role.code !== 'teacher') ?? [],
+  );
+  const teacherRevokeFallsBackToUser = computed(
+    () =>
+      teacherAssignMode.value &&
+      !teacherGrantChecked.value &&
+      lockedNonTeacherRoles.value.length === 0,
+  );
+  const roleSelectionComplete = computed(() => {
+    const target = selectedUser.value;
+    if (!target || !roles.data.value || roles.loading.value) return false;
+    if (teacherAssignMode.value) {
+      if (!teacherRoleOption.value) return false;
+      if (lockedNonTeacherRoles.value.length === 0 && !userRoleOption.value) return false;
+      return target.roles.every((role) =>
+        roles.data.value?.some((opt) => opt.is_enabled && opt.code === role.code),
+      );
+    }
+    return target.roles.every((role) => roleOptions.value.some(({ code }) => code === role.code));
+  });
 
   function targetRank(row: AdminUser): number {
     return typeof row.max_role_rank === 'number' ? row.max_role_rank : maxRoleRank(row.roles);
   }
 
   function canUpdate(row: AdminUser) {
-    return permits('user:update') && actorRank.value >= targetRank(row);
+    return canModifyUser(user.value, row);
   }
 
   function canAssign(row: AdminUser) {
-    return (
-      assigning.value && (isSysadmin(user.value) || (isAdmin(user.value) && targetRank(row) < 4))
-    );
+    if (!assigning.value) return false;
+    if (isSysadmin(user.value)) return true;
+    if (isAdmin(user.value)) return targetRank(row) < 4;
+    if (teacherAssignMode.value) {
+      return row.id !== user.value?.id && targetRank(row) <= 2;
+    }
+    return false;
   }
 
   function search() {
@@ -123,6 +152,7 @@ export function useAdminUsers() {
     nickname.value = row?.nickname ?? '';
     expireTime.value = row?.expire_at ? new Date(row.expire_at) : null;
     selectedRoleIds.value = [];
+    teacherGrantChecked.value = !!row?.roles.some((role) => role.code === 'teacher');
     if (action === 'create') {
       Object.assign(form, { username: '', password: '', nickname: '', email: '', major: '' });
     }
@@ -168,8 +198,29 @@ export function useAdminUsers() {
       )
         return;
     } else if (row && action === 'roles') {
-      if (!canAssign(row) || !roleSelectionComplete.value || !selectedRoleIds.value.length) return;
-      if (!(await run(() => replaceUserRoles(row.id, selectedRoleIds.value, client)))) return;
+      if (!canAssign(row) || !roleSelectionComplete.value) return;
+      let nextRoleIds = selectedRoleIds.value;
+      if (teacherAssignMode.value) {
+        const lockedIds = (roles.data.value ?? [])
+          .filter(
+            (opt) =>
+              opt.is_enabled &&
+              lockedNonTeacherRoles.value.some((bound) => bound.code === opt.code),
+          )
+          .map((opt) => opt.id);
+        if (teacherGrantChecked.value) {
+          if (!teacherRoleOption.value) return;
+          nextRoleIds = [...new Set([...lockedIds, teacherRoleOption.value.id])];
+        } else if (lockedIds.length > 0) {
+          nextRoleIds = lockedIds;
+        } else if (userRoleOption.value) {
+          nextRoleIds = [userRoleOption.value.id];
+        } else {
+          return;
+        }
+      }
+      if (!nextRoleIds.length) return;
+      if (!(await run(() => replaceUserRoles(row.id, nextRoleIds, client)))) return;
     } else if (row && canUpdate(row)) {
       const resetToDefault = action === 'password' && resetMode.value === 'owner_default';
       if (action === 'password' && !resetToDefault && !newPassword.value) return;
@@ -221,6 +272,10 @@ export function useAdminUsers() {
     roleOptions,
     roleSelectionComplete,
     selectedRoleIds,
+    teacherAssignMode,
+    teacherGrantChecked,
+    lockedNonTeacherRoles,
+    teacherRevokeFallsBackToUser,
     nickname,
     newPassword,
     resetMode,

@@ -64,8 +64,56 @@ export function isAdmin(user: AuthUser | null): boolean {
   return !!user?.roles.some((role) => (typeof role === 'string' ? role : role.code) === 'admin');
 }
 
+export function isProblemEditor(user: AuthUser | null): boolean {
+  return !!user?.roles.some(
+    (role) => (typeof role === 'string' ? role : role.code) === 'problem_editor',
+  );
+}
+
+export function isTeacher(user: AuthUser | null): boolean {
+  return !!user?.roles.some((role) => (typeof role === 'string' ? role : role.code) === 'teacher');
+}
+
 export function hasAdminPermission(user: AuthUser | null, permission: string): boolean {
   return !!user && (user.perms.includes(permission) || isSysadmin(user));
+}
+
+export function isTeacherOnlyAssigner(user: AuthUser | null): boolean {
+  return (
+    hasAdminPermission(user, 'role:assign') &&
+    !isSysadmin(user) &&
+    !isAdmin(user) &&
+    isTeacher(user)
+  );
+}
+
+export function canModifyUser(
+  actor: AuthUser | null,
+  target: {
+    id?: number;
+    roles?: readonly (string | { code: string })[];
+    max_role_rank?: number;
+    can_update?: boolean;
+  },
+): boolean {
+  if (!hasAdminPermission(actor, 'user:update') || !actor) return false;
+  if (typeof target.can_update === 'boolean') return target.can_update;
+  const actorRank = maxRoleRank(actor.roles);
+  const targetRank =
+    typeof target.max_role_rank === 'number' ? target.max_role_rank : maxRoleRank(target.roles);
+  if (actorRank < targetRank) return false;
+  if (actorRank >= 4 || (target.id !== undefined && actor.id === target.id)) return true;
+
+  const actorIsEditor = isProblemEditor(actor);
+  const actorIsTeacher = isTeacher(actor);
+  const targetCodes = (target.roles ?? []).map((role) =>
+    typeof role === 'string' ? role : role.code,
+  );
+  const targetIsTeacher = targetCodes.includes('teacher') || targetRank === 2;
+  const targetIsEditor = targetCodes.includes('problem_editor') || targetRank === 3;
+  if (actorIsEditor && !actorIsTeacher && targetIsTeacher) return false;
+  if (actorIsTeacher && !actorIsEditor && targetIsEditor) return false;
+  return true;
 }
 
 export function canOpenAdminPage(user: AuthUser | null, page: AdminPage): boolean {

@@ -9,6 +9,7 @@ use rhenium_auth::{
 };
 use rhenium_core::{ErrorCode, RequestContext, UserId};
 use rhenium_infra::cache::CacheClient;
+use rhenium_user::admin::dto::AdminUserDto;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -306,12 +307,7 @@ async fn user_edits_enforce_the_entire_role_hierarchy(pool: PgPool) -> TestResul
     .await?;
     state
         .grant(
-            &[
-                role::PROBLEM_EDITOR,
-                role::COLLABORATOR,
-                role::USER,
-                "custom",
-            ],
+            &[role::COLLABORATOR, role::USER, "custom"],
             perm::USER_UPDATE,
         )
         .await?;
@@ -345,7 +341,7 @@ async fn user_edits_enforce_the_entire_role_hierarchy(pool: PgPool) -> TestResul
     };
     for (actor_rank, actor) in accounts.iter().enumerate() {
         for (target_rank, target) in accounts.iter().enumerate() {
-            if actor_rank >= target_rank {
+            if actor_rank >= target_rank && (actor_rank, target_rank) != (3, 2) {
                 let edited = update_user(&app, actor, target).await?;
                 assert_eq!(edited["max_role_rank"], target_rank);
             } else {
@@ -363,6 +359,11 @@ async fn user_edits_enforce_the_entire_role_hierarchy(pool: PgPool) -> TestResul
     let limited_actor = state
         .account("rank_limited", &[role::TEACHER, role::PROBLEM_EDITOR])
         .await?;
+    update_user(&app, &limited_actor, teacher).await?;
+    update_user(&app, &limited_actor, &accounts[3]).await?;
+    update_user(&app, &accounts[3], &accounts[3]).await?;
+    reject_edit(&accounts[3], &limited_actor, StatusCode::FORBIDDEN).await?;
+    reject_edit(teacher, teacher, StatusCode::BAD_REQUEST).await?;
     for (actor, target) in [
         (&custom, &accounts[1]),
         (&observer, &custom),
@@ -397,8 +398,141 @@ async fn user_edits_enforce_the_entire_role_hierarchy(pool: PgPool) -> TestResul
     assert_eq!(updated["roles"][0]["code"], role::USER);
     let public = get(&app, &format!("/api/users/{}", multi.id), teacher).await?;
     assert!(public.get("max_role_rank").is_none());
+    assert!(public.get("can_update").is_none());
     assert_eq!(public["roles"], updated["roles"]);
     reject_edit(owner, owner, StatusCode::BAD_REQUEST).await?;
+    sqlx::query("UPDATE role SET is_enabled = (code = 'problem_editor') WHERE code IN ('problem_editor', 'teacher')")
+        .execute(&state.pool)
+        .await?;
+    reject_edit(&accounts[3], teacher, StatusCode::FORBIDDEN).await?;
+    Ok(())
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires isolated PostgreSQL via DATABASE_URL and Redis via RHENIUM_ITEM58_REDIS_URL"]
+async fn account_edit_eligibility_matches_put_for_hidden_role_bindings(pool: PgPool) -> TestResult {
+    let state = State::new(pool, 4).await?;
+    let app = state.router();
+    let editor = state.account("edit_actor", &[role::PROBLEM_EDITOR]).await?;
+    let dual = state
+        .account("edit_dual", &[role::PROBLEM_EDITOR, role::TEACHER])
+        .await?;
+    let mixed = state
+        .account("edit_target_mixed", &[role::PROBLEM_EDITOR, role::TEACHER])
+        .await?;
+    let plain = state
+        .account("edit_target_plain", &[role::PROBLEM_EDITOR])
+        .await?;
+    let ordinary = state.account("edit_target_user", &[role::USER]).await?;
+    sqlx::query("INSERT INTO role (name, code) VALUES ('Observer', 'observer')")
+        .execute(&state.pool)
+        .await?;
+    state.grant(&["observer"], perm::USER_VIEW_ALL).await?;
+    let observer = state.account("edit_observer", &["observer"]).await?;
+
+    sqlx::query("UPDATE role SET is_enabled = FALSE WHERE code = 'teacher'")
+        .execute(&state.pool)
+        .await?;
+    let uri = "/api/admin/users?keyword=edit_target_";
+    let page = get(&app, uri, &editor).await?;
+    let rows: Vec<AdminUserDto> = serde_json::from_value(page["items"].clone())?;
+    for (target, allowed) in [(&mixed, false), (&plain, true)] {
+        let row = rows
+            .iter()
+            .find(|row| row.id == target.id)
+            .ok_or("missing editor target")?;
+        assert_eq!(row.roles.len(), 1);
+        assert_eq!(row.roles[0].code, role::PROBLEM_EDITOR);
+        assert_eq!(row.max_role_rank, 3);
+        assert_eq!(row.can_update, allowed);
+    }
+    assert_no_mutation(
+        &state,
+        &app,
+        &editor,
+        &mixed,
+        "",
+        json!({"nickname": "Forbidden edit"}),
+        StatusCode::FORBIDDEN,
+    )
+    .await?;
+    assert_eq!(
+        update_user(&app, &editor, &plain).await?["can_update"],
+        true
+    );
+    let page = get(&app, uri, &observer).await?;
+    let rows: Vec<AdminUserDto> = serde_json::from_value(page["items"].clone())?;
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| !row.can_update));
+    assert_no_mutation(
+        &state,
+        &app,
+        &observer,
+        &ordinary,
+        "",
+        json!({"nickname": "Forbidden edit"}),
+        StatusCode::FORBIDDEN,
+    )
+    .await?;
+
+    // Role availability is global. Re-enable teacher so the caller can hold both effective roles.
+    sqlx::query("UPDATE role SET is_enabled = TRUE WHERE code = 'teacher'")
+        .execute(&state.pool)
+        .await?;
+    let page = get(&app, uri, &dual).await?;
+    let rows: Vec<AdminUserDto> = serde_json::from_value(page["items"].clone())?;
+    let row = rows
+        .iter()
+        .find(|row| row.id == mixed.id)
+        .ok_or("missing mixed target")?;
+    assert_eq!(row.max_role_rank, 3);
+    assert!(row.can_update);
+    assert_eq!(update_user(&app, &dual, &mixed).await?["can_update"], true);
+    Ok(())
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires isolated PostgreSQL via DATABASE_URL and Redis via RHENIUM_ITEM58_REDIS_URL"]
+async fn account_create_and_import_report_caller_edit_eligibility(pool: PgPool) -> TestResult {
+    let state = State::new(pool, 5).await?;
+    let app = state.router();
+    sqlx::query("INSERT INTO role (name, code) VALUES ('Creator', 'creator')")
+        .execute(&state.pool)
+        .await?;
+    state.grant(&["creator"], perm::USER_CREATE).await?;
+    let creator = state.account("create_limited", &["creator"]).await?;
+    let editor = state
+        .account("create_editor", &[role::PROBLEM_EDITOR])
+        .await?;
+    for (actor, suffix, allowed) in [(&creator, "limited", false), (&editor, "editor", true)] {
+        let created = request(
+            &app,
+            Method::POST,
+            "/api/admin/users",
+            Some(actor),
+            json!({"username": format!("new_{suffix}"), "password":"Fixture!Pass42"}),
+            StatusCode::CREATED,
+        )
+        .await?;
+        let imported = request(
+            &app,
+            Method::POST,
+            "/api/admin/users/import",
+            Some(actor),
+            json!({"initial_password_mode":"MANUAL_PER_ROW", "items":[
+                {"username": format!("import_{suffix}"), "password":"Fixture!Pass42"}
+            ]}),
+            StatusCode::CREATED,
+        )
+        .await?;
+        for result in [created, imported["items"][0]["user"].clone()] {
+            let user: AdminUserDto = serde_json::from_value(result)?;
+            assert_eq!(user.can_update, allowed);
+            assert_eq!(user.max_role_rank, 0);
+            assert_eq!(user.roles.len(), 1);
+            assert_eq!(user.roles[0].code, role::USER);
+        }
+    }
     Ok(())
 }
 
@@ -409,11 +543,24 @@ async fn role_assignment_requires_permission_and_an_enabled_management_role(
 ) -> TestResult {
     let state = State::new(pool, 3).await?;
     let app = state.router();
-    state.grant(&[role::TEACHER], perm::ROLE_ASSIGN).await?;
     let owner = state.account("assign_owner", &[role::SYSADMIN]).await?;
     let admin = state.account("assign_admin", &[role::ADMIN]).await?;
     let teacher = state.account("assign_teacher", &[role::TEACHER]).await?;
+    let editor = state
+        .account("assign_editor", &[role::PROBLEM_EDITOR])
+        .await?;
     let user = state.account("assign_user", &[role::USER]).await?;
+    let promote = state.account("assign_promote", &[role::USER]).await?;
+    let demote = state
+        .account("assign_demote", &[role::TEACHER, role::USER])
+        .await?;
+    let fallback = state.account("assign_fallback", &[role::TEACHER]).await?;
+    sqlx::query("INSERT INTO role (name, code) VALUES ('Custom', 'custom')")
+        .execute(&state.pool)
+        .await?;
+    let unknown = state
+        .account("assign_unknown", &[role::USER, "custom"])
+        .await?;
     let multi = state
         .account("assign_multi", &[role::USER, role::ADMIN])
         .await?;
@@ -429,13 +576,21 @@ async fn role_assignment_requires_permission_and_an_enabled_management_role(
             .fetch_one(&state.pool)
     };
     let user_role = json!({"role_ids": [role_ids(role::USER).await?]});
+    let teacher_role = json!({"role_ids": [role_ids(role::TEACHER).await?]});
+    let teacher_and_user = json!({"role_ids": [
+        role_ids(role::TEACHER).await?, role_ids(role::USER).await?, role_ids(role::TEACHER).await?
+    ]});
     let admin_role = json!({"role_ids": [role_ids(role::ADMIN).await?]});
     let sysadmin_role = json!({"role_ids": [role_ids(role::SYSADMIN).await?]});
     let reject_assignment = |actor, target, payload, status| {
         assert_no_mutation(&state, &app, actor, target, "/roles", payload, status)
     };
     for (actor, target, roles) in [
-        (&teacher, &user, &user_role),
+        (&teacher, &user, &teacher_role),
+        (&teacher, &editor, &teacher_and_user),
+        (&teacher, &unknown, &teacher_and_user),
+        (&teacher, &teacher, &teacher_role),
+        (&editor, &user, &teacher_and_user),
         (&admin, &admin, &user_role),
         (&admin, &multi, &user_role),
         (&admin, &owner, &user_role),
@@ -444,6 +599,43 @@ async fn role_assignment_requires_permission_and_an_enabled_management_role(
     ] {
         reject_assignment(actor, target, roles.clone(), StatusCode::FORBIDDEN).await?;
     }
+    let self_edit = request(
+        &app,
+        Method::PUT,
+        &format!("/api/admin/users/{}/roles", teacher.id),
+        Some(&teacher),
+        json!({"role_ids":[]}),
+        StatusCode::FORBIDDEN,
+    )
+    .await?;
+    assert_eq!(self_edit["message"], "不能修改自己的角色");
+    state
+        .grant(&[role::PROBLEM_EDITOR], perm::ROLE_ASSIGN)
+        .await?;
+    reject_assignment(
+        &editor,
+        &user,
+        teacher_and_user.clone(),
+        StatusCode::FORBIDDEN,
+    )
+    .await?;
+    sqlx::query("UPDATE role SET is_enabled = FALSE WHERE code = 'problem_editor'")
+        .execute(&state.pool)
+        .await?;
+    reject_assignment(
+        &teacher,
+        &editor,
+        teacher_and_user.clone(),
+        StatusCode::FORBIDDEN,
+    )
+    .await?;
+    reject_assignment(
+        &teacher,
+        &user,
+        json!({"role_ids": [role_ids(role::PROBLEM_EDITOR).await?]}),
+        StatusCode::FORBIDDEN,
+    )
+    .await?;
     // Account protection follows the binding even when its role is disabled.
     sqlx::query("UPDATE role SET is_enabled = FALSE WHERE code = 'sysadmin'")
         .execute(&state.pool)
@@ -466,7 +658,7 @@ async fn role_assignment_requires_permission_and_an_enabled_management_role(
     reject_assignment(
         &protected,
         &teacher,
-        user_role.clone(),
+        teacher_and_user.clone(),
         StatusCode::FORBIDDEN,
     )
     .await?;
@@ -484,6 +676,30 @@ async fn role_assignment_requires_permission_and_an_enabled_management_role(
         assert!(state.sessions.get_session(&target.token).await?.is_none());
     }
     reject_assignment(&owner, &owner, user_role.clone(), StatusCode::BAD_REQUEST).await?;
+    for (target, roles, expected) in [
+        (&promote, teacher_and_user, vec![role::TEACHER, role::USER]),
+        (&demote, user_role.clone(), vec![role::USER]),
+        (&fallback, user_role.clone(), vec![role::USER]),
+    ] {
+        let uri = format!("/api/admin/users/{}/roles", target.id);
+        let updated = request(
+            &app,
+            Method::PUT,
+            &uri,
+            Some(&teacher),
+            roles,
+            StatusCode::OK,
+        )
+        .await?;
+        let codes = updated
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|badge| badge["code"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(codes, expected);
+        assert!(state.sessions.get_session(&target.token).await?.is_none());
+    }
     sqlx::query("UPDATE permission SET is_enabled = FALSE WHERE code = 'role:assign'")
         .execute(&state.pool)
         .await?;

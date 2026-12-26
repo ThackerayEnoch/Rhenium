@@ -1,4 +1,5 @@
-use rhenium_auth::PasswordPolicyConfig;
+use rhenium_auth::{perm, role, AuthSession, PasswordPolicyConfig};
+use rhenium_core::UserId;
 use rhenium_user::{admin::import, ip_policy::parse_ip_batch, rbac};
 
 #[test]
@@ -47,20 +48,142 @@ fn batch_username_duplicate_detection_is_case_and_whitespace_normalized() {
     assert!(import::duplicate_username(&["alice".to_owned(), "bob".to_owned()]).is_none());
 }
 
-#[test]
-fn role_assignment_requires_management_role_and_respects_protected_roles() {
-    let admin = ["admin".to_owned()];
-    let sysadmin = ["sysadmin".to_owned()];
-    let user = ["user".to_owned()];
-    let teacher = ["teacher".to_owned()];
-    assert!(!rbac::can_manage_role_set(false, false, &user, &teacher));
-    assert!(rbac::can_manage_role_set(false, true, &user, &teacher));
-    for protected in [&admin, &sysadmin] {
-        assert!(!rbac::can_manage_role_set(false, true, &user, protected));
-        assert!(!rbac::can_manage_role_set(false, true, protected, &user));
-        assert!(rbac::can_manage_role_set(true, false, &user, protected));
-        assert!(rbac::can_manage_role_set(true, false, protected, &user));
+fn assignment_actor(user_id: UserId, roles: &[&str], has_permission: bool) -> AuthSession {
+    AuthSession {
+        user_id,
+        username: "actor".into(),
+        roles: roles.iter().map(|code| (*code).into()).collect(),
+        perms: if has_permission {
+            vec![perm::ROLE_ASSIGN.into()]
+        } else {
+            Vec::new()
+        },
+        login_ip: None,
+        login_at: None,
     }
+}
+
+#[test]
+fn role_assignment_checks_each_actor_role_against_current_and_requested_ranks() {
+    let codes = [
+        role::USER,
+        role::COLLABORATOR,
+        role::TEACHER,
+        role::PROBLEM_EDITOR,
+        role::ADMIN,
+        role::SYSADMIN,
+    ];
+    let target = UserId::new(2).unwrap();
+    for (actor_rank, actor_role) in codes.iter().enumerate() {
+        let actor = assignment_actor(UserId::new(1).unwrap(), &[*actor_role], true);
+        for (current_rank, current) in codes.iter().enumerate() {
+            for (requested_rank, requested) in codes.iter().enumerate() {
+                let expected = match actor_rank {
+                    5 => true,
+                    4 => current_rank.max(requested_rank) <= 3,
+                    2 => {
+                        (current_rank == requested_rank && current_rank <= 2)
+                            || (current_rank == 2 && requested_rank == 0)
+                    }
+                    _ => false,
+                };
+                assert_eq!(
+                    rbac::can_manage_role_set(
+                        &actor,
+                        target,
+                        &[(*current).into()],
+                        &[(*requested).into()]
+                    ),
+                    expected,
+                    "{actor_role} changing {current} to {requested}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn teacher_assignment_only_changes_teacher_membership_as_a_set() {
+    let target = UserId::new(2).unwrap();
+    for actor_roles in [
+        vec![role::TEACHER],
+        vec![role::TEACHER, role::COLLABORATOR],
+        vec![role::TEACHER, role::PROBLEM_EDITOR],
+    ] {
+        let teacher = assignment_actor(UserId::new(1).unwrap(), &actor_roles, true);
+        for (current, requested, expected) in [
+            (vec!["user"], vec!["teacher", "user", "teacher"], true),
+            (vec!["teacher", "user"], vec!["user", "teacher"], true),
+            (vec!["teacher", "collaborator"], vec!["collaborator"], true),
+            (vec!["teacher"], vec!["user"], true),
+            (vec!["teacher"], vec![], false),
+            (vec!["user"], vec!["teacher"], false),
+            (vec!["user"], vec!["teacher", "collaborator"], false),
+            (
+                vec!["teacher", "collaborator"],
+                vec!["collaborator", "user"],
+                false,
+            ),
+            (
+                vec!["user", "problem_editor"],
+                vec!["user", "teacher"],
+                false,
+            ),
+            (
+                vec!["user", "unknown"],
+                vec!["teacher", "user", "unknown"],
+                false,
+            ),
+            (vec!["user"], vec!["user", "teacher", "unknown"], false),
+        ] {
+            let current: Vec<_> = current.into_iter().map(str::to_owned).collect();
+            let requested: Vec<_> = requested.into_iter().map(str::to_owned).collect();
+            assert_eq!(
+                rbac::can_manage_role_set(&teacher, target, &current, &requested),
+                expected,
+                "{actor_roles:?} changing {current:?} to {requested:?}"
+            );
+            assert!(!rbac::can_manage_role_set(
+                &teacher,
+                teacher.user_id,
+                &current,
+                &requested
+            ));
+        }
+    }
+}
+
+#[test]
+fn assignment_requires_permission_and_prefers_privileged_roles_for_multi_role_actors() {
+    let target = UserId::new(2).unwrap();
+    let actor_id = UserId::new(1).unwrap();
+    let user = [role::USER.into()];
+    let editor = [role::PROBLEM_EDITOR.into()];
+    let admin = [role::ADMIN.into()];
+    for role_code in [role::TEACHER, role::ADMIN] {
+        let without_permission = assignment_actor(actor_id, &[role_code], false);
+        assert!(!rbac::can_manage_role_set(
+            &without_permission,
+            target,
+            &user,
+            &user
+        ));
+    }
+    let elevated_teacher = assignment_actor(actor_id, &[role::TEACHER, role::ADMIN], true);
+    assert!(rbac::can_manage_role_set(
+        &elevated_teacher,
+        target,
+        &user,
+        &editor
+    ));
+    assert!(!rbac::can_manage_role_set(
+        &elevated_teacher,
+        target,
+        &admin,
+        &user
+    ));
+    let sysadmin = assignment_actor(actor_id, &[role::TEACHER, role::SYSADMIN], false);
+    assert!(rbac::can_manage_role_set(&sysadmin, target, &user, &admin));
 }
 
 #[test]

@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
+import Badge from 'primevue/badge';
 import Button from 'primevue/button';
 import ProgressBar from 'primevue/progressbar';
 import ProgressSpinner from 'primevue/progressspinner';
+import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
-import type { ContestLineupEntry } from '@/features/contests/api';
+import { listClarifications, type ContestLineupEntry } from '@/features/contests/api';
 import { useContest } from '@/features/contests/contest';
+import { useContestResource } from '@/features/contests/resource';
 import { useContestStatistics } from '@/features/problems/statistics';
 import AccessDenied from '../../components/AccessDenied.vue';
 import VerdictStatisticsCard from '../../components/VerdictStatisticsCard.vue';
@@ -27,6 +30,7 @@ import {
 
 const route = useRoute();
 const notify = useNotify();
+const client = useApiClient();
 const {
   data: homework,
   id,
@@ -56,6 +60,21 @@ const selectedTab = computed(
 );
 const statisticsContestId = computed(() =>
   selectedTab.value === 'problems' && openContent.value && !offerJoin.value ? id.value : undefined,
+);
+const unreadClarificationKey = computed(() =>
+  homework.value?.can_manage && openContent.value ? homework.value.id : undefined,
+);
+const staffClarifications = useContestResource(
+  unreadClarificationKey,
+  () => {
+    const contestId = unreadClarificationKey.value;
+    if (contestId === undefined) return undefined;
+    return listClarifications(contestId, {}, client);
+  },
+  30000,
+);
+const adminUnreadClarifications = computed(() =>
+  (staffClarifications.data.value ?? []).reduce((sum, item) => sum + item.admin_unread_count, 0),
 );
 const inspectedProblem = ref<ContestLineupEntry>();
 watch(statisticsContestId, () => (inspectedProblem.value = undefined), { flush: 'sync' });
@@ -369,7 +388,7 @@ function getProgressBarColor(accuracy: number) {
             :class="{
               'text-blue-500 border-b-2 border-blue-500': selectedTab === 'clarifications',
             }"
-            class="hover:border-b-2 hover:border-blue-500 hover:text-blue-500"
+            class="inline-flex items-center gap-1.5 hover:border-b-2 hover:border-blue-500 hover:text-blue-500"
           >
             <svg
               class="w-5 h-5 inline-block"
@@ -385,7 +404,13 @@ function getProgressBarColor(accuracy: number) {
                 d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z"
               />
             </svg>
-            答疑
+            <span>答疑</span>
+            <Badge
+              v-if="homework.can_manage && adminUnreadClarifications > 0"
+              :value="adminUnreadClarifications"
+              severity="warn"
+              size="small"
+            />
           </RouterLink>
         </div>
       </div>
@@ -463,6 +488,7 @@ function getProgressBarColor(accuracy: number) {
               v-else-if="selectedTab === 'clarifications'"
               :key="homework.id"
               :contest="homework"
+              @activity="staffClarifications.reload()"
             />
           </template>
           <p v-else role="status">

@@ -106,6 +106,30 @@ pub(crate) fn max_role_rank(roles: &[String]) -> u8 {
     roles.iter().map(|code| role_rank(code)).max().unwrap_or(0)
 }
 
+pub(crate) fn can_modify_user_info(
+    actor_id: UserId,
+    target_id: UserId,
+    actor_roles: &[String],
+    target_roles: &[String],
+) -> bool {
+    use rhenium_auth::role;
+
+    let actor_rank = max_role_rank(actor_roles);
+    if actor_rank < max_role_rank(target_roles) {
+        return false;
+    }
+    if actor_rank >= 4 || actor_id == target_id {
+        return true;
+    }
+    let is_editor = actor_roles.iter().any(|code| code == role::PROBLEM_EDITOR);
+    let is_teacher = actor_roles.iter().any(|code| code == role::TEACHER);
+    match (is_editor, is_teacher) {
+        (true, false) => !target_roles.iter().any(|code| code == role::TEACHER),
+        (false, true) => !target_roles.iter().any(|code| code == role::PROBLEM_EDITOR),
+        _ => true,
+    }
+}
+
 pub fn validate_nickname(raw: &str) -> AppResult<String> {
     let text = raw.trim();
     if !(2..=32).contains(&text.chars().count()) || text.chars().any(char::is_control) {
@@ -294,6 +318,10 @@ mod dto_tests;
 #[cfg(test)]
 #[path = "sysadmin_lock_tests.rs"]
 mod sysadmin_lock_tests;
+
+#[cfg(test)]
+#[path = "user_info_policy_tests.rs"]
+mod user_info_policy_tests;
 
 #[cfg(test)]
 mod admin_behavior_tests {

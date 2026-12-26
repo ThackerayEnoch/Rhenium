@@ -16,7 +16,7 @@ pub use dto::{RejudgeRequest, RejudgeResponse, RejudgeScope};
     security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = RejudgeScope,
     responses(
         (status = 200, description = "Rejudge batch dispatch outcome", body = ApiResponse<RejudgeResponse>),
-        (status = 400, description = "Invalid scope or batch too large"),
+        (status = 400, description = "Invalid scope, batch too large, or submission language no longer exists"),
         (status = 401, description = "Authentication required"),
         (status = 403, description = "Rejudge permission or scope access denied"),
         (status = 404, description = "Submission, scope resource or enabled testcase missing"),

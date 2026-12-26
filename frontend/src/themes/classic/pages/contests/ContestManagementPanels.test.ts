@@ -289,9 +289,12 @@ it('shows clarifications tab for managers and lets staff view, reply, and close 
     throw new Error(`Unexpected request: ${request.method} ${pathname}`);
   });
 
-  // Verify HomeworkDetail exposes the Clarifications tab to managers
+  // Verify HomeworkDetail exposes the Clarifications tab with unread admin badge to managers
   const shell = await mountWithAuth('/contests/7', ['contest:update:all'], () => h(HomeworkDetail));
-  await vi.waitFor(() => expect(shell.container.textContent).toContain('答疑'));
+  await vi.waitFor(() => {
+    expect(shell.container.textContent).toContain('答疑');
+    expect(shell.container.querySelector('.p-badge')?.textContent?.trim()).toBe('1');
+  });
   app?.unmount();
   root?.remove();
 

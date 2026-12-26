@@ -1680,6 +1680,8 @@ export interface components {
     };
     AdminUserDto: {
       avatar_url?: string | null;
+      /** @description Whether the caller may edit this account under the current permissions and role bindings. */
+      can_update: boolean;
       created_at: components['schemas']['UtcDateTime'];
       email?: string | null;
       expire_at?: null | components['schemas']['UtcDateTime'];
@@ -1771,6 +1773,8 @@ export interface components {
       code: components['schemas']['ErrorCode'];
       data?: {
         avatar_url?: string | null;
+        /** @description Whether the caller may edit this account under the current permissions and role bindings. */
+        can_update: boolean;
         created_at: components['schemas']['UtcDateTime'];
         email?: string | null;
         expire_at?: null | components['schemas']['UtcDateTime'];
@@ -2236,6 +2240,8 @@ export interface components {
       data?: {
         items: {
           avatar_url?: string | null;
+          /** @description Whether the caller may edit this account under the current permissions and role bindings. */
+          can_update: boolean;
           created_at: components['schemas']['UtcDateTime'];
           email?: string | null;
           expire_at?: null | components['schemas']['UtcDateTime'];
@@ -6023,7 +6029,7 @@ export interface operations {
           'application/json': components['schemas']['ApiResponse_RejudgeResponse'];
         };
       };
-      /** @description Invalid scope or batch too large */
+      /** @description Invalid scope, batch too large, or submission language no longer exists */
       400: {
         headers: {
           [name: string]: unknown;
@@ -6565,7 +6571,7 @@ export interface operations {
           'application/json': components['schemas']['EmptyResponse'];
         };
       };
-      /** @description Requires user:update and role hierarchy authorization */
+      /** @description Requires user:update and authorization under account role edit rules */
       403: {
         headers: {
           [name: string]: unknown;
@@ -6684,6 +6690,42 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_Vec_RoleBadgeDto'];
+        };
+      };
+      /** @description Invalid role set or last active system administrator */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Requires role:assign and authorization for the requested role change */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Target user not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };

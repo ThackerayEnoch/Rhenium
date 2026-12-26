@@ -25,6 +25,7 @@ const row: AdminUser = {
   profile: {},
   roles: [{ code: 'student', name: '学生' }],
   max_role_rank: 0,
+  can_update: true,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
 };
@@ -343,61 +344,164 @@ function rowControls(page: HTMLElement, username: string) {
   if (!tr) throw new Error(`Missing row for ${username}`);
   return {
     canEdit: !!tr.querySelector('[aria-label="编辑昵称"]'),
+    canResetPassword: !!tr.querySelector('[aria-label="重设密码"]'),
+    canToggleStatus: Array.from(tr.querySelectorAll('button')).some((btn) =>
+      ['启用', '禁用'].includes(btn.textContent?.trim() ?? ''),
+    ),
     canAssign: !!tr.querySelector('[aria-label="设置用户组"]'),
   };
 }
 
+function withServerCanUpdate(rows: AdminUser[], allowedIds: number[]): AdminUser[] {
+  const allowed = new Set(allowedIds);
+  return rows.map((item) => ({ ...item, can_update: allowed.has(item.id) }));
+}
+
 it('mirrors backend role hierarchy on edit and role-assign controls including disabled high-rank bindings', async () => {
+  let currentRows: AdminUser[] = [];
   fetchResponse.mockImplementation(async (request) => {
     const { pathname } = new URL(request.url, 'http://localhost');
     if (pathname === '/api/admin/users')
-      return response({ items: hierarchyRows, total: hierarchyRows.length });
+      return response({ items: currentRows, total: currentRows.length });
     throw new Error(`Unexpected request: ${pathname}`);
   });
 
-  // 1. teacher (rank 2) even with custom role:assign cannot edit rank > 2 or disabled-high-rank, and never sees role assign
+  // 1. teacher (rank 2) with role:assign can edit/assign rank <= 2 (except self assign), cannot edit/assign rank > 2 or disabled-high-rank
+  currentRows = withServerCanUpdate(hierarchyRows, [21, 22, 23]);
   const teacherView = await mountUserList(
     ['teacher'],
     ['user:view:all', 'user:update', 'role:view', 'role:assign'],
     'u_user',
   );
-  expect(rowControls(teacherView.page, 'u_user')).toEqual({ canEdit: true, canAssign: false });
-  expect(rowControls(teacherView.page, 'u_unknown')).toEqual({ canEdit: true, canAssign: false });
-  expect(rowControls(teacherView.page, 'u_teacher')).toEqual({ canEdit: true, canAssign: false });
-  expect(rowControls(teacherView.page, 'u_editor')).toEqual({ canEdit: false, canAssign: false });
-  expect(rowControls(teacherView.page, 'u_disabled_editor')).toEqual({
+  expect(rowControls(teacherView.page, 'u_user')).toMatchObject({ canEdit: true, canAssign: true });
+  expect(rowControls(teacherView.page, 'u_unknown')).toMatchObject({
+    canEdit: true,
+    canAssign: true,
+  });
+  expect(rowControls(teacherView.page, 'u_teacher')).toMatchObject({
+    canEdit: true,
+    canAssign: true,
+  });
+  expect(rowControls(teacherView.page, 'u_editor')).toMatchObject({
     canEdit: false,
     canAssign: false,
   });
-  expect(rowControls(teacherView.page, 'u_admin')).toEqual({ canEdit: false, canAssign: false });
-  expect(rowControls(teacherView.page, 'u_sysadmin')).toEqual({ canEdit: false, canAssign: false });
+  expect(rowControls(teacherView.page, 'u_disabled_editor')).toMatchObject({
+    canEdit: false,
+    canAssign: false,
+  });
+  expect(rowControls(teacherView.page, 'u_admin')).toMatchObject({
+    canEdit: false,
+    canAssign: false,
+  });
+  expect(rowControls(teacherView.page, 'u_sysadmin')).toMatchObject({
+    canEdit: false,
+    canAssign: false,
+  });
+  app?.unmount();
+  root?.remove();
+
+  // 1b. problem_editor (rank 3) has no role:assign, can edit user/peer editor, CANNOT edit teacher or mixed enabled-editor + disabled-teacher
+  const editorRows: AdminUser[] = [
+    ...withServerCanUpdate(hierarchyRows, [21, 22, 24, 25]),
+    {
+      ...row,
+      id: 29,
+      username: 'u_editor_plus_disabled_teacher',
+      roles: [{ code: 'problem_editor', name: '题目管理员' }],
+      max_role_rank: 3,
+      can_update: false,
+    },
+  ];
+  currentRows = editorRows;
+  const editorView = await mountUserList(
+    ['problem_editor'],
+    ['user:view:all', 'user:update', 'role:view', 'role:view:all'],
+    'u_user',
+  );
+  expect(rowControls(editorView.page, 'u_user')).toMatchObject({ canEdit: true, canAssign: false });
+  expect(rowControls(editorView.page, 'u_teacher')).toMatchObject({
+    canEdit: false,
+    canResetPassword: false,
+    canToggleStatus: false,
+    canAssign: false,
+  });
+  expect(rowControls(editorView.page, 'u_editor')).toEqual({
+    canEdit: true,
+    canResetPassword: true,
+    canToggleStatus: true,
+    canAssign: false,
+  });
+  expect(rowControls(editorView.page, 'u_editor_plus_disabled_teacher')).toEqual({
+    canEdit: false,
+    canResetPassword: false,
+    canToggleStatus: false,
+    canAssign: false,
+  });
+  expect(rowControls(editorView.page, 'u_admin')).toMatchObject({
+    canEdit: false,
+    canAssign: false,
+  });
+  app?.unmount();
+  root?.remove();
+
+  // 1c. dual-role [problem_editor, teacher] follows base hierarchy and can edit mixed target when server returns can_update: true
+  currentRows = [
+    {
+      ...row,
+      id: 29,
+      username: 'u_editor_plus_disabled_teacher',
+      roles: [{ code: 'problem_editor', name: '题目管理员' }],
+      max_role_rank: 3,
+      can_update: true,
+    },
+  ];
+  const dualView = await mountUserList(
+    ['problem_editor', 'teacher'],
+    ['user:view:all', 'user:update', 'role:view', 'role:view:all', 'role:assign'],
+    'u_editor_plus_disabled_teacher',
+  );
+  expect(rowControls(dualView.page, 'u_editor_plus_disabled_teacher')).toEqual({
+    canEdit: true,
+    canResetPassword: true,
+    canToggleStatus: true,
+    canAssign: false,
+  });
   app?.unmount();
   root?.remove();
 
   // 2. admin (rank 4) can edit <= 4 (including admin & disabled_admin), cannot edit sysadmin, and can assign ONLY rank < 4
+  currentRows = withServerCanUpdate(hierarchyRows, [21, 22, 23, 24, 25, 26, 27]);
   const adminView = await mountUserList(
     ['admin'],
     ['user:view:all', 'user:update', 'role:view', 'role:assign'],
     'u_user',
   );
-  expect(rowControls(adminView.page, 'u_editor')).toEqual({ canEdit: true, canAssign: true });
-  expect(rowControls(adminView.page, 'u_disabled_editor')).toEqual({
+  expect(rowControls(adminView.page, 'u_editor')).toMatchObject({ canEdit: true, canAssign: true });
+  expect(rowControls(adminView.page, 'u_disabled_editor')).toMatchObject({
     canEdit: true,
     canAssign: true,
   });
-  expect(rowControls(adminView.page, 'u_admin')).toEqual({ canEdit: true, canAssign: false });
-  expect(rowControls(adminView.page, 'u_disabled_admin')).toEqual({
+  expect(rowControls(adminView.page, 'u_admin')).toMatchObject({ canEdit: true, canAssign: false });
+  expect(rowControls(adminView.page, 'u_disabled_admin')).toMatchObject({
     canEdit: true,
     canAssign: false,
   });
-  expect(rowControls(adminView.page, 'u_sysadmin')).toEqual({ canEdit: false, canAssign: false });
+  expect(rowControls(adminView.page, 'u_sysadmin')).toMatchObject({
+    canEdit: false,
+    canAssign: false,
+  });
   app?.unmount();
   root?.remove();
 
   // 3. teacher without user:update sees zero edit buttons even on equal/lower rank
+  currentRows = withServerCanUpdate(hierarchyRows, []);
   const readOnlyTeacher = await mountUserList(['teacher'], ['user:view:all'], 'u_user');
-  expect(rowControls(readOnlyTeacher.page, 'u_user')).toEqual({ canEdit: false, canAssign: false });
-  expect(rowControls(readOnlyTeacher.page, 'u_teacher')).toEqual({
+  expect(rowControls(readOnlyTeacher.page, 'u_user')).toMatchObject({
+    canEdit: false,
+    canAssign: false,
+  });
+  expect(rowControls(readOnlyTeacher.page, 'u_teacher')).toMatchObject({
     canEdit: false,
     canAssign: false,
   });
@@ -405,7 +509,121 @@ it('mirrors backend role hierarchy on edit and role-assign controls including di
   root?.remove();
 
   // 4. sysadmin (rank 5) sees edit & role-assign on every row including sysadmin
+  currentRows = withServerCanUpdate(hierarchyRows, [21, 22, 23, 24, 25, 26, 27, 28]);
   const sysadminView = await mountUserList(['sysadmin'], ['user:view:all'], 'u_user');
-  expect(rowControls(sysadminView.page, 'u_sysadmin')).toEqual({ canEdit: true, canAssign: true });
-  expect(rowControls(sysadminView.page, 'u_admin')).toEqual({ canEdit: true, canAssign: true });
+  expect(rowControls(sysadminView.page, 'u_sysadmin')).toMatchObject({
+    canEdit: true,
+    canAssign: true,
+  });
+  expect(rowControls(sysadminView.page, 'u_admin')).toMatchObject({
+    canEdit: true,
+    canAssign: true,
+  });
+});
+
+it('blocks teacher self role assignment and scopes teacher toggle with user fallback on sole teacher revoke', async () => {
+  const savedRolePayloads: { path: string; body: unknown }[] = [];
+  const rows: AdminUser[] = [
+    {
+      ...row,
+      id: 8,
+      username: 'self_teacher',
+      roles: [{ code: 'teacher', name: '教师' }],
+      max_role_rank: 2,
+    },
+    {
+      ...row,
+      id: 31,
+      username: 'student_target',
+      roles: [{ code: 'user', name: '普通用户' }],
+      max_role_rank: 0,
+    },
+    {
+      ...row,
+      id: 32,
+      username: 'sole_teacher_target',
+      roles: [{ code: 'teacher', name: '教师' }],
+      max_role_rank: 2,
+    },
+  ];
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/admin/users' && request.method === 'GET') {
+      return response({ items: rows, total: rows.length });
+    }
+    if (pathname === '/api/admin/roles' && request.method === 'GET') {
+      return response([
+        { id: 1, code: 'user', name: '普通用户', is_enabled: true },
+        { id: 2, code: 'collaborator', name: '协作者', is_enabled: true },
+        { id: 3, code: 'teacher', name: '教师', is_enabled: true },
+      ]);
+    }
+    if (pathname.endsWith('/roles') && request.method === 'PUT') {
+      savedRolePayloads.push({ path: pathname, body: await request.json() });
+      return response(null);
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const { page } = await mountUserList(
+    ['teacher'],
+    ['user:view:all', 'user:update', 'role:view', 'role:assign'],
+    'self_teacher',
+  );
+
+  // Q1: teacher cannot assign roles to self (id === 8), while still able to edit self
+  expect(rowControls(page, 'self_teacher')).toMatchObject({ canEdit: true, canAssign: false });
+  expect(rowControls(page, 'student_target')).toMatchObject({ canEdit: true, canAssign: true });
+  expect(rowControls(page, 'sole_teacher_target')).toMatchObject({
+    canEdit: true,
+    canAssign: true,
+  });
+
+  // Grant teacher to student_target ([user] -> [user, teacher])
+  const studentRow = Array.from(page.querySelectorAll('tbody tr')).find((tr) =>
+    tr.textContent?.includes('student_target'),
+  );
+  if (!studentRow) throw new Error('Missing student_target row');
+  control(studentRow, '[aria-label="设置用户组"]').click();
+
+  const toggle1 = await vi.waitFor(() => {
+    const input = document.querySelector<HTMLInputElement>('#teacher-role-toggle');
+    if (!input || input.disabled) throw new Error('Teacher toggle not ready');
+    return input;
+  });
+  expect(toggle1.checked).toBe(false);
+  toggle1.click();
+  control(document, 'button[aria-label="确定"]').click();
+  await vi.waitFor(() => expect(savedRolePayloads).toHaveLength(1));
+  expect(savedRolePayloads[0]).toEqual({
+    path: '/api/admin/users/31/roles',
+    body: { role_ids: [1, 3] },
+  });
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+
+  // Revoke sole teacher on sole_teacher_target ([teacher] -> [user] fallback)
+  const teacherRow = Array.from(page.querySelectorAll('tbody tr')).find((tr) =>
+    tr.textContent?.includes('sole_teacher_target'),
+  );
+  if (!teacherRow) throw new Error('Missing sole_teacher_target row');
+  control(teacherRow, '[aria-label="设置用户组"]').click();
+
+  const toggle2 = await vi.waitFor(() => {
+    const input = document.querySelector<HTMLInputElement>('#teacher-role-toggle');
+    if (!input || input.disabled) throw new Error('Teacher toggle 2 not ready');
+    return input;
+  });
+  expect(toggle2.checked).toBe(true);
+  toggle2.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      '将自动为该用户保留普通用户（User）角色',
+    ),
+  );
+  control(document, 'button[aria-label="确定"]').click();
+  await vi.waitFor(() => expect(savedRolePayloads).toHaveLength(2));
+  expect(savedRolePayloads[1]).toEqual({
+    path: '/api/admin/users/32/roles',
+    body: { role_ids: [1] },
+  });
 });

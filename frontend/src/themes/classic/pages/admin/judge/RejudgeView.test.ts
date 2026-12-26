@@ -62,6 +62,9 @@ it('displays stuck submission preview and submits stuck rejudge scope after conf
     if (pathname === '/api/admin/contests') {
       return Response.json({ code: 'OK', data: { items: [], total: 0 } });
     }
+    if (pathname === '/api/admin/problems' || pathname === '/api/problems') {
+      return Response.json({ code: 'OK', data: { items: [], total: 0 } });
+    }
     if (pathname === '/api/admin/monitor/stuck-submissions') {
       return Response.json({
         code: 'OK',
@@ -88,6 +91,7 @@ it('displays stuck submission preview and submits stuck rejudge scope after conf
 
   const container = await mountRejudge([
     'judge:rejudge',
+    'problem:view:all',
     'problem:update:all',
     'contest:update:all',
     'monitor:view',
@@ -111,4 +115,83 @@ it('displays stuck submission preview and submits stuck rejudge scope after conf
 
   await vi.waitFor(() => expect(rejudgeBodies).toHaveLength(1));
   expect(rejudgeBodies[0]).toEqual({ scope: 'stuck', threshold_secs: 300 });
+});
+
+it('resolves display_id to internal problem_id via searchable problem selector before submitting rejudge', async () => {
+  const rejudgeBodies: unknown[] = [];
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/admin/contests') {
+      return Response.json({ code: 'OK', data: { items: [], total: 0 } });
+    }
+    if (pathname === '/api/admin/problems') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          items: [
+            {
+              id: 88,
+              display_id: '2522',
+              title: '经典区间求和',
+              difficulty: 1,
+              visibility: 1,
+              time_limit: 1000,
+              memory_limit: 262144,
+              created_at: '2026-12-26T00:00:00Z',
+              updated_at: '2026-12-26T00:00:00Z',
+            },
+          ],
+          total: 1,
+        },
+      });
+    }
+    if (pathname === '/api/admin/rejudge' && request.method === 'POST') {
+      rejudgeBodies.push(await request.json());
+      return Response.json({ code: 'OK', data: { total_count: 5, failed_count: 0 } });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const container = await mountRejudge(['judge:rejudge', 'problem:view:all', 'problem:update:all']);
+
+  const problemCombobox = await vi.waitFor(() => {
+    const el = container.querySelector<HTMLElement>('[role="combobox"][aria-label="选择题目"]');
+    const wrapper = el?.closest('.p-select');
+    if (!el || !wrapper || wrapper.querySelector('.p-select-loading-icon')) {
+      throw new Error('Problem combobox not ready');
+    }
+    return el;
+  });
+  problemCombobox.click();
+
+  const option = await vi.waitFor(() => {
+    const el = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) =>
+      item.textContent?.includes('展示 2522'),
+    );
+    if (!el) throw new Error('Missing display_id 2522 option');
+    return el;
+  });
+  option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  option.click();
+
+  const startBtn = await vi.waitFor(() => {
+    const btn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (el) => el.textContent?.trim() === '开始题目重判',
+    );
+    if (!btn || btn.disabled) throw new Error('Problem rejudge button still disabled');
+    return btn;
+  });
+  startBtn.click();
+
+  const confirmBtn = await vi.waitFor(() => {
+    const btn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (el) => el.textContent?.trim() === '确认重判',
+    );
+    if (!btn) throw new Error('Missing confirm rejudge button');
+    return btn;
+  });
+  confirmBtn.click();
+
+  await vi.waitFor(() => expect(rejudgeBodies).toHaveLength(1));
+  expect(rejudgeBodies[0]).toEqual({ scope: 'problem', problem_id: 88, include_contest: false });
 });

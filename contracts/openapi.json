@@ -2738,7 +2738,7 @@
             }
           },
           "400": {
-            "description": "Invalid scope or batch too large"
+            "description": "Invalid scope, batch too large, or submission language no longer exists"
           },
           "401": {
             "description": "Authentication required"
@@ -3597,7 +3597,7 @@
             }
           },
           "403": {
-            "description": "Requires user:update and role hierarchy authorization",
+            "description": "Requires user:update and authorization under account role edit rules",
             "content": {
               "application/json": {
                 "schema": {
@@ -3784,6 +3784,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_Vec_RoleBadgeDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid role set or last active system administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires role:assign and authorization for the requested role change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target user not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
                 }
               }
             }
@@ -6658,7 +6698,8 @@
           "created_at",
           "updated_at",
           "roles",
-          "max_role_rank"
+          "max_role_rank",
+          "can_update"
         ],
         "properties": {
           "avatar_url": {
@@ -6666,6 +6707,10 @@
               "string",
               "null"
             ]
+          },
+          "can_update": {
+            "type": "boolean",
+            "description": "Whether the caller may edit this account under the current permissions and role bindings."
           },
           "created_at": {
             "$ref": "#/components/schemas/UtcDateTime"
@@ -7054,7 +7099,8 @@
               "created_at",
               "updated_at",
               "roles",
-              "max_role_rank"
+              "max_role_rank",
+              "can_update"
             ],
             "properties": {
               "avatar_url": {
@@ -7062,6 +7108,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "can_update": {
+                "type": "boolean",
+                "description": "Whether the caller may edit this account under the current permissions and role bindings."
               },
               "created_at": {
                 "$ref": "#/components/schemas/UtcDateTime"
@@ -8984,7 +9034,8 @@
                     "created_at",
                     "updated_at",
                     "roles",
-                    "max_role_rank"
+                    "max_role_rank",
+                    "can_update"
                   ],
                   "properties": {
                     "avatar_url": {
@@ -8992,6 +9043,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "can_update": {
+                      "type": "boolean",
+                      "description": "Whether the caller may edit this account under the current permissions and role bindings."
                     },
                     "created_at": {
                       "$ref": "#/components/schemas/UtcDateTime"

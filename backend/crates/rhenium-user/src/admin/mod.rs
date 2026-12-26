@@ -48,7 +48,9 @@ pub async fn list_users(
     Query(query): Query<AdminUserListQuery>,
 ) -> AppResult<ApiResponse<PageData<dto::AdminUserDto>>> {
     PolicyGuard::require_permission(&actor, perm::USER_VIEW_ALL)?;
-    Ok(ApiResponse::ok(service::list_users(pool, query).await?))
+    Ok(ApiResponse::ok(
+        service::list_users(pool, actor, query).await?,
+    ))
 }
 
 #[utoipa::path(post, path = "/api/admin/users", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::AdminCreateUserRequest, responses((status = 201, body = ApiResponse<dto::AdminUserDto>)))]
@@ -108,7 +110,7 @@ pub async fn import_users(
         (status = 200, body = ApiResponse<dto::AdminUserDto>),
         (status = 400, body = EmptyResponse, description = "Invalid update or INITIAL_PASSWORD_MODE_UNAVAILABLE"),
         (status = 401, body = EmptyResponse, description = "Authentication required"),
-        (status = 403, body = EmptyResponse, description = "Requires user:update and role hierarchy authorization")
+        (status = 403, body = EmptyResponse, description = "Requires user:update and authorization under account role edit rules")
     ))]
 #[allow(clippy::too_many_arguments)]
 pub async fn update_user(

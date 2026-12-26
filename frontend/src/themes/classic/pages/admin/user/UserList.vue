@@ -10,6 +10,8 @@ import InputGroupAddon from 'primevue/inputgroupaddon';
 import InputText from 'primevue/inputtext';
 import MultiSelect from 'primevue/multiselect';
 import Skeleton from 'primevue/skeleton';
+import Tag from 'primevue/tag';
+import ToggleSwitch from 'primevue/toggleswitch';
 import vTooltip from 'primevue/tooltip';
 import { useAdminUsers } from '@/features/admin/users';
 import CustomToggleButton from './CustomToggleButton.vue';
@@ -36,6 +38,10 @@ const {
   roleOptions,
   roleSelectionComplete,
   selectedRoleIds,
+  teacherAssignMode,
+  teacherGrantChecked,
+  lockedNonTeacherRoles,
+  teacherRevokeFallsBackToUser,
   nickname,
   newPassword,
   resetMode,
@@ -323,36 +329,83 @@ function onPage(event: { page: number }) {
   <Dialog
     :visible="dialog === 'roles'"
     @update:visible="!$event && close()"
-    :style="{ width: '450px' }"
+    :style="{ width: '480px', maxWidth: '94vw' }"
+    :draggable="false"
     header="分配角色"
     :modal="true"
   >
-    <div class="p-fluid">
-      <div class="field grid mb-4">
-        <label class="col-fixed font-medium text-gray-600" style="width: 80px">用户</label>
-        <div class="col">
-          <div class="p-inputtext bg-gray-50 border-transparent">
-            {{ selectedUser?.nickname }}
-          </div>
+    <div class="space-y-4">
+      <div class="flex flex-col gap-1.5">
+        <label class="text-sm font-medium text-muted-color">目标用户</label>
+        <div
+          class="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 text-sm font-medium text-color dark:border-surface-700 dark:bg-surface-800/60"
+        >
+          {{ selectedUser?.nickname || selectedUser?.username }}
+          <span v-if="selectedUser?.username" class="ml-1.5 text-xs text-muted-color">
+            (@{{ selectedUser.username }})
+          </span>
         </div>
       </div>
-      <div class="field grid mb-4">
-        <label class="col-fixed font-medium text-gray-600" style="width: 80px">角色</label>
-        <div class="col">
-          <MultiSelect
-            v-model="selectedRoleIds"
-            :options="roleOptions"
-            option-label="name"
-            option-value="id"
-            placeholder="选择角色"
-            class="w-full"
-            :loading="roles.loading.value"
-            :disabled="!roleSelectionComplete"
-            aria-label="角色"
-          />
 
-          <small>保存角色可能使该用户的会话失效。</small>
+      <template v-if="teacherAssignMode">
+        <div class="flex flex-col gap-1.5">
+          <label class="text-sm font-medium text-muted-color">保留的原有角色（只读）</label>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <Tag
+              v-for="role in lockedNonTeacherRoles"
+              :key="role.code"
+              :value="role.name"
+              severity="secondary"
+              class="!text-xs"
+            />
+            <span v-if="!lockedNonTeacherRoles.length" class="text-xs text-muted-color">
+              当前仅持有教师角色
+            </span>
+          </div>
         </div>
+
+        <div
+          class="flex items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50/70 px-3.5 py-3 dark:border-surface-700 dark:bg-surface-800/40"
+        >
+          <div class="min-w-0">
+            <label for="teacher-role-toggle" class="block text-sm font-medium text-color">
+              授予教师角色（Teacher）
+            </label>
+            <p class="mt-0.5 text-xs text-muted-color">
+              教师仅可授予或撤销目标用户的教师角色，其他角色保持不变。
+            </p>
+          </div>
+          <ToggleSwitch
+            v-model="teacherGrantChecked"
+            input-id="teacher-role-toggle"
+            :disabled="!roleSelectionComplete || busy"
+            aria-label="授予教师角色"
+          />
+        </div>
+
+        <p
+          v-if="teacherRevokeFallsBackToUser"
+          class="rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          取消教师角色后，将自动为该用户保留普通用户（User）角色。
+        </p>
+        <small class="block text-xs text-muted-color">保存角色可能使该用户的会话失效。</small>
+      </template>
+
+      <div v-else class="flex flex-col gap-1.5">
+        <label class="text-sm font-medium text-muted-color">角色</label>
+        <MultiSelect
+          v-model="selectedRoleIds"
+          :options="roleOptions"
+          option-label="name"
+          option-value="id"
+          placeholder="选择角色"
+          class="w-full"
+          :loading="roles.loading.value"
+          :disabled="!roleSelectionComplete"
+          aria-label="角色"
+        />
+        <small class="text-xs text-muted-color">保存角色可能使该用户的会话失效。</small>
       </div>
     </div>
     <template #footer>
@@ -362,14 +415,14 @@ function onPage(event: { page: number }) {
           icon="pi pi-times"
           @click="close()"
           :disabled="busy"
-          class="p-button-text text-gray-600 hover:bg-gray-100"
+          severity="secondary"
+          text
         />
         <Button
           label="确定"
           :loading="busy"
-          :disabled="!roleSelectionComplete || !selectedRoleIds.length"
+          :disabled="!roleSelectionComplete || (!teacherAssignMode && !selectedRoleIds.length)"
           icon="pi pi-check"
-          class="bg-blue-500 hover:bg-blue-600 border-blue-500"
           @click="save"
         />
       </div>

@@ -1,11 +1,11 @@
 use super::{
     dto, import,
-    service::{map_admin_user, AdminUserRow},
+    service::{load_admin_user_roles, map_admin_user, AdminUserRow},
 };
 use crate::audit::{record_operation_log, OperationLog};
 use crate::auth::{map_user_write_error, normalize_and_validate_username};
-use crate::shared::{normalize_email, normalize_student_no, validate_nickname, RoleBadgeDto};
-use rhenium_auth::{authz::tx_check, perm, role, AuthSession, PasswordPolicyConfig};
+use crate::shared::{normalize_email, normalize_student_no, validate_nickname};
+use rhenium_auth::{authz::tx_check, perm, role, AuthSession, PasswordPolicyConfig, PolicyGuard};
 use rhenium_core::{AppError, AppResult, ErrorCode, RequestContext, UtcDateTime};
 use rhenium_infra::db::{bump_cache_epoch, in_transaction, PgPool};
 
@@ -150,8 +150,9 @@ pub(super) async fn import_users(
         .iter()
         .map(|item| item.expire_at)
         .collect::<Vec<_>>();
-    let (rows, user_role_name) = in_transaction(&pool, move |transaction| Box::pin(async move {
-        tx_check::require(transaction, &actor, perm::USER_CREATE).await?;
+    let items = in_transaction(&pool, move |transaction| Box::pin(async move {
+        let actor = tx_check::actor(transaction, &actor).await?;
+        PolicyGuard::require_permission(&actor, perm::USER_CREATE)?;
         let rows: Vec<AdminUserRow> = sqlx::query_as("WITH input AS (SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::jsonb[], $6::boolean[], $7::timestamptz[], $8::text[]) WITH ORDINALITY AS i(username,nickname,email,student_no,profile,password_initialized,expire_at,password_hash,ordinal)), inserted AS (INSERT INTO user_account(username,password_hash,nickname,email,student_no,profile,password_initialized,expire_at,must_change_initial_password) SELECT username,password_hash,nickname,email,student_no,profile,password_initialized,expire_at,$9 FROM input ORDER BY ordinal RETURNING id,username,nickname,email,student_no,avatar_url,profile,password_initialized,is_disabled,expire_at,created_at,updated_at) SELECT inserted.* FROM inserted JOIN input USING(username) ORDER BY input.ordinal")
             .bind(&usernames).bind(&nicknames).bind(&emails).bind(&student_numbers).bind(&profiles).bind(&initialized).bind(&expiries).bind(&password_hashes).bind(restricted)
             .fetch_all(&mut **transaction).await.map_err(map_user_write_error)?;
@@ -164,29 +165,20 @@ pub(super) async fn import_users(
         let detail = serde_json::json!({"created_count": rows.len(), "usernames": names});
         record_operation_log(transaction, OperationLog { user_id: creator, op_type: "IMPORT", target_type: Some("user"), target_id: None, summary: Some("批量导入用户"), detail: Some(&detail), ip_address: ip.as_deref(), is_success: true }).await?;
         bump_cache_epoch(transaction, "user_create", 0).await?;
-        let user_role_name: String = sqlx::query_scalar("SELECT name FROM role WHERE code=$1 AND is_enabled=TRUE")
-            .bind(role::USER).fetch_one(&mut **transaction).await.map_err(AppError::internal)?;
-        Ok((rows, user_role_name))
+        let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
+        let mut roles = load_admin_user_roles(&mut **transaction, &ids).await?;
+        Ok(rows
+            .into_iter()
+            .zip(generated_passwords)
+            .map(|(row, generated_password)| {
+                let user_roles = roles.remove(&row.id).unwrap_or_default();
+                dto::BatchImportedUserItemDto {
+                    user: map_admin_user(row, user_roles, &actor, None),
+                    generated_password,
+                }
+            })
+            .collect::<Vec<_>>())
     })).await?;
-    let items = rows
-        .into_iter()
-        .zip(generated_passwords)
-        .map(|(row, generated_password)| {
-            let user = map_admin_user(
-                row,
-                vec![RoleBadgeDto {
-                    code: role::USER.to_owned(),
-                    name: user_role_name.clone(),
-                }],
-                0,
-                None,
-            );
-            dto::BatchImportedUserItemDto {
-                user,
-                generated_password,
-            }
-        })
-        .collect::<Vec<_>>();
     let created_count = items.len();
     Ok(dto::BatchImportUsersResponse {
         created_count,

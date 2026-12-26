@@ -53,102 +53,110 @@ fn rbac_seed_contains_all_declared_roles_and_permissions() {
         perm::MONITOR_VIEW,
         perm::MONITOR_MANAGE,
     ];
-    let roles = [
-        role::SYSADMIN,
-        role::ADMIN,
-        role::PROBLEM_EDITOR,
-        role::TEACHER,
-        role::COLLABORATOR,
-        role::USER,
-    ];
+    use std::collections::BTreeSet;
 
-    assert_eq!(permissions.len(), 38);
-    let catalog = seed
-        .split("INSERT INTO permission")
-        .nth(1)
+    let catalog: BTreeSet<_> = seed
+        .split_once("INSERT INTO permission")
         .expect("permission seed")
-        .split("ON CONFLICT")
-        .next()
-        .expect("catalog");
-    assert_eq!(
-        catalog
-            .lines()
-            .filter(|line| line.contains("TRUE)"))
-            .count(),
-        38
-    );
+        .1
+        .split_once("ON CONFLICT")
+        .expect("catalog")
+        .0
+        .lines()
+        .filter(|line| line.contains("TRUE)"))
+        .map(|line| line.split('\'').nth(3).expect("permission code"))
+        .collect();
+    assert_eq!(permissions.len(), 38);
+    assert_eq!(catalog.len(), 38);
+    assert_eq!(catalog, permissions.into_iter().collect());
     for removed in ["'user:delete'", "'problem:delete'", "'contest:delete'"] {
         assert!(!seed.contains(removed));
     }
-    for permission in permissions {
-        assert!(
-            seed.contains(&format!("'{permission}'")),
-            "missing {permission}"
-        );
-    }
-    for role in roles {
-        assert!(seed.contains(&format!("'{role}'")), "missing {role}");
-    }
     assert!(seed.contains("ON CONFLICT (code) DO NOTHING"));
     assert!(seed.contains("ON CONFLICT (role_id, permission_id) DO NOTHING"));
+
     let bindings = seed
-        .split("INSERT INTO role_permission (role_id, permission_id)")
-        .nth(1)
-        .expect("role permission insert");
-    let collaborator = bindings
-        .split("r.code = 'collaborator'")
-        .nth(1)
-        .expect("collaborator role binding")
-        .split("))")
-        .next()
-        .expect("collaborator grant list");
-    assert!(collaborator.contains("'problem:view:all'"));
-    assert!(!collaborator.contains("'problem:update'"));
-    let teacher = bindings
-        .split("r.code = 'teacher'")
-        .nth(1)
-        .expect("teacher role binding")
-        .split("))")
-        .next()
-        .expect("teacher grant list");
-    for permission in [
+        .split_once("INSERT INTO role_permission (role_id, permission_id)")
+        .expect("role permission insert")
+        .1;
+    assert!(bindings.contains(&format!("(r.code = '{}')", role::SYSADMIN)));
+    assert_eq!(catalog.len(), 38, "sysadmin grant count");
+    let excluded_admin = [perm::ROLE_UPDATE, perm::PERM_VIEW, perm::PERM_MANAGE];
+    let excluded_editor = [
+        perm::ROLE_UPDATE,
+        perm::PERM_VIEW,
+        perm::PERM_MANAGE,
+        perm::SYSTEM_CONFIG_UPDATE,
+        perm::ROLE_ASSIGN,
+    ];
+    let except = |excluded: &[&str]| -> BTreeSet<&str> {
+        catalog
+            .iter()
+            .copied()
+            .filter(|code| !excluded.contains(code))
+            .collect()
+    };
+    let teacher = [
+        perm::USER_VIEW_ALL,
+        perm::USER_CREATE,
         perm::USER_UPDATE,
+        perm::ROLE_VIEW,
+        perm::ROLE_ASSIGN,
+        perm::SYSTEM_CONFIG_VIEW,
+        perm::PROBLEM_VIEW,
+        perm::PROBLEM_VIEW_ALL,
+        perm::PROBLEM_CREATE,
         perm::PROBLEM_UPDATE,
         perm::PROBLEM_TESTCASE_MANAGE,
         perm::TAG_MANAGE,
+        perm::CONTEST_VIEW,
+        perm::CONTEST_VIEW_ALL,
+        perm::CONTEST_CREATE,
         perm::CONTEST_UPDATE,
+        perm::SUBMISSION_VIEW_ALL,
+        perm::JUDGE_REJUDGE,
+        perm::NOTICE_VIEW,
+        perm::ISSUE_VIEW_ALL,
+        perm::ISSUE_MANAGE,
+    ];
+    let collaborator = [
+        perm::PROBLEM_VIEW,
+        perm::PROBLEM_VIEW_ALL,
+        perm::CONTEST_VIEW,
+        perm::CONTEST_VIEW_ALL,
+        perm::CONTEST_UPDATE,
+        perm::SUBMISSION_VIEW_ALL,
+        perm::NOTICE_VIEW,
+        perm::ISSUE_VIEW_ALL,
+        perm::SYSTEM_CONFIG_VIEW,
+    ];
+    let user = [
+        perm::USER_UPDATE_NICKNAME,
+        perm::PROBLEM_VIEW,
+        perm::CONTEST_VIEW,
+        perm::NOTICE_VIEW,
+    ];
+    for (code, count, expected) in [
+        (role::ADMIN, 35, except(&excluded_admin)),
+        (role::PROBLEM_EDITOR, 33, except(&excluded_editor)),
+        (role::TEACHER, 21, teacher.into_iter().collect()),
+        (role::COLLABORATOR, 9, collaborator.into_iter().collect()),
+        (role::USER, 4, user.into_iter().collect()),
     ] {
-        assert!(teacher.contains(&format!("'{permission}'")));
-    }
-    assert!(!teacher.contains(perm::ROLE_ASSIGN));
-    assert!(!teacher.contains(perm::PROBLEM_UPDATE_ALL));
-    assert!(!teacher.contains(perm::PROBLEM_TESTCASE_MANAGE_ALL));
-    assert!(!teacher.contains(perm::CONTEST_UPDATE_ALL));
-    for role_code in ["admin", "problem_editor"] {
         let grants = bindings
-            .split(&format!("r.code = '{role_code}'"))
-            .nth(1)
+            .split_once(&format!("r.code = '{code}' AND p.code IN ("))
             .expect("role binding")
-            .split("))")
-            .next()
-            .expect("grant list");
-        assert!(grants.contains(&format!("'{}'", perm::PROBLEM_UPDATE_ALL)));
-        assert!(grants.contains(&format!("'{}'", perm::PROBLEM_TESTCASE_MANAGE_ALL)));
-        if role_code == "admin" {
-            assert!(grants.contains(&format!("'{}'", perm::CONTEST_UPDATE_ALL)));
-            assert!(grants.contains("'monitor:manage'"));
-            assert!(grants.contains(&format!("'{}'", perm::ROLE_ASSIGN)));
-        }
-    }
-    for role_code in ["problem_editor", "teacher", "collaborator", "user"] {
-        let grants = bindings
-            .split(&format!("r.code = '{role_code}'"))
-            .nth(1)
-            .expect("role binding")
-            .split("))")
-            .next()
-            .expect("grant list");
-        assert!(!grants.contains("'monitor:manage'"));
+            .1
+            .split_once("))")
+            .expect("grant list")
+            .0;
+        let granted: Vec<_> = grants.split('\'').skip(1).step_by(2).collect();
+        assert_eq!(granted.len(), count, "{code}");
+        assert_eq!(
+            granted.into_iter().collect::<BTreeSet<_>>(),
+            expected,
+            "{code}"
+        );
     }
 }
 

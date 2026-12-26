@@ -15,6 +15,7 @@ const fixture: AdminUser = {
   profile: {},
   roles: [],
   max_role_rank: 0,
+  can_update: true,
 };
 
 let app: App | undefined;

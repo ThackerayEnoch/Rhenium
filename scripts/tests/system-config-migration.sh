@@ -74,7 +74,7 @@ assert_epochs_and_binding_schema() {
   assert_eq "$(sql "SELECT scope || '=' || version FROM cache_epoch
                    WHERE scope IN ('config_public','languages_global','rbac_global') AND entity_id=0 ORDER BY scope")" \
     $'config_public=3\nlanguages_global=3\nrbac_global=1'
-  assert_eq "$(sql "$read_hierarchy_grants")" $'admin:role:assign\nteacher:user:update'
+  assert_eq "$(sql "$read_hierarchy_grants")" $'admin:role:assign\nteacher:role:assign\nteacher:user:update'
   assert_eq "$(sql "SELECT value->>'allow_legacy_login' FROM system_config WHERE key='auth.policy'")" false
   assert_eq "$(sql "SELECT count(*) FROM pg_constraint WHERE contype='f' AND connamespace='public'::regnamespace")" 0
 }
@@ -82,6 +82,9 @@ assert_epochs_and_binding_schema() {
 read_hierarchy_grants="SELECT r.code || ':' || p.code
   FROM role_permission rp JOIN role r ON r.id=rp.role_id JOIN permission p ON p.id=rp.permission_id
   WHERE (r.code,p.code) IN (('admin','role:assign'),('teacher','user:update'),('teacher','role:assign'))
+  ORDER BY r.code,p.code"
+read_all_grants="SELECT r.code || ':' || p.code
+  FROM role_permission rp JOIN role r ON r.id=rp.role_id JOIN permission p ON p.id=rp.permission_id
   ORDER BY r.code,p.code"
 
 new_db fresh
@@ -91,6 +94,10 @@ seed
 seed
 assert_defaults
 assert_epochs_and_binding_schema
+fresh_grants="$(sql "$read_all_grants")"
+assert_eq "$(sql "SELECT r.code || ':' || count(*) FROM role_permission rp
+                  JOIN role r ON r.id=rp.role_id GROUP BY r.code ORDER BY r.code")" \
+  $'admin:35\ncollaborator:9\nproblem_editor:33\nsysadmin:38\nteacher:21\nuser:4'
 printf 'PASS ordered fresh initialization and repeated seeds\n'
 
 new_db adopted
@@ -157,6 +164,8 @@ apply "$repo/db/migrations"
 seed
 assert_defaults
 assert_epochs_and_binding_schema
+assert_eq "$(sql "$read_all_grants")" "$fresh_grants"
+assert_eq "$(sql 'SELECT max(version) FROM schema_migrations')" 15
 printf 'PASS standalone DB_init generation and migration runner interoperability\n'
 
 new_db schema
@@ -164,6 +173,7 @@ new_db schema
 seed
 assert_defaults
 assert_epochs_and_binding_schema
+assert_eq "$(sql "$read_all_grants")" "$fresh_grants"
 printf 'PASS fresh-DB epoch and binding schema parity across all three initialization paths\n'
 
 migration="$repo/db/migrations/0013_add_allow_legacy_login_policy.sql"
@@ -235,9 +245,11 @@ assert_eq "$(sql "SELECT count(*) FROM schema_migrations WHERE version=13")" 1
 printf 'PASS reversible rollback and re-upgrade with existing bindings and an unbound local account\n'
 
 pre_0014="$scratch/pre-0014"
-mkdir "$pre_0014"
+through_0014="$scratch/through-0014"
+mkdir "$pre_0014" "$through_0014"
 cp "$repo"/db/migrations/00{0[1-9],1[0-3]}_*.sql "$pre_0014/"
 migration_0014="$repo/db/migrations/0014_rbac_role_hierarchy_and_grants.sql"
+cp "$pre_0014"/*.sql "$migration_0014" "$through_0014/"
 read_rbac_epoch="SELECT version FROM cache_epoch WHERE scope='rbac_global' AND entity_id=0"
 read_rbac_epochs="SELECT entity_id || ':' || string_agg(version::text, ',' ORDER BY scope)
   FROM cache_epoch WHERE scope IN ('user_authz','user_profile','user_session')
@@ -263,7 +275,7 @@ for grants_missing in both teacher; do
   # Recreate the old seed's grant set, allowing for a manually pre-existing admin grant.
   sql "DELETE FROM role_permission rp USING role r, permission p
        WHERE rp.role_id=r.id AND rp.permission_id=p.id
-         AND ((r.code,p.code)=('teacher','user:update') OR
+         AND ((r.code,p.code) IN (('teacher','user:update'),('teacher','role:assign')) OR
               ('$grants_missing'='both' AND (r.code,p.code)=('admin','role:assign')));
        INSERT INTO user_account(id,username,nickname,password_hash)
        VALUES (201,'teacher_fixture','Teacher','fixture'), (202,'admin_fixture','Admin','fixture'),
@@ -280,7 +292,7 @@ for grants_missing in both teacher; do
   pending_before="$(sql "$read_pending")"
   unaffected_before="$(sql "$read_unaffected")"
   grant_before="$(sql "$read_existing_admin_grant")"
-  apply "$repo/db/migrations"
+  apply "$through_0014"
   assert_eq "$(sql 'SELECT count(*) FROM schema_migrations WHERE version=14')" 1
   assert_eq "$(sql "$read_hierarchy_grants")" $'admin:role:assign\nteacher:user:update'
   assert_eq "$(sql "$read_rbac_epoch")" 2
@@ -298,7 +310,7 @@ for grants_missing in both teacher; do
   assert_eq "$(sql "$read_unaffected")" "$unaffected_before"
   rbac_before="$(sql "$snapshot_rbac")"
   "${psql_db[@]}" -qf "$migration_0014" >/dev/null
-  apply "$repo/db/migrations"
+  apply "$through_0014"
   assert_eq "$(sql "$snapshot_rbac")" "$rbac_before"
   printf 'PASS populated 0014 upgrade (%s grants missing), append-only outbox, deduplication and zero-write replay\n' "$grants_missing"
 done
@@ -330,7 +342,7 @@ assert_eq "$(sql "$read_rbac_epoch")" 3
 assert_eq "$(sql "$read_rbac_epochs")" $'201:9,9,9\n202:7,7,7\n203:9,9,9\n204:7,7,7'
 assert_eq "$(sql "SELECT user_id || ':' || min_session_epoch FROM session_revocation_outbox ORDER BY user_id,min_session_epoch")" \
   $'201:8\n201:9\n203:6\n203:8\n203:9'
-apply "$repo/db/migrations"
+apply "$through_0014"
 assert_eq "$(sql 'SELECT count(*) FROM schema_migrations WHERE version=14')" 1
 assert_eq "$(sql "$read_existing_admin_grant")" "$grant_before"
 assert_eq "$(sql "$read_hierarchy_grants")" $'admin:role:assign\nteacher:user:update'
@@ -341,3 +353,54 @@ assert_eq "$(sql "$read_unaffected")" "$unaffected_before"
 assert_eq "$(sql "SELECT user_id || ':' || min_session_epoch FROM session_revocation_outbox ORDER BY user_id,min_session_epoch")" \
   $'201:8\n201:9\n201:10\n203:6\n203:8\n203:9\n203:10'
 printf 'PASS compensating rollback and re-upgrade preserve grants and append unique new revocation epochs\n'
+
+migration_0015="$repo/db/migrations/0015_rbac_role_permissions_and_teacher_assign.sql"
+for upgrade in all editor_only; do
+  new_db "rbac_0015_$upgrade"
+  apply "$through_0014"
+  seed
+  # Model either the 0014 baseline or an installation that already added the non-editor grants.
+  sql "DELETE FROM role_permission rp USING role r, permission p
+       WHERE rp.role_id=r.id AND rp.permission_id=p.id
+         AND ((r.code='problem_editor' AND p.code NOT IN (
+                'problem:view','problem:view:all','problem:create','problem:update','problem:update:all',
+                'problem:testcase:manage','problem:testcase:manage:all','tag:manage','notice:view','issue:view:all'))
+              OR ('$upgrade'='all' AND (r.code,p.code) IN (
+                  ('admin','system_config:update'),('teacher','system_config:view'),
+                  ('teacher','role:view'),('teacher','role:assign'),('collaborator','system_config:view'))));
+       INSERT INTO user_account(id,username,nickname,password_hash)
+       SELECT id,'fixture_' || id,'Fixture','fixture' FROM generate_series(201,206) id;
+       INSERT INTO user_role(user_id,role_id)
+       SELECT v.uid,r.id FROM (VALUES (201,'teacher'),(202,'admin'),(203,'teacher'),(203,'admin'),
+            (203,'problem_editor'),(204,'user'),(205,'problem_editor'),(206,'collaborator')) v(uid,code)
+       JOIN role r ON r.code=v.code;
+       INSERT INTO cache_epoch(scope,entity_id,version)
+       SELECT scope,id,7 FROM user_account
+       CROSS JOIN (VALUES ('user_authz'),('user_profile'),('user_session')) AS scopes(scope);
+       INSERT INTO session_revocation_outbox(user_id,min_session_epoch,attempts,next_retry_at,created_at)
+       VALUES (203,6,3,'2026-01-01 UTC','2025-12-31 UTC')" >/dev/null
+  assert_eq "$(sql 'SELECT max(version) FROM schema_migrations')" 14
+  pending_before="$(sql "$read_pending")"
+  unaffected_before="$(sql "$read_unaffected")"
+  grant_before="$(sql "$read_existing_admin_grant")"
+  apply "$repo/db/migrations"
+  assert_eq "$(sql 'SELECT max(version) FROM schema_migrations')" 15
+  assert_eq "$(sql "$read_all_grants")" "$fresh_grants"
+  assert_eq "$(sql "$read_rbac_epoch")" 2
+  if [[ "$upgrade" == all ]]; then
+    assert_eq "$(sql "$read_rbac_epochs")" $'201:8,8,8\n202:8,8,8\n203:8,8,8\n204:7,7,7\n205:8,8,8\n206:8,8,8'
+    expected_outbox=$'201:8\n202:8\n203:6\n203:8\n205:8\n206:8'
+  else
+    assert_eq "$(sql "$read_rbac_epochs")" $'201:7,7,7\n202:7,7,7\n203:8,8,8\n204:7,7,7\n205:8,8,8\n206:7,7,7'
+    expected_outbox=$'203:6\n203:8\n205:8'
+  fi
+  assert_eq "$(sql "SELECT user_id || ':' || min_session_epoch FROM session_revocation_outbox ORDER BY user_id,min_session_epoch")" "$expected_outbox"
+  assert_eq "$(sql "$read_pending")" "$pending_before"
+  assert_eq "$(sql "$read_unaffected")" "$unaffected_before"
+  assert_eq "$(sql "$read_existing_admin_grant")" "$grant_before"
+  rbac_before="$(sql "$snapshot_rbac")"
+  "${psql_db[@]}" -qf "$migration_0015" >/dev/null
+  apply "$repo/db/migrations"
+  assert_eq "$(sql "$snapshot_rbac")" "$rbac_before"
+  printf 'PASS 0015 upgrade (%s), grant parity, precise epochs, append-only outbox and zero-write replay\n' "$upgrade"
+done

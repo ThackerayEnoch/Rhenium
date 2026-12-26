@@ -219,27 +219,59 @@ JOIN permission AS p ON
     OR (r.code = 'admin' AND p.code IN (
         'user:view:all', 'user:create', 'user:update', 'user:update:nickname',
         'role:view', 'role:view:all', 'role:assign',
-        'online:view', 'online:delete', 'login_log:view', 'whitelist:view', 'whitelist:manage',
-        'notice:view', 'notice:manage', 'issue:view:all', 'issue:manage', 'system_config:view',
-        'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
-        'problem:update:all', 'problem:testcase:manage', 'problem:testcase:manage:all', 'tag:manage',
-        'contest:view', 'contest:view:all', 'contest:create', 'contest:update', 'contest:update:all',
-        'submission:view:all', 'judge:rejudge', 'monitor:view', 'monitor:manage'
-    ))
-    OR (r.code = 'problem_editor' AND p.code IN (
+        'online:view', 'online:delete',
+        'login_log:view',
+        'whitelist:view', 'whitelist:manage',
+        'notice:view', 'notice:manage',
+        'issue:view:all', 'issue:manage',
+        'system_config:view', 'system_config:update',
         'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
         'problem:update:all', 'problem:testcase:manage', 'problem:testcase:manage:all',
-        'tag:manage', 'notice:view', 'issue:view:all'
+        'tag:manage',
+        'contest:view', 'contest:view:all', 'contest:create', 'contest:update',
+        'contest:update:all',
+        'submission:view:all',
+        'judge:rejudge',
+        'monitor:view', 'monitor:manage'
+    ))
+    OR (r.code = 'problem_editor' AND p.code IN (
+        'user:view:all', 'user:create', 'user:update', 'user:update:nickname',
+        'role:view', 'role:view:all',
+        'online:view', 'online:delete',
+        'login_log:view',
+        'whitelist:view', 'whitelist:manage',
+        'notice:view', 'notice:manage',
+        'issue:view:all', 'issue:manage',
+        'system_config:view',
+        'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
+        'problem:update:all', 'problem:testcase:manage', 'problem:testcase:manage:all',
+        'tag:manage',
+        'contest:view', 'contest:view:all', 'contest:create', 'contest:update',
+        'contest:update:all',
+        'submission:view:all',
+        'judge:rejudge',
+        'monitor:view', 'monitor:manage'
     ))
     OR (r.code = 'teacher' AND p.code IN (
-        'user:view:all', 'user:create', 'user:update', 'problem:view', 'problem:view:all', 'problem:create',
-        'problem:update', 'problem:testcase:manage', 'tag:manage', 'contest:view',
-        'contest:view:all', 'contest:create', 'contest:update',
-        'submission:view:all', 'judge:rejudge', 'notice:view', 'issue:view:all', 'issue:manage'
+        'user:view:all', 'user:create', 'user:update',
+        'role:view', 'role:assign',
+        'notice:view',
+        'issue:view:all', 'issue:manage',
+        'system_config:view',
+        'problem:view', 'problem:view:all', 'problem:create', 'problem:update',
+        'problem:testcase:manage',
+        'tag:manage',
+        'contest:view', 'contest:view:all', 'contest:create', 'contest:update',
+        'submission:view:all',
+        'judge:rejudge'
     ))
     OR (r.code = 'collaborator' AND p.code IN (
-        'problem:view', 'problem:view:all', 'contest:view',
-        'contest:view:all', 'contest:update', 'submission:view:all', 'notice:view', 'issue:view:all'
+        'notice:view',
+        'issue:view:all',
+        'system_config:view',
+        'problem:view', 'problem:view:all',
+        'contest:view', 'contest:view:all', 'contest:update',
+        'submission:view:all'
     ))
     OR (r.code = 'user' AND p.code IN (
         'user:update:nickname', 'problem:view', 'contest:view', 'notice:view'

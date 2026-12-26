@@ -4,15 +4,41 @@ import { computed, ref, watch } from 'vue';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import type { components } from '@/api/generated/schema';
 import { getLineup } from '@/features/contests/api';
+import { listProblems } from '@/features/problems/api';
 import { positiveId } from '@/features/submissions/progress';
+import { sequenceLabel } from '@/themes/classic/pages/contests/presentation';
 import { listStuckSubmissions } from './monitorApi';
 import {
+  getAdminProblem,
   getRejudgeContest,
+  listAdminProblems,
   requestRejudge,
   searchRejudgeContests,
   type RejudgeScope,
 } from './problemApi';
 import { useAdminAction, useAdminActor, useAdminQuery } from './requests';
+
+export interface RejudgeProblemOption {
+  id: number;
+  display_id?: string | null;
+  title: string;
+  label: string;
+}
+
+function formatProblemOption(item: {
+  id: number;
+  display_id?: string | null;
+  title: string;
+}): RejudgeProblemOption {
+  const display = item.display_id?.trim();
+  const displaySuffix = display && display !== String(item.id) ? ` · 展示ID ${display}` : '';
+  return {
+    id: item.id,
+    display_id: item.display_id,
+    title: item.title,
+    label: `#${item.id}${displaySuffix} ${item.title}`,
+  };
+}
 
 export function useRejudge() {
   const client = useApiClient();
@@ -25,11 +51,14 @@ export function useRejudge() {
     () => permits('problem:update:all') && permits('contest:update:all'),
   );
   const mayViewMonitor = computed(() => permits('monitor:view'));
+  const mayViewAllProblems = computed(() => permits('problem:view:all'));
   const selectedContest = ref<number>();
   const selectedProblemContest = ref<number>();
   const selectedProblem = ref<number>();
+  const selectedStandaloneProblem = ref<number>();
   const contestKeyword = ref('');
   const problemContestKeyword = ref('');
+  const standaloneProblemKeyword = ref('');
   const submitId = ref('');
   const problemId = ref('');
   const includeContest = ref(false);
@@ -39,6 +68,29 @@ export function useRejudge() {
       ? listStuckSubmissions(stuckThresholdSecs.value, client)
       : Promise.resolve([]),
   );
+  const standaloneProblems = useAdminQuery<RejudgeProblemOption[]>(async () => {
+    const keyword = standaloneProblemKeyword.value || undefined;
+    const page = mayViewAllProblems.value
+      ? await listAdminProblems({ page: 1, page_size: 50, keyword }, client)
+      : await listProblems({ page: 1, page_size: 50, keyword }, client);
+    const items = page.items.map(formatProblemOption);
+    const numericId = keyword ? positiveId(keyword) : undefined;
+    if (numericId && !items.some((item) => item.id === numericId) && mayViewAllProblems.value) {
+      try {
+        const direct = await getAdminProblem(numericId, client);
+        items.unshift(formatProblemOption(direct));
+      } catch (error) {
+        if (isAuthHandled(error)) throw error;
+      }
+    }
+    return items;
+  });
+  const rememberedProblems = new Map<number, RejudgeProblemOption>();
+  watch(selectedStandaloneProblem, (id) => {
+    if (!id) return;
+    const found = standaloneProblems.data.value?.find((item) => item.id === id);
+    if (found) rememberedProblems.set(id, found);
+  });
   const contests = useAdminQuery(async () =>
     (
       await searchRejudgeContests(
@@ -76,18 +128,30 @@ export function useRejudge() {
         return [];
       }),
     ]);
-    return detail.problems.map((entry) => ({
-      ...entry,
-      title:
+    return detail.problems.map((entry) => {
+      const name =
         lineup.find((problem) => problem.problem_id === entry.problem_id)?.title ??
-        String(entry.problem_id),
-    }));
+        String(entry.problem_id);
+      return {
+        ...entry,
+        title: `${sequenceLabel(entry.display_seq)}. ${name} (#${entry.problem_id})`,
+      };
+    });
   });
   const action = useAdminAction();
   const notify = useNotify();
   const result = ref<{ scope: RejudgeScope; outcome: components['schemas']['RejudgeResponse'] }>();
   const submission = computed(() => positiveId(submitId.value.trim()));
-  const problem = computed(() => positiveId(problemId.value.trim()));
+  const problem = computed(
+    () => selectedStandaloneProblem.value ?? positiveId(problemId.value.trim()),
+  );
+  const standaloneProblemOptions = computed(() => {
+    const items = standaloneProblems.data.value ?? [];
+    const currentId = selectedStandaloneProblem.value;
+    const remembered = currentId ? rememberedProblems.get(currentId) : undefined;
+    if (!remembered || items.some((item) => item.id === currentId)) return items;
+    return [remembered, ...items];
+  });
 
   function options(
     items: components['schemas']['ContestListItemDto'][] | undefined,
@@ -132,6 +196,7 @@ export function useRejudge() {
     void contests.load();
     void problemContests.load();
   }
+  void standaloneProblems.load();
   if (mayViewMonitor.value) {
     void stuckSubmissions.load();
   }
@@ -144,6 +209,7 @@ export function useRejudge() {
     selectedContest,
     selectedProblemContest,
     selectedProblem,
+    selectedStandaloneProblem,
     submitId,
     problemId,
     submission,
@@ -151,6 +217,8 @@ export function useRejudge() {
     includeContest,
     stuckThresholdSecs,
     stuckSubmissions,
+    standaloneProblems,
+    standaloneProblemOptions,
     contests,
     problemContests,
     problems,
@@ -168,6 +236,10 @@ export function useRejudge() {
     filterProblemContests: (keyword: string) => {
       problemContestKeyword.value = keyword.trim();
       return problemContests.load();
+    },
+    filterStandaloneProblems: (keyword: string) => {
+      standaloneProblemKeyword.value = keyword.trim();
+      return standaloneProblems.load();
     },
   };
 }
