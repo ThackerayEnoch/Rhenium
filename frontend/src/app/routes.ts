@@ -42,6 +42,7 @@ export function createAppRouter(
     };
   });
 
+  routes.push({ path: '/home', redirect: { name: 'Home' } });
   routes.push({ path: '/admin/system-settings', redirect: { name: 'AdminSiteBasics' } });
   routes.push(
     { path: '/app/auth/password', redirect: { name: 'ChangePassword' } },

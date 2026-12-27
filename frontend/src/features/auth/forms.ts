@@ -6,6 +6,7 @@ import { useRegistrationPolicy } from '@/features/policy/queries';
 import { useAuthSession } from './injection';
 import { authErrorMessage } from './messages';
 import { safeReturnPath } from './session';
+import { redirectLegacySessionToSiteRoot } from './sessionRedirect';
 
 export function useLoginForm() {
   const auth = useAuthSession();
@@ -44,6 +45,7 @@ export function useLoginForm() {
       if (isAuthHandled(error)) return;
       if (method === 'legacy' && error instanceof ApiError && error.status === 401) {
         notify.error('旧系统登录已失效，请先登录旧系统。');
+        redirectLegacySessionToSiteRoot(router);
       } else {
         notify.error(authErrorMessage(error, 'login'));
       }
