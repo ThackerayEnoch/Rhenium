@@ -46,6 +46,12 @@ const {
   newPassword,
   resetMode,
   setResetMode,
+  defaultPassword,
+  defaultPasswordLoading,
+  defaultPasswordError,
+  revealDefaultPassword,
+  clearDefaultPassword,
+  copyDefaultPassword,
   expireTime,
   form,
   open,
@@ -322,7 +328,13 @@ function onPage(event: { page: number }) {
     :visible="dialog === 'password'"
     :mode="resetMode"
     :busy="busy"
+    :default-password="defaultPassword"
+    :default-password-loading="defaultPasswordLoading"
+    :default-password-error="defaultPasswordError"
     @change-mode="setResetMode"
+    @reveal-default-password="revealDefaultPassword"
+    @hide-default-password="clearDefaultPassword"
+    @copy-default-password="copyDefaultPassword"
     @close="close"
     @save="save"
   />

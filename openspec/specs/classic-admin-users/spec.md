@@ -16,7 +16,7 @@ The classic administration entry MUST link to an implemented page available to t
 - **AND** a signed-in user without the required read or creation permission sees the forbidden surface
 
 ### Requirement: Administrative account actions respect existing authorization and credentials
-The interface MUST allow authorized listing, creation, lifecycle changes, and role actions with confirmation for sensitive actions, plus zero-secret server-default password reset. Spreadsheet import MUST integrate PrimeVue `DatePicker` and workbook modes (`RANDOM`, `OWNER_DEFAULT`, `CUSTOM_UNIFORM`) inside the upload card; account generation MUST use the legacy 3-column layout with strictly 3 modes (`随机生成`, `默认密码`, `手动输入`), clear zero-secret notice, and confirmed-only export.
+The interface MUST allow authorized listing, creation, lifecycle changes, and role actions with confirmation for sensitive actions. The reset dialog MUST offer a separate on-demand reveal action. Spreadsheet import MUST provide a PrimeVue `DatePicker` and workbook modes (`RANDOM`, `OWNER_DEFAULT`, `CUSTOM_UNIFORM`) in the upload card. The account generator MUST retain its legacy three-column, three-mode layout, notice for default mode, and confirmed-only export.
 
 #### Scenario: Bulk creation generates a random initial value for each row
 - **WHEN** a permitted operator selects random mode and confirms a valid spreadsheet or account preview
@@ -40,8 +40,15 @@ The interface MUST allow authorized listing, creation, lifecycle changes, and ro
 
 #### Scenario: Admin selects server fixed initial password for confirmation during password reset
 - **WHEN** an authorized admin clicks「设置为初始密码」in the reset-password dialog
-- **THEN** the dialog enters a non-secret pending state indicating server-configured initial password reset with forced first change and fires ZERO requests, with no shared password or reversible encoding in browser artifacts, DOM, requests, responses, logs, or screenshots
+- **THEN** the dialog enters a pending state indicating server-configured initial password reset with forced first change and sends zero network requests
 - **AND** clicking「确认修改」sends `reset_password_mode = OWNER_DEFAULT` once, canceling or switching target clears the state, and `INITIAL_PASSWORD_MODE_UNAVAILABLE` fails safely without modifying the user
+
+#### Scenario: Admin explicitly reveals and clears the default password
+- **WHEN** an authorized admin clicks「查看默认密码」
+- **THEN** the dialog requests `GET /api/admin/users/default-password` on demand and shows the returned value with hide and copy controls
+- **AND** opening the dialog or choosing the reset mode never fetches the value
+- **AND** hiding, closing, switching target, or unmounting immediately clears plaintext from the dialog state and DOM, including suppressing any reveal response still in flight
+- **AND** the value stays out of browser storage and client logs, and an unsuccessful reveal displays no password
 
 ### Requirement: Audit and IP strategy pages use the existing scoped queries
 The interface MUST expose login logs, online sessions (`nickname`, `online_admin_count`, severity-colored TTL progress bars), and full-width IP strategy management (single horizontal desktop toolbar with ~25-char `InputGroup`, status `Select`, create, refresh; compact 8-column table with version-checked inline view/edit/toggle/reset actions, no delete endpoint) through current permissions and paging. IP batches MUST present parsed results before submission.

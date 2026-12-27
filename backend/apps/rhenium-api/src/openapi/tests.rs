@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 121);
+    assert_eq!(operation_counts.values().sum::<usize>(), 122);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -111,8 +111,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 100);
-    assert_eq!(operation_count, 121);
+    assert_eq!(paths.len(), 101);
+    assert_eq!(operation_count, 122);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");
@@ -122,10 +122,24 @@ fn security_schemes_and_operation_requirements_are_declared() {
     let batch = &paths["/api/admin/users/import"]["post"]["responses"];
     assert!(batch["201"]["headers"]["Cache-Control"].is_object());
     assert!(batch["400"].is_object() && batch["403"].is_object() && batch["409"].is_object());
+    let reveal = &paths["/api/admin/users/default-password"]["get"];
+    assert_eq!(reveal["operationId"], "get_default_password");
+    let reveal_responses = &reveal["responses"];
+    assert_eq!(
+        reveal_responses["200"]["headers"]["Cache-Control"]["description"],
+        "no-store"
+    );
+    for status in ["400", "401", "403"] {
+        assert!(reveal_responses[status].is_object());
+    }
     let first_change = &paths["/api/users/me/password/first"]["put"]["responses"];
     assert!(first_change["200"]["headers"]["Set-Cookie"].is_object());
     assert!(paths["/api/users/me"]["get"]["responses"]["403"].is_object());
     let schemas = &document["components"]["schemas"];
+    assert_eq!(
+        schemas["AdminDefaultPasswordDto"]["properties"]["password"]["type"],
+        "string"
+    );
     assert_eq!(
         schemas["BatchImportUsersRequest"]["properties"]["initial_password"]["writeOnly"],
         true

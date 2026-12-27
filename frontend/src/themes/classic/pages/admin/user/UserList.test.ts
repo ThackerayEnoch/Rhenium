@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, it, vi } from 'vite-plus/test';
-import { createApp, h, type App } from 'vue';
+import { createApp, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PrimeVue from 'primevue/config';
 import Toast from 'primevue/toast';
@@ -626,4 +626,190 @@ it('blocks teacher self role assignment and scopes teacher toggle with user fall
     path: '/api/admin/users/32/roles',
     body: { role_ids: [1] },
   });
+});
+
+it('reveals, copies, hides, and clears the default password on demand without prefetching', async () => {
+  const revealed = 'InitPass2026';
+  let revealCalls = 0;
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  });
+
+  fetchResponse.mockImplementation(async (request) => {
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/api/admin/users') {
+      return response({
+        items: [row, { ...row, id: 10, username: 'target_b', nickname: '目标二' }],
+        page: 1,
+        page_size: 15,
+        total: 2,
+      });
+    }
+    if (url.pathname === '/api/admin/users/default-password' && request.method === 'GET') {
+      revealCalls += 1;
+      return response({ password: revealed });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
+  });
+
+  const { page, toast } = await mountUserList();
+  const button = (label: string) => control(document, `button[aria-label="${label}"]`);
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const revealedValue = () => dialog()?.querySelector('[data-testid="default-password-value"]');
+
+  // Opening the dialog and choosing OWNER_DEFAULT fires zero reveal requests.
+  control(page, '[aria-label="重设密码"]').click();
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+  expect(revealCalls).toBe(0);
+  expect(revealedValue()).toBeNull();
+  button('设置为初始密码').click();
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('用户首次登录须强制修改密码'));
+  expect(revealCalls).toBe(0);
+  expect(revealedValue()).toBeNull();
+
+  // Explicit click fetches on demand and displays hide/copy controls.
+  button('查看默认密码').click();
+  await vi.waitFor(() => expect(revealedValue()?.textContent?.trim()).toBe(revealed));
+  expect(revealCalls).toBe(1);
+
+  button('复制默认密码').click();
+  await vi.waitFor(() => {
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(revealed);
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'success', summary: '默认密码已复制。' }),
+    );
+  });
+
+  // Hiding clears plaintext from DOM immediately.
+  button('隐藏默认密码').click();
+  await vi.waitFor(() => expect(revealedValue()).toBeNull());
+  expect(dialog()?.textContent).not.toContain(revealed);
+
+  // Re-revealing and closing dialog clears plaintext immediately on the first tick (before leave transition finishes).
+  for (const closeTrigger of ['cancel', 'close-icon', 'escape'] as const) {
+    if (!dialog()) {
+      control(page, '[aria-label="重设密码"]').click();
+      await vi.waitFor(() => expect(dialog()).toBeTruthy());
+    }
+    button('查看默认密码').click();
+    await vi.waitFor(() => expect(revealedValue()?.textContent?.trim()).toBe(revealed));
+    expect(document.body.textContent).toContain(revealed);
+
+    if (closeTrigger === 'cancel') {
+      button('取消').click();
+    } else if (closeTrigger === 'close-icon') {
+      const closeBtn = dialog()?.querySelector<HTMLButtonElement>('.p-dialog-close-button');
+      if (!closeBtn) throw new Error('Missing dialog close button');
+      closeBtn.click();
+    } else {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
+      );
+    }
+
+    // First DOM tick assertion — do NOT wait for PrimeVue Dialog leave transition to complete.
+    await nextTick();
+    expect(document.body.textContent).not.toContain(revealed);
+    expect(document.querySelector('[data-testid="default-password-value"]')).toBeNull();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(document.body.classList.contains('p-overflow-hidden')).toBe(false);
+  }
+  expect(revealCalls).toBe(4);
+
+  const secondTarget = page.querySelectorAll<HTMLButtonElement>('[aria-label="重设密码"]')[1];
+  if (!secondTarget) throw new Error('Missing second target');
+  secondTarget.click();
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+  expect(revealedValue()).toBeNull();
+  expect(dialog()?.textContent).not.toContain(revealed);
+  expect(revealCalls).toBe(4);
+});
+
+it('suppresses in-flight default-password responses after closing or unmounting and handles unavailable errors safely', async () => {
+  const revealed = 'StalePass2026';
+  let resolveReveal: ((res: Response) => void) | undefined;
+  let mode: 'pending' | 'unavailable' = 'pending';
+
+  fetchResponse.mockImplementation(async (request) => {
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/api/admin/users') {
+      return response({
+        items: [row, { ...row, id: 10, username: 'target_b', nickname: '目标二' }],
+        page: 1,
+        page_size: 15,
+        total: 2,
+      });
+    }
+    if (url.pathname === '/api/admin/users/default-password' && request.method === 'GET') {
+      if (mode === 'unavailable') {
+        return new Response(
+          JSON.stringify({
+            code: 'INITIAL_PASSWORD_MODE_UNAVAILABLE',
+            message: '固定初始密码模式不可用',
+            data: null,
+            trace_id: 'trace-unavailable',
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Promise<Response>((resolve) => {
+        resolveReveal = resolve;
+      });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
+  });
+
+  const { page, toast } = await mountUserList();
+  const button = (label: string) => control(document, `button[aria-label="${label}"]`);
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const revealedValue = () => dialog()?.querySelector('[data-testid="default-password-value"]');
+
+  // Trigger reveal, close dialog while request is in flight, then open another target before resolving.
+  control(page, '[aria-label="重设密码"]').click();
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+  button('查看默认密码').click();
+  await vi.waitFor(() => expect(resolveReveal).toBeDefined());
+  button('取消').click();
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+
+  const secondTarget = page.querySelectorAll<HTMLButtonElement>('[aria-label="重设密码"]')[1];
+  if (!secondTarget) throw new Error('Missing second target');
+  secondTarget.click();
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+
+  // Resolve stale request from first target -> must NOT populate second target's dialog.
+  resolveReveal?.(response({ password: revealed }));
+  await nextTick();
+  await Promise.resolve();
+  expect(revealedValue()).toBeNull();
+  expect(dialog()?.textContent).not.toContain(revealed);
+
+  // Unavailable server configuration shows error without displaying any password.
+  mode = 'unavailable';
+  button('查看默认密码').click();
+  await vi.waitFor(() =>
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+      '固定初始密码模式不可用',
+    ),
+  );
+  expect(revealedValue()).toBeNull();
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      severity: 'error',
+      summary: '固定初始密码模式不可用，请检查服务端配置。',
+    }),
+  );
+
+  // Trigger reveal and unmount while in flight -> resolves safely without error.
+  mode = 'pending';
+  resolveReveal = undefined;
+  button('查看默认密码').click();
+  await vi.waitFor(() => expect(resolveReveal).toBeDefined());
+  app?.unmount();
+  app = undefined;
+  resolveReveal?.(response({ password: revealed }));
+  await Promise.resolve();
+  expect(document.body.textContent).not.toContain(revealed);
 });

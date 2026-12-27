@@ -36,7 +36,9 @@ where
         perm::USER_CREATE,
     ))
     .merge(gated_permission(
-        Router::new().route("/users/{id}", put(update_user)),
+        Router::new()
+            .route("/users/{id}", put(update_user))
+            .route("/users/default-password", get(get_default_password)),
         perm::USER_UPDATE,
     ))
 }
@@ -101,6 +103,33 @@ pub async fn import_users(
             )
             .await?,
         )),
+    )
+        .into_response())
+}
+
+#[utoipa::path(get, path = "/api/admin/users/default-password", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])),
+    responses(
+        (status = 200, body = ApiResponse<dto::AdminDefaultPasswordDto>, headers(("Cache-Control" = String, description = "no-store"))),
+        (status = 400, body = EmptyResponse, description = "INITIAL_PASSWORD_MODE_UNAVAILABLE"),
+        (status = 401, body = EmptyResponse, description = "Authentication required"),
+        (status = 403, body = EmptyResponse, description = "Requires user:update and unrestricted session")
+    ))]
+pub async fn get_default_password(
+    State(policy): State<PasswordPolicyConfig>,
+    CurrentUser(actor): CurrentUser,
+    fixed: Option<Extension<import::FixedInitialPassword>>,
+) -> AppResult<Response> {
+    PolicyGuard::require_permission(&actor, perm::USER_UPDATE)?;
+    let resolved = fixed
+        .map(|Extension(value)| value)
+        .unwrap_or_default()
+        .resolve(policy)?;
+    Ok((
+        StatusCode::OK,
+        [(CACHE_CONTROL, "no-store")],
+        Json(ApiResponse::ok(dto::AdminDefaultPasswordDto {
+            password: resolved.to_string(),
+        })),
     )
         .into_response())
 }

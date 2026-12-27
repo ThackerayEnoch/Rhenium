@@ -869,6 +869,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/users/default-password': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['get_default_password'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/users/import': {
     parameters: {
       query?: never;
@@ -1642,6 +1658,9 @@ export interface components {
       student_no?: string | null;
       username: string;
     };
+    AdminDefaultPasswordDto: {
+      password: string;
+    };
     AdminNoticeQuery: {
       keyword?: string | null;
       /** Format: int32 */
@@ -1740,6 +1759,14 @@ export interface components {
         language_ids: number[];
         open_case_result: boolean;
         problems: components['schemas']['ContestLineupEntry'][];
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_AdminDefaultPasswordDto: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        password: string;
       };
       message: string;
       trace_id: string;
@@ -6485,6 +6512,54 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiResponse_AdminUserDto'];
+        };
+      };
+    };
+  };
+  get_default_password: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_AdminDefaultPasswordDto'];
+        };
+      };
+      /** @description INITIAL_PASSWORD_MODE_UNAVAILABLE */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Requires user:update and unrestricted session */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
         };
       };
     };

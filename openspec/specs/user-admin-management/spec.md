@@ -82,16 +82,17 @@ Define Rhenium's administrative user listing, provisioning, atomic batch import,
 - **THEN** the update rejects the conflicting input and the public profile preserves its existing fields and permissions
 
 ### Requirement: Batch initialization supports explicit uniform and random modes
-Authorized callers MUST be able to select a server-configured fixed value, a custom uniform value, a browser-generated 10-character random alphanumeric value per row, or an explicit per-row manual password (`MANUAL_PER_ROW`). The API MUST independently validate combinations and the effective password policy, and explicit modes MUST exclude credential values from responses.
+Authorized callers MUST be able to select a server-configured fixed value, a custom uniform value, a browser-generated 10-character random alphanumeric value per row, or an explicit per-row manual password (`MANUAL_PER_ROW`). The API MUST independently validate combinations and the effective password policy, and explicit modes MUST exclude credential values from responses. `ADMIN_BATCH_FIXED_INITIAL_PASSWORD` MUST pass the standard password policy.
 
 #### Scenario: Custom uniform initialization passes validation
 - **WHEN** an authorized caller submits the custom mode with a valid batch value and no per-row password
 - **THEN** the same value initializes each account, each account stores an Argon2id hash, and the API returns no copy of that value
 
 #### Scenario: Fixed initialization uses restricted server configuration
-- **WHEN** an authorized caller requests fixed mode without any plaintext value and with a valid deployment configuration
+- **WHEN** an authorized caller requests fixed mode without any plaintext value and with a deployment value that passes policy, including a compliant alphanumeric value
 - **THEN** each account uses the configured value, stores only its hash and requires server-enforced first change
-- **AND** the browser receives no fixed value or reversible representation in any artifact, request or response
+- **AND** the API accepts a compliant value without a trailing period. The default policy requires 8–64 printable ASCII characters without whitespace, including at least one ASCII letter and one ASCII digit, with the case-insensitive reserved value `reset` excluded.
+- **AND** the import request and response contain no fixed value or reversible representation
 
 #### Scenario: An operator requests the ten-character random format
 - **WHEN** an authorized caller submits random mode with a password for each row and no batch password
@@ -121,3 +122,25 @@ The system MUST keep plaintext out of logs, telemetry, caches and persistent app
 - **WHEN** an import succeeds or returns a validation, conflict, authorization or infrastructure error
 - **THEN** approved legacy server-generated values appear only in the successful creation response with no-store caching semantics, and explicit modes return account data without any credential
 - **AND** error bodies, audit records and operational telemetry contain no password or reversible credential representation
+
+### Requirement: Authorized admins can explicitly reveal the configured default password
+
+`GET /api/admin/users/default-password` MUST require an authenticated, unrestricted session and `user:update`. The successful response MUST use `Cache-Control: no-store` and put the configured plaintext in `data.password` using `AdminDefaultPasswordDto`. The API MUST keep the value out of logs, audit records, caches and errors.
+
+#### Scenario: Authorized admin requests a valid configured password
+- **WHEN** an authenticated admin with `user:update` and an unrestricted session requests the default password and configuration is valid
+- **THEN** the API responds HTTP 200 with `Cache-Control: no-store` and the exact configured value in `data.password`
+- **AND** the read does not change any account or disclose the value through logs or audit records
+
+#### Scenario: Reset and fixed-mode import remain credential-free
+- **WHEN** an authorized admin sends `PUT /api/admin/users/{id}` or selects `OWNER_DEFAULT` for `POST /api/admin/users/import`
+- **THEN** success responses contain no credentials, and the existing one-time response for passwords generated in legacy import mode remains available
+
+#### Scenario: Authorized admin requests an unavailable password
+- **WHEN** the configured default password is absent or fails the effective policy
+- **THEN** the API responds HTTP 400 `INITIAL_PASSWORD_MODE_UNAVAILABLE` without disclosing configuration
+
+#### Scenario: Caller fails authentication or authorization
+- **WHEN** the caller is unauthenticated
+- **THEN** the API responds HTTP 401
+- **AND** an authenticated caller lacking `user:update` or using a restricted first-password session receives HTTP 403 without disclosure

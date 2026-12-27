@@ -2,12 +2,14 @@
 
 use axum::body::{to_bytes, Body};
 use axum::extract::{FromRef, Request};
-use axum::http::{Method, StatusCode};
+use axum::http::{header, Method, StatusCode};
 use axum::response::Response;
-use axum::{middleware, Router, ServiceExt};
+use axum::{middleware, Extension, Router, ServiceExt};
 use rhenium_auth::{perm, role, AuthSession, PasswordPolicyConfig, SessionStore};
-use rhenium_core::UserId;
+use rhenium_core::{ErrorCode, UserId};
 use rhenium_infra::cache::CacheClient;
+use rhenium_user::admin::import::FixedInitialPassword;
+use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -345,5 +347,71 @@ async fn auth_wrapper_rejects_missing_sessions_and_admits_real_memory_sessions(
         }
     }
     assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn default_password_requires_update_permission_and_valid_configuration(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const PATH: &str = "/api/admin/users/default-password";
+    const FIXED: &str = "InitPass123";
+    let state = state().await;
+    let router = Router::new()
+        .nest("/api/admin", rhenium_user::admin_routes())
+        .route_layer(middleware::from_fn_with_state(
+            state.sessions.clone(),
+            rhenium_auth::require_auth_middleware,
+        ))
+        .with_state(state.clone());
+    let configured = |value: &str| {
+        Extension(FixedInitialPassword::configured(
+            Some(value.to_owned()),
+            PasswordPolicyConfig::default(),
+        ))
+    };
+    let valid = router.clone().layer(configured(FIXED));
+
+    let response = call(valid.clone(), request(Method::GET, PATH, None)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    for permission in [None, Some(perm::USER_VIEW_ALL)] {
+        let issued = state
+            .sessions
+            .issue_session(&actor(permission, false))
+            .await?;
+        let request = Request::get(PATH)
+            .header(header::AUTHORIZATION, format!("Bearer {}", issued.token))
+            .body(Body::empty())?;
+        let response = call(valid.clone(), request).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await?)?;
+        assert!(body["data"].is_null());
+    }
+
+    let issued = state
+        .sessions
+        .issue_session(&actor(Some(perm::USER_UPDATE), false))
+        .await?;
+    let request = || {
+        Request::get(PATH)
+            .header(header::AUTHORIZATION, format!("Bearer {}", issued.token))
+            .body(Body::empty())
+    };
+    let response = call(valid, request()?).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await?)?;
+    assert_eq!(body["data"], json!({"password": FIXED}));
+
+    for router in [router.clone(), router.layer(configured("short1"))] {
+        let response = call(router, request()?).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await?)?;
+        assert_eq!(
+            body["code"],
+            json!(ErrorCode::InitialPasswordModeUnavailable)
+        );
+        assert!(body["data"].is_null());
+    }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
     Ok(())
 }

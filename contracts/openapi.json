@@ -3453,6 +3453,72 @@
         ]
       }
     },
+    "/api/admin/users/default-password": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "get_default_password",
+        "responses": {
+          "200": {
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AdminDefaultPasswordDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INITIAL_PASSWORD_MODE_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires user:update and unrestricted session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/users/import": {
       "post": {
         "tags": [
@@ -6502,6 +6568,17 @@
         },
         "additionalProperties": false
       },
+      "AdminDefaultPasswordDto": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        }
+      },
       "AdminNoticeQuery": {
         "type": "object",
         "properties": {
@@ -6962,6 +7039,36 @@
                 }
               }
             ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_AdminDefaultPasswordDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "password"
+            ],
+            "properties": {
+              "password": {
+                "type": "string"
+              }
+            }
           },
           "message": {
             "type": "string"

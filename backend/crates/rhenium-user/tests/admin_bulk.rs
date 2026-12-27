@@ -144,8 +144,7 @@ fn random_fixture() -> String {
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn creation_modes_and_committed_records(pool: PgPool) -> TestResult {
     let policy = PasswordPolicyConfig::default();
-    let fixed =
-        FixedInitialPassword::configured(Some([random_fixture(), ".".into()].concat()), policy);
+    let fixed = FixedInitialPassword::configured(Some(random_fixture()), policy);
     let (router, actor) = fixture(pool.clone(), fixed).await?;
     let initial_epoch: i64 = sqlx::query_scalar(
         "SELECT version FROM cache_epoch WHERE scope='user_create' AND entity_id=0",
@@ -232,8 +231,10 @@ async fn creation_modes_and_committed_records(pool: PgPool) -> TestResult {
 #[sqlx::test(migrations = "../../../db/migrations")]
 #[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
 async fn validation_concurrency_and_permission_loss_are_atomic(pool: PgPool) -> TestResult {
-    let fixed =
-        FixedInitialPassword::configured(Some(random_fixture()), PasswordPolicyConfig::default());
+    let fixed = FixedInitialPassword::configured(
+        Some("short1".to_owned()),
+        PasswordPolicyConfig::default(),
+    );
     let (router, actor) = fixture(pool.clone(), fixed).await?;
     for (data, code) in [
         (json!({"items":[]}), "VALIDATION_FAILED"),

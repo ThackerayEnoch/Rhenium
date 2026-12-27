@@ -13,9 +13,7 @@ impl FixedInitialPassword {
     pub fn configured(value: Option<String>, policy: PasswordPolicyConfig) -> Self {
         Self(
             value
-                .filter(|password| {
-                    password.ends_with('.') && validate_password(password, policy).is_ok()
-                })
+                .filter(|password| validate_password(password, policy).is_ok())
                 .map(Arc::from),
         )
     }
@@ -170,4 +168,41 @@ pub fn duplicate_username(usernames: &[String]) -> Option<String> {
         .iter()
         .map(|username| username.trim().to_ascii_lowercase())
         .find(|username| !seen.insert(username.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_initial_password_accepts_alphanumeric_values() {
+        let policy = PasswordPolicyConfig::default();
+        let fixed = FixedInitialPassword::configured(Some("InitPass123".to_owned()), policy);
+        assert_eq!(&*fixed.resolve(policy).unwrap(), "InitPass123");
+    }
+
+    #[test]
+    fn fixed_initial_password_rejects_missing_values_and_policy_violations() {
+        let policy = PasswordPolicyConfig::default();
+        for value in [
+            None,
+            Some("short1"),
+            Some("12345678"),
+            Some("abcdefgh"),
+            Some("reset"),
+            Some("RESET"),
+            Some(""),
+            Some("        "),
+            Some("Init Pass123"),
+        ] {
+            let fixed = FixedInitialPassword::configured(value.map(str::to_owned), policy);
+            assert!(matches!(
+                fixed.resolve(policy),
+                Err(AppError::Business {
+                    code: ErrorCode::InitialPasswordModeUnavailable,
+                    ..
+                })
+            ));
+        }
+    }
 }

@@ -57,6 +57,12 @@ export async function importUsers(body: UserImport, client: ApiClient = apiClien
   return required(unwrap(await client.POST('/api/admin/users/import', { body })));
 }
 
+export async function getDefaultPassword(client: ApiClient = apiClient) {
+  return required(
+    unwrap(await client.GET('/api/admin/users/default-password', { cache: 'no-store' })),
+  );
+}
+
 export async function listRoles(client: ApiClient = apiClient) {
   return required(unwrap(await client.GET('/api/admin/roles')));
 }

@@ -1,7 +1,7 @@
 import { useApiClient } from '@/api/client';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import { useNotify } from '@/shared/notify';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue';
 import {
   canModifyUser,
   canOpenAdminPage,
@@ -12,6 +12,7 @@ import {
 } from './access';
 import {
   createUser,
+  getDefaultPassword,
   listRoles,
   listUsers,
   replaceUserRoles,
@@ -36,6 +37,10 @@ export function useAdminUsers() {
   const nickname = ref('');
   const newPassword = ref('');
   const resetMode = ref<'custom' | 'owner_default'>('custom');
+  const defaultPassword = ref<string | null>(null);
+  const defaultPasswordLoading = ref(false);
+  const defaultPasswordError = ref('');
+  let defaultPasswordSeq = 0;
   const expireTime = ref<Date | null>(null);
   const form = reactive({ username: '', password: '', nickname: '', email: '', major: '' });
   const query = useAdminQuery(() =>
@@ -135,8 +140,79 @@ export function useAdminUsers() {
     resetMode.value = mode;
   }
 
+  function clearDefaultPassword() {
+    defaultPasswordSeq += 1;
+    defaultPassword.value = null;
+    defaultPasswordLoading.value = false;
+    defaultPasswordError.value = '';
+  }
+
+  onScopeDispose(clearDefaultPassword);
+
+  async function revealDefaultPassword() {
+    const target = selectedUser.value;
+    if (!target || dialog.value !== 'password' || !canUpdate(target)) return;
+    if (defaultPassword.value !== null || defaultPasswordLoading.value) return;
+    const seq = ++defaultPasswordSeq;
+    defaultPasswordLoading.value = true;
+    defaultPasswordError.value = '';
+    try {
+      const result = await getDefaultPassword(client);
+      if (
+        seq !== defaultPasswordSeq ||
+        dialog.value !== 'password' ||
+        selectedUser.value?.id !== target.id
+      ) {
+        return;
+      }
+      defaultPassword.value = result.password;
+    } catch (reason) {
+      if (
+        seq !== defaultPasswordSeq ||
+        dialog.value !== 'password' ||
+        selectedUser.value?.id !== target.id
+      ) {
+        return;
+      }
+      defaultPassword.value = null;
+      if (isAuthHandled(reason)) return;
+      if (reason instanceof ApiError) {
+        if (reason.status === 401) {
+          defaultPasswordError.value = '登录状态已失效，请重新登录。';
+          return;
+        }
+        defaultPasswordError.value =
+          reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE'
+            ? '固定初始密码模式不可用，请检查服务端配置。'
+            : reason.status === 403
+              ? '当前账号无权查看默认密码。'
+              : '暂时无法获取默认密码，请稍后重试。';
+      } else {
+        defaultPasswordError.value = '暂时无法获取默认密码，请检查网络后重试。';
+      }
+      notify.error(defaultPasswordError.value);
+    } finally {
+      if (seq === defaultPasswordSeq) {
+        defaultPasswordLoading.value = false;
+      }
+    }
+  }
+
+  async function copyDefaultPassword() {
+    const value = defaultPassword.value;
+    if (!value) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(value);
+      notify.success('默认密码已复制。');
+    } catch {
+      notify.error('复制失败，请手动选中默认密码复制。');
+    }
+  }
+
   function close() {
     if (busy.value) return;
+    clearDefaultPassword();
     dialog.value = undefined;
     selectedUser.value = undefined;
     form.password = '';
@@ -280,6 +356,12 @@ export function useAdminUsers() {
     newPassword,
     resetMode,
     setResetMode,
+    defaultPassword,
+    defaultPasswordLoading,
+    defaultPasswordError,
+    revealDefaultPassword,
+    clearDefaultPassword,
+    copyDefaultPassword,
     expireTime,
     form,
     open,

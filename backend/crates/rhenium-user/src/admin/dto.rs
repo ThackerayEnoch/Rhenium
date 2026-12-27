@@ -24,6 +24,11 @@ pub struct AdminUserDto {
     pub can_update: bool,
 }
 
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct AdminDefaultPasswordDto {
+    pub password: String,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdminUserListQuery {

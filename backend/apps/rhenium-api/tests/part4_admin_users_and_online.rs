@@ -18,13 +18,14 @@ use tower::ServiceExt;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-const FIXED: &str = "FixtureOwner83.";
+const FIXED: &str = "FixtureOwner83";
 const ORIGINAL: &str = "FixtureOriginal26!";
 const CHANGED: &str = "FixtureChanged52!";
 const MANUAL_A: &str = "FixtureManualA47!";
 const MANUAL_B: &str = "FixtureManualB68!";
 const ONLINE: &str = "/api/admin/online-users";
 const IMPORT: &str = "/api/admin/users/import";
+const DEFAULT_PASSWORD: &str = "/api/admin/users/default-password";
 const FIRST_CHANGE: &str = "/api/users/me/password/first";
 
 #[derive(Clone, FromRef)]
@@ -270,6 +271,17 @@ async fn verify_reset(
     assert_eq!(first["perms"], json!([]));
     let blocked = me(router, &first_cookie, StatusCode::FORBIDDEN).await?;
     assert_eq!(blocked["code"], json!(ErrorCode::AuthFirstPasswordRequired));
+    let (blocked, _) = request(
+        router,
+        Method::GET,
+        DEFAULT_PASSWORD,
+        Some(&first_cookie),
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await?;
+    assert_eq!(blocked["code"], json!(ErrorCode::AuthFirstPasswordRequired));
+    assert_no_credentials(&blocked, &[FIXED]);
     let first_change = request(
         router,
         Method::PUT,
