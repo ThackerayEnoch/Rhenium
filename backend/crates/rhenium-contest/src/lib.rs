@@ -51,5 +51,5 @@ where
     PgPool: FromRef<S>,
     StoragePaths: FromRef<S>,
 {
-    upload::authenticated_routes()
+    upload::authenticated_routes().merge(clarification::upload_routes())
 }

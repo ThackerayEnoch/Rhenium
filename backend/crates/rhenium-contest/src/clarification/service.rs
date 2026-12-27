@@ -1,13 +1,17 @@
-use rhenium_auth::authz::ContestPolicy;
+use axum::extract::Multipart;
+use rhenium_auth::authz::{AuthzContext, ContestPolicy};
 use rhenium_auth::AuthSession;
 use rhenium_core::{AppError, AppResult, ContestId, ErrorCode, ProblemId, UserId, UtcDateTime};
+use rhenium_infra::storage::StoragePaths;
 use sqlx::{PgConnection, PgPool};
 
 use super::dto::*;
 use crate::shared::{
-    check_visibility, lock_access, read_access, record_admin_operation, require_enrolled,
-    validate_text, validation_error, Audit, ContestPhase, ContestStaffRole,
+    check_visibility, load_access, lock_access, read_access, record_admin_operation,
+    require_enrolled, validate_text, validation_error, Audit, ContestAccess, ContestPhase,
+    ContestStaffRole,
 };
+use crate::upload::{read_image, remove_contest_image, ContestImageDto};
 
 // Reuse the response projection for persisted and newly inserted threads.
 macro_rules! thread_projection {
@@ -16,7 +20,7 @@ macro_rules! thread_projection {
             "SELECT t.id, t.contest_id, t.user_id, t.problem_id, t.title, t.status,
                 t.admin_unread_count, t.user_unread_count, t.last_replied_by,
                 t.last_message_at, t.created_at, t.updated_at,
-                u.username, u.nickname, u.student_no,
+                u.username, u.nickname, u.avatar_url, u.student_no,
                 cp.display_seq AS problem_display_seq, p.title AS problem_title
              FROM ", $source, " t
              LEFT JOIN user_account u ON u.id = t.user_id
@@ -30,12 +34,63 @@ macro_rules! message_projection {
     ($source:literal) => {
         concat!(
             "SELECT m.id, m.thread_id, m.sender_id, m.is_from_admin, m.content, m.created_at,
-                    u.username AS sender_username, u.nickname AS sender_nickname
+                    u.username AS sender_username, u.nickname AS sender_nickname,
+                    u.avatar_url AS sender_avatar_url
              FROM ",
             $source,
             " m LEFT JOIN user_account u ON u.id = m.sender_id"
         )
     };
+}
+
+pub(super) async fn upload_image(
+    pool: PgPool,
+    storage: StoragePaths,
+    id: ContestId,
+    actor: AuthSession,
+    multipart: Multipart,
+) -> AppResult<ContestImageDto> {
+    {
+        let mut conn = pool.acquire().await.map_err(AppError::internal)?;
+        let access = load_access(&mut conn, id, Some(&actor)).await?;
+        check_image_upload_access(&access, &actor)?;
+    }
+
+    let authz = AuthzContext::current();
+    // Keep authorization and file cleanup running if the HTTP request is dropped.
+    tokio::spawn(async move {
+        let upload = async {
+            let image = read_image(&storage, multipart).await?;
+            let result = async {
+                let mut tx = pool.begin().await.map_err(AppError::internal)?;
+                let (access, principal) = lock_access(&mut tx, id, &actor).await?;
+                check_image_upload_access(&access, &principal)?;
+                tx.commit().await.map_err(AppError::internal)
+            }
+            .await;
+            if let Err(error) = result {
+                remove_contest_image(&storage, &image.filename).await;
+                return Err(error);
+            }
+            Ok(image)
+        };
+        match authz {
+            Some(context) => context.scope(upload).await,
+            None => upload.await,
+        }
+    })
+    .await
+    .map_err(AppError::internal)?
+}
+
+fn check_image_upload_access(access: &ContestAccess, actor: &AuthSession) -> AppResult<()> {
+    let role = access.role(Some(actor));
+    check_visibility(access.is_visible, role)?;
+    if !role.can_manage() {
+        require_enrolled(true, access.enrolled)?;
+        require_running(access.phase(UtcDateTime::now()))?;
+    }
+    Ok(())
 }
 
 pub(super) async fn list(
@@ -286,10 +341,10 @@ mod tests {
         pool: PgPool,
     ) -> AppResult<()> {
         sqlx::raw_sql(
-            "INSERT INTO user_account (id, username, nickname, student_no, password_hash)
-             VALUES (1, 'user1', 'Student', '20260001', 'fixture'),
-                    (2, 'user2', 'Other student', NULL, 'fixture'),
-                    (3, 'user3', 'Contest staff', NULL, 'fixture');
+            "INSERT INTO user_account (id, username, nickname, student_no, password_hash, avatar_url)
+             VALUES (1, 'user1', 'Student', '20260001', 'fixture', '/api/uploads/avatar/student.png'),
+                    (2, 'user2', 'Other student', NULL, 'fixture', NULL),
+                    (3, 'user3', 'Contest staff', NULL, 'fixture', '/api/uploads/avatar/staff.png');
              INSERT INTO contest (id, creator_id, title, start_time, end_time)
              VALUES (10, 3, 'Contest', NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour'),
                     (11, 3, 'Other contest', NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour');
@@ -306,6 +361,8 @@ mod tests {
         let owner = actor(1, &[]);
         let monitor = actor(2, &[rhenium_auth::perm::MONITOR_VIEW]);
         let staff = actor(3, &[]);
+        let owner_avatar = Some("/api/uploads/avatar/student.png");
+        let staff_avatar = Some("/api/uploads/avatar/staff.png");
         let created = create(
             &pool,
             id,
@@ -319,6 +376,11 @@ mod tests {
         .await?;
         assert_eq!(created.thread.username.as_deref(), Some("user1"));
         assert_eq!(created.thread.nickname.as_deref(), Some("Student"));
+        assert_eq!(created.thread.avatar_url.as_deref(), owner_avatar);
+        assert_eq!(
+            created.messages[0].sender_avatar_url.as_deref(),
+            owner_avatar
+        );
         assert_eq!(created.thread.student_no.as_deref(), Some("20260001"));
         assert_eq!(created.thread.problem_display_seq, Some(0));
         assert_eq!(created.thread.problem_title.as_deref(), Some("Problem"));
@@ -340,6 +402,7 @@ mod tests {
         let staff_list = list(&pool, id, &staff, query()).await?;
         assert_eq!(staff_list.len(), 1);
         assert_eq!(staff_list[0].student_no.as_deref(), Some("20260001"));
+        assert_eq!(staff_list[0].avatar_url.as_deref(), owner_avatar);
         assert!(matches!(
             detail(&pool, id, thread, &monitor).await,
             Err(AppError::Business {
@@ -368,8 +431,18 @@ mod tests {
         assert!(reply.is_from_admin);
         assert_eq!(reply.sender_username.as_deref(), Some("user3"));
         assert_eq!(reply.sender_nickname.as_deref(), Some("Contest staff"));
+        assert_eq!(reply.sender_avatar_url.as_deref(), staff_avatar);
         let detail = detail(&pool, id, thread, &owner).await?;
         assert_eq!(detail.thread.user_unread_count, 0);
+        assert_eq!(detail.thread.avatar_url.as_deref(), owner_avatar);
+        assert_eq!(
+            detail.messages[0].sender_avatar_url.as_deref(),
+            owner_avatar
+        );
+        assert_eq!(
+            detail.messages[1].sender_avatar_url.as_deref(),
+            staff_avatar
+        );
         assert_eq!(detail.thread.problem_display_seq, Some(0));
         assert_eq!(
             detail.messages[1].sender_nickname.as_deref(),

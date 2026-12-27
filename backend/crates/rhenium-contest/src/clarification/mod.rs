@@ -6,15 +6,16 @@ pub use dto::*;
 pub use reply::reply_as_admin;
 
 use crate::shared::{gated_permission_prefix, Audit, EmptyResponse};
+use crate::upload::{ContestImageDto, ContestImageUploadForm};
 use axum::{
-    extract::{FromRef, Path, Query, State},
+    extract::{FromRef, Multipart, Path, Query, State},
     http::StatusCode,
     routing::{get, post, put},
     Extension, Json, Router,
 };
 use rhenium_auth::{perm, CurrentUser};
 use rhenium_core::{ApiResponse, AppResult, ContestId, RequestContext};
-use rhenium_infra::db::PgPool;
+use rhenium_infra::{db::PgPool, storage::StoragePaths};
 
 pub(crate) fn authenticated_routes<S>() -> Router<S>
 where
@@ -34,6 +35,39 @@ where
             "/contests/{id}/clarifications/{thread_id}/messages",
             post(reply_to_clarification),
         )
+}
+
+pub(crate) fn upload_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    PgPool: FromRef<S>,
+    StoragePaths: FromRef<S>,
+{
+    Router::new().route("/contests/{id}/clarifications/images", post(upload_image))
+}
+
+#[utoipa::path(
+    post, path = "/api/contests/{id}/clarifications/images", tag = "contest",
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
+    params(("id" = ContestId, Path)),
+    request_body(content = ContestImageUploadForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 201, body = ApiResponse<ContestImageDto>),
+        (status = 400, description = "Invalid multipart request or image"),
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Contest enrollment or running phase required"),
+        (status = 404, description = "Contest not found or not visible to the caller")
+    )
+)]
+pub async fn upload_image(
+    CurrentUser(actor): CurrentUser,
+    State(pool): State<PgPool>,
+    State(storage): State<StoragePaths>,
+    Path(id): Path<ContestId>,
+    multipart: Multipart,
+) -> AppResult<(StatusCode, Json<ApiResponse<ContestImageDto>>)> {
+    let image = service::upload_image(pool, storage, id, actor, multipart).await?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::ok(image))))
 }
 
 #[utoipa::path(

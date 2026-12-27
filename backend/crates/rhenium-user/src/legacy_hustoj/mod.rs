@@ -80,7 +80,7 @@ impl TryFrom<serde_json::Map<String, serde_json::Value>> for LegacyLoginRequest 
         (status = 403, description = "Policy, origin, IP or account blocked"),
         (status = 409, description = "Username belongs to an unbound local account"),
         (status = 429, description = "Login rate limited"),
-        (status = 503, description = "Login policy or legacy service unavailable")
+        (status = 503, description = "Login policy or legacy service unavailable, including session file access denied by the operating system")
     )
 )]
 pub async fn login_legacy(

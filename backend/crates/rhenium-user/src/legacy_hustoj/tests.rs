@@ -218,6 +218,65 @@ fn file_metadata_enforces_age_skew_and_size() -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn missing_and_permission_denied_session_files_return_distinct_errors(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use axum::{http::StatusCode, response::IntoResponse};
+    use rhenium_core::{AppError, ErrorCode};
+    use std::{
+        fs,
+        os::unix::fs::{MetadataExt, PermissionsExt},
+    };
+
+    let directory =
+        std::env::temp_dir().join(format!("rhenium-legacy-mode-{}", uuid::Uuid::now_v7()));
+    fs::create_dir(&directory)?;
+    let sid = "abcdefghijklmnopqrst";
+    let path = directory.join(format!("sess_{sid}"));
+    let read = || read_session(directory.clone(), Some(sid), Duration::from_secs(60));
+    let results = (|| -> std::io::Result<_> {
+        let missing = read();
+        fs::write(&path, br#"UJNOJ_user_id|s:7:"olduser";"#)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000))?;
+        let directory_owner = fs::metadata(&directory)?.uid();
+        Ok((missing, read(), directory_owner))
+    })();
+    fs::remove_dir_all(&directory)?;
+    let (missing, unreadable, directory_owner) = results?;
+
+    let missing = missing.expect_err("a missing session file must fail");
+    assert!(matches!(
+        missing,
+        AppError::Business {
+            code: ErrorCode::AuthInvalidCredentials,
+            ..
+        }
+    ));
+    assert_eq!(missing.into_response().status(), StatusCode::UNAUTHORIZED);
+
+    if directory_owner == 0 && unreadable.is_ok() {
+        return Ok(());
+    }
+    let unreadable =
+        unreadable.expect_err("a mode 0000 session file must fail for a non-root user");
+    assert!(matches!(
+        unreadable,
+        AppError::Business {
+            code: ErrorCode::ServiceUnavailable,
+            ..
+        }
+    ));
+    assert_eq!(
+        unreadable.into_response().status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL database initialized from DB_init.sql in RHENIUM_PART_B_PG_URL"]
 async fn legacy_login_checks_exact_external_tls_origins_behind_an_http_proxy(

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { renderClarificationMarkdown } from '@/features/contests/markdown';
 import { renderNoticeMarkdown } from './markdown';
 
 describe('notice markdown rendering', () => {
@@ -28,5 +29,27 @@ describe('notice markdown rendering', () => {
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).not.toContain('src="/api/uploads/site/../secret.svg"');
+  });
+});
+
+describe('clarification markdown rendering', () => {
+  it('allows contest upload images and approved local draft previews while rejecting external or traversal images', () => {
+    const html = renderClarificationMarkdown(
+      [
+        '![saved](/api/uploads/contest/sample.png)',
+        '![draft](blob:https://oj.test/draft-1)',
+        '![other-scope](/api/uploads/site/other.png)',
+        '![remote](https://tracker.test/pixel.png)',
+        '![traversal](/api/uploads/contest/../secret.png)',
+        '<img src="/api/uploads/contest/raw.png">',
+      ].join('\n\n'),
+      (src) => src === 'blob:https://oj.test/draft-1',
+    );
+    expect(html).toContain('src="/api/uploads/contest/sample.png"');
+    expect(html).toContain('src="blob:https://oj.test/draft-1"');
+    expect(html).not.toContain('src="/api/uploads/site/other.png"');
+    expect(html).not.toContain('https://tracker.test/pixel.png');
+    expect(html).not.toContain('secret.png');
+    expect(html).not.toContain('<img src="/api/uploads/contest/raw.png">');
   });
 });

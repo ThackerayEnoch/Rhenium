@@ -38,11 +38,17 @@ describe('contest administration route access', () => {
     expect(canOpenAdminPage(user([]), 'ContestStats')).toBe(false);
   });
 
-  it('limits the dashboard and notice routes to their exact view permissions', () => {
+  it('limits the dashboard and notice routes to their exact permissions and blocks ordinary users from admin pages', () => {
     expect(canOpenAdminPage(user(['monitor:view']), 'AdminDashboard')).toBe(true);
     expect(canOpenAdminPage(user(['monitor:manage']), 'AdminDashboard')).toBe(false);
-    expect(canOpenAdminPage(user(['notice:view']), 'AdminNotices')).toBe(true);
-    expect(canOpenAdminPage(user(['notice:manage']), 'AdminNotices')).toBe(false);
+    expect(canOpenAdminPage(user(['notice:manage']), 'AdminNotices')).toBe(true);
+    expect(canOpenAdminPage(user(['notice:view']), 'AdminNotices')).toBe(false);
+    const regularUser = user(
+      ['user:update:nickname', 'problem:view', 'contest:view', 'notice:view'],
+      ['user'],
+    );
+    expect(canOpenAdminPage(regularUser, 'AdminNotices')).toBe(false);
+    expect(canOpenAdminPage(regularUser, 'AdminDashboard')).toBe(false);
   });
 
   it('registers only the approved V08D routes and defers system configuration', () => {

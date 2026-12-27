@@ -145,13 +145,13 @@ fn validate_batch(scope: &RejudgeRequest, count: usize) -> AppResult<Option<Reju
     if count != 0 {
         return Ok(None);
     }
-    if matches!(scope, RejudgeRequest::Stuck { .. }) {
-        return Ok(Some(RejudgeResponse {
-            total_count: 0,
-            failed_count: 0,
-        }));
+    if matches!(scope, RejudgeRequest::Submission { .. }) {
+        return Err(submission_not_found());
     }
-    Err(submission_not_found())
+    Ok(Some(RejudgeResponse {
+        total_count: 0,
+        failed_count: 0,
+    }))
 }
 
 fn audit_detail(scope: &RejudgeRequest, total_count: usize) -> AppResult<serde_json::Value> {
@@ -213,7 +213,7 @@ async fn reset(tx: &mut Transaction<'_, Postgres>, ids: &[SubmissionId]) -> AppR
 }
 
 #[cfg(test)]
-mod stuck_tests {
+mod batch_tests {
     use super::*;
     use serde_json::{from_value, json};
 
@@ -242,12 +242,8 @@ mod stuck_tests {
     }
 
     #[test]
-    fn resource_scopes_keep_their_audit_id_and_empty_batch_error() {
+    fn resource_batch_scopes_keep_their_audit_id_and_accept_zero_targets() {
         for (input, expected) in [
-            (
-                json!({"scope":"submission","submit_id":1}),
-                ("submission", Some(1)),
-            ),
             (
                 json!({"scope":"problem","problem_id":2}),
                 ("problem", Some(2)),
@@ -267,13 +263,22 @@ mod stuck_tests {
                 .unwrap()
                 .get("threshold_secs")
                 .is_none());
-            assert!(matches!(
-                validate_batch(&request, 0),
-                Err(AppError::Business {
-                    code: ErrorCode::SubmissionNotFound,
-                    ..
-                })
-            ));
+            let response = validate_batch(&request, 0).unwrap().unwrap();
+            assert_eq!(response.total_count, 0);
+            assert_eq!(response.failed_count, 0);
         }
+    }
+
+    #[test]
+    fn missing_single_submission_still_returns_not_found() {
+        let request = from_value(json!({"scope":"submission","submit_id":1})).unwrap();
+        assert_eq!(scope::audit_target(&request), ("submission", Some(1)));
+        assert!(matches!(
+            validate_batch(&request, 0),
+            Err(AppError::Business {
+                code: ErrorCode::SubmissionNotFound,
+                ..
+            })
+        ));
     }
 }

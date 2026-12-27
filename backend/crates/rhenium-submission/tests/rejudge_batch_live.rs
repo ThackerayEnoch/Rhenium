@@ -16,6 +16,84 @@ use serde_json::json;
 
 #[tokio::test]
 #[ignore = "requires disposable BLOCK1A_{PG,REDIS,AMQP}_URL resources and BLOCK1A_API_BIN"]
+async fn empty_practice_rejudge_is_audited_and_checks_scope_access() -> TestResult {
+    let fixture = Fixture::start(None).await?;
+    let contest = fixture.seed(2, 8).await?;
+    let problem: i64 = sqlx::query_scalar(
+        "SELECT problem_id FROM submission WHERE contest_id = $1 ORDER BY id LIMIT 1",
+    )
+    .bind(contest)
+    .fetch_one(&fixture.db)
+    .await?;
+    let before = fixture.rows(contest).await?;
+    let practice_only = json!({"scope":"problem","problem_id":problem,"include_contest":false});
+    let (status, body) = decode(
+        fixture
+            .request("/api/admin/rejudge", practice_only.clone())?
+            .wait_with_output()
+            .await?,
+    )?;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"], json!({"total_count":0,"failed_count":0}));
+
+    for (scope, code) in [
+        (
+            json!({"scope":"problem","problem_id":i64::MAX,"include_contest":false}),
+            ErrorCode::ProblemNotFound,
+        ),
+        (
+            json!({"scope":"submission","submit_id":i64::MAX}),
+            ErrorCode::SubmissionNotFound,
+        ),
+    ] {
+        let (status, body) = decode(
+            fixture
+                .request("/api/admin/rejudge", scope)?
+                .wait_with_output()
+                .await?,
+        )?;
+        assert_eq!(status, 404, "{body}");
+        assert_eq!(body["code"], json!(code));
+    }
+
+    let audits: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT detail FROM operation_log WHERE op_type = 'REJUDGE'")
+            .fetch_all(&fixture.db)
+            .await?;
+    assert_eq!(audits, [json!({"scope":practice_only,"total_count":0})]);
+
+    // A teacher can reach the rejudge handler, but must own this problem.
+    sqlx::raw_sql(
+        "INSERT INTO user_account (username, nickname, password_hash, password_initialized)
+         SELECT 'item63_other_teacher', 'Other teacher', u.password_hash, TRUE
+         FROM problem p JOIN user_account u ON u.id = p.created_by ORDER BY p.id LIMIT 1;
+         INSERT INTO user_role (user_id, role_id)
+         SELECT u.id, r.id FROM user_account u CROSS JOIN role r
+         WHERE u.username = 'item63_other_teacher' AND r.code = 'teacher';",
+    )
+    .execute(&fixture.db)
+    .await?;
+    fixture.login_as("item63_other_teacher").await?;
+    let (status, body) = decode(
+        fixture
+            .request("/api/admin/rejudge", practice_only)?
+            .wait_with_output()
+            .await?,
+    )?;
+    assert_eq!(status, 403, "{body}");
+    assert_eq!(body["code"], json!(ErrorCode::PermForbidden));
+    assert_eq!(fixture.rows(contest).await?, before);
+    assert_eq!(fixture.queue_count().await?, 0);
+    let audit_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM operation_log WHERE op_type = 'REJUDGE'")
+            .fetch_one(&fixture.db)
+            .await?;
+    assert_eq!(audit_count, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable BLOCK1A_{PG,REDIS,AMQP}_URL resources and BLOCK1A_API_BIN"]
 async fn rejudge_historical_contest_submissions_and_validate_judge_metadata() -> TestResult {
     let fixture = Fixture::start(None).await?;
     let contest = fixture.seed(2, 8).await?;

@@ -46,14 +46,15 @@ const {
             {{ notice.title }}
           </h1>
           <div class="mt-2 flex items-center gap-4 text-gray-500">
-            <span
-              class="flex items-center"
-              :class="{ invisible: !noticeAuthor(notice) }"
-              :aria-hidden="!noticeAuthor(notice)"
+            <RouterLink
+              v-if="noticeAuthor(notice)"
+              :to="{ name: 'User', params: { userId: notice.author?.id ?? notice.author_id } }"
+              class="inline-flex items-center transition-colors hover:text-primary hover:underline"
+              :aria-label="`查看发布者 ${noticeAuthor(notice)} 的个人主页`"
             >
               <i class="pi pi-user mr-2" aria-hidden="true"></i>
               {{ noticeAuthor(notice) }}
-            </span>
+            </RouterLink>
             <span class="flex items-center">
               <i class="pi pi-clock mr-2" aria-hidden="true"></i>
               {{ formatNoticeDate(notice.created_at) }}

@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { useFeaturePolicy } from '@/features/policy/queries';
-import { getPublicProfile } from '@/features/portal/api';
+import { getPublicProfile, safeAvatarUrl } from '@/features/portal/api';
 import {
   commentOnIssue,
   deleteIssue,
@@ -32,6 +32,13 @@ export function useIssueDetail() {
   });
   const issue = shallowRef<IssueDetail>();
   const authors = shallowRef(new Map<number, string>());
+  const authorAvatars = shallowRef(new Map<number, string | null>());
+  const currentUserAvatar = computed(() => {
+    const account = user.value;
+    const direct = safeAvatarUrl(account && 'avatar_url' in account ? account.avatar_url : null);
+    if (direct) return direct;
+    return account ? (authorAvatars.value.get(account.id) ?? null) : null;
+  });
   const loading = ref(false);
   const failure = ref<'missing' | 'network'>();
   const busy = ref(false);
@@ -97,6 +104,7 @@ export function useIssueDetail() {
       scope += 1;
       issue.value = undefined;
       authors.value = new Map();
+      authorAvatars.value = new Map();
       loading.value = false;
       busy.value = false;
       error.value = '';
@@ -111,23 +119,37 @@ export function useIssueDetail() {
   });
 
   watch(
-    () => issue.value?.comments,
-    async (comments, _, onCleanup) => {
+    () => [issue.value?.user_id, issue.value?.comments, user.value?.id] as const,
+    async ([issueAuthorId, comments, currentId], _, onCleanup) => {
       let active = true;
       onCleanup(() => {
         active = false;
       });
-      const ids = new Set(comments?.map(({ user_id }) => user_id));
+      const ids = new Set<number>();
+      if (issueAuthorId !== undefined) ids.add(issueAuthorId);
+      if (comments) {
+        for (const { user_id } of comments) ids.add(user_id);
+      }
+      if (
+        currentId !== undefined &&
+        !safeAvatarUrl(user.value && 'avatar_url' in user.value ? user.value.avatar_url : null)
+      ) {
+        ids.add(currentId);
+      }
       for (const userId of ids) {
-        if (authors.value.has(userId)) continue;
+        if (authors.value.has(userId) && authorAvatars.value.has(userId)) continue;
         let nickname = '';
+        let avatarUrl: string | null = null;
         try {
-          nickname = (await getPublicProfile(userId, client)).nickname || '';
+          const profile = await getPublicProfile(userId, client);
+          nickname = profile.nickname || '';
+          avatarUrl = safeAvatarUrl(profile.avatar_url);
         } catch {
           // The public profile may no longer be available.
         }
         if (!active) return;
         authors.value = new Map(authors.value).set(userId, nickname);
+        authorAvatars.value = new Map(authorAvatars.value).set(userId, avatarUrl);
       }
     },
     { flush: 'sync' },
@@ -240,6 +262,8 @@ export function useIssueDetail() {
     id,
     issue,
     authors,
+    authorAvatars,
+    currentUserAvatar,
     loading,
     failure,
     load,

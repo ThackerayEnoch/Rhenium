@@ -13,7 +13,7 @@ const pagePermissions = {
   EditContest: ['contest:update', 'contest:update:all'],
   ContestStats: ['contest:view:all', 'contest:create', 'contest:update', 'contest:update:all'],
   AdminDashboard: ['monitor:view'],
-  AdminNotices: ['notice:view'],
+  AdminNotices: ['notice:manage'],
   AdminSiteBasics: ['system_config:view'],
   AdminHomeBanners: ['system_config:view'],
   AdminRegistrationPolicy: ['system_config:view'],

@@ -236,6 +236,19 @@ impl Fixture {
             .spawn()?)
     }
 
+    pub async fn login_as(&self, username: &str) -> TestResult {
+        let (status, body) = decode(
+            self.request(
+                "/api/auth/login",
+                json!({"username": username, "password": PASSWORD}),
+            )?
+            .wait_with_output()
+            .await?,
+        )?;
+        assert_eq!(status, 200, "{body}");
+        Ok(())
+    }
+
     pub fn status_key(&self, id: SubmissionId) -> String {
         RedisKey::SubmissionStatus(id).as_key()
     }

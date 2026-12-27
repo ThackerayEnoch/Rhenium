@@ -73,7 +73,10 @@ impl LegacyUserSource for MySqlLegacyUserSource {
             match tokio::time::timeout(Duration::from_secs(5), query).await {
                 Ok(Ok(user)) => Ok(user),
                 _ => {
-                    tracing::warn!("Legacy account source unavailable");
+                    tracing::warn!(
+                        reason = "mysql_source_unavailable",
+                        "Legacy account source unavailable"
+                    );
                     Err(unavailable())
                 }
             }
@@ -91,7 +94,7 @@ async fn bound_account(pool: &PgPool, identity: &str) -> AppResult<Option<UserId
     .await
     .map_err(AppError::internal)?;
     binding
-        .map(|target| target.ok_or_else(invalid_credentials))
+        .map(|target| target.ok_or_else(|| rejected_account("dangling_legacy_binding")))
         .transpose()
 }
 
@@ -104,12 +107,12 @@ pub(super) async fn resolve_account(
         return Ok(id);
     }
     let user = source
-        .ok_or_else(invalid_credentials)?
+        .ok_or_else(|| rejected_account("mysql_source_unconfigured"))?
         .lookup(identity)
         .await?
-        .ok_or_else(invalid_credentials)?;
+        .ok_or_else(|| rejected_account("mysql_user_not_found"))?;
     if normalize_identity(&user.user_id).as_deref() != Some(identity) {
-        return Err(invalid_credentials());
+        return Err(rejected_account("mysql_identity_mismatch"));
     }
     if user
         .defunct
@@ -192,6 +195,11 @@ fn legacy_account_locked() -> AppError {
     AppError::biz(ErrorCode::AuthAccountLocked, "旧系统账户已禁用或过期")
 }
 
+fn rejected_account(reason: &'static str) -> AppError {
+    tracing::warn!(reason, "Legacy HUSTOJ account lookup was rejected");
+    invalid_credentials()
+}
+
 struct NewAccount<'a> {
     username: &'a str,
     hash: String,
@@ -209,7 +217,7 @@ impl<'a> NewAccount<'a> {
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .ok_or_else(invalid_credentials)?;
+            .ok_or_else(|| rejected_account("mysql_empty_password"))?;
         let hash = if [
             "{argon2}", "$argon2", "{bcrypt}", "$2a$", "$2b$", "$2y$", "{md5}",
         ]

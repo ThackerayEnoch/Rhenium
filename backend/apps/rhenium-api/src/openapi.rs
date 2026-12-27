@@ -129,6 +129,7 @@ impl Modify for SecurityAddon {
         clarification::list_clarifications,
         clarification::create_clarification,
         clarification::clarification_detail,
+        clarification::upload_image,
         clarification::set_status,
         rank::rank,
         rank::statistics,

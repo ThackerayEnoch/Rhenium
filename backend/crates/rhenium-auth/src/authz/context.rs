@@ -78,7 +78,8 @@ impl AuthzContext {
         }
     }
 
-    pub(crate) async fn scope<F: Future>(self, next: F) -> F::Output {
+    /// Carries the request's authorization state into a future, including a managed task.
+    pub async fn scope<F: Future>(self, next: F) -> F::Output {
         REQUEST_AUTHZ.scope(self, next).await
     }
 

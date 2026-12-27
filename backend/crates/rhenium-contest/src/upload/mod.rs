@@ -2,6 +2,7 @@ mod dto;
 mod service;
 
 pub use dto::*;
+pub(crate) use service::read_image;
 pub use service::{remove_contest_image, store_contest_image};
 
 use crate::shared::Audit;

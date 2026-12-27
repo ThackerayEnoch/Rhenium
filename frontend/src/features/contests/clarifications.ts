@@ -12,11 +12,13 @@ import {
   listClarifications,
   replyClarification,
   setClarificationStatus,
+  uploadClarificationImage,
   type ClarificationDetail,
   type ClarificationMessage,
   type ClarificationThread,
   type Contest,
 } from './api';
+import { isContestImage, renderClarificationMarkdown } from './markdown';
 import { contestError, sequence, useContestResource } from './resource';
 
 export type EnrichedClarificationThread = ClarificationThread;
@@ -209,8 +211,71 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
 
   let revision = 0;
   let disposed = false;
+  const stagedImages = new Map<string, File>();
+
+  function clearImages(preserveContent?: string) {
+    for (const url of stagedImages.keys()) {
+      if (preserveContent && preserveContent.includes(url)) continue;
+      URL.revokeObjectURL(url);
+      stagedImages.delete(url);
+    }
+  }
+
+  function hasUnconvertedLocalImage(text: string): boolean {
+    for (const url of stagedImages.keys()) {
+      if (text.includes(url)) return true;
+    }
+    return /!\[[^\]]*\]\(\s*blob:/i.test(text);
+  }
+
+  function stageImages(filesToStage: File[], callback: (urls: string[]) => void) {
+    if (sending.value) {
+      callback([]);
+      return;
+    }
+    const urls: string[] = [];
+    for (const file of filesToStage) {
+      if (!file.name.trim() || !/^image\/(?:jpeg|png|gif|webp)$/.test(file.type)) {
+        notify.error('请选择 JPG、PNG、GIF 或 WebP 图片。');
+        continue;
+      }
+      const url = URL.createObjectURL(file);
+      stagedImages.set(url, file);
+      urls.push(url);
+    }
+    callback(urls);
+  }
+
+  async function uploadStagedImages(
+    contestId: number,
+    draft: { value: string },
+    request: number,
+  ): Promise<boolean> {
+    const pending = [...stagedImages].filter(([url]) => draft.value.includes(url));
+    for (const [url, file] of pending) {
+      if (!draft.value.includes(url)) continue;
+      const uploaded = await uploadClarificationImage(contestId, file, client);
+      if (disposed || request !== revision) return false;
+      if (!isContestImage(uploaded.url)) {
+        throw new Error('Unexpected clarification image URL');
+      }
+      draft.value = draft.value.replaceAll(url, uploaded.url);
+      content.value = content.value.replaceAll(url, uploaded.url);
+      URL.revokeObjectURL(url);
+      stagedImages.delete(url);
+    }
+    return true;
+  }
+
+  const images = {
+    stage: stageImages,
+    clear: clearImages,
+    render: (source: string) => renderClarificationMarkdown(source, (url) => stagedImages.has(url)),
+  };
+
   function resetComposer() {
     revision += 1;
+    clearImages();
     title.value = '';
     content.value = '';
     problem.value = undefined;
@@ -247,12 +312,24 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
       return false;
     }
     const request = revision;
+    const isCreating = creating.value;
+    const snapshotTitle = title.value.trim();
+    const snapshotProblem = problem.value;
+    const draft = { value: content.value };
     sending.value = true;
     sendError.value = '';
     try {
-      if (existing && !creating.value) {
-        const message = await replyClarification(id, existing, content.value, client);
-        if (request !== revision) return false;
+      if (!(await uploadStagedImages(id, draft, request))) return false;
+      const draftMutated =
+        content.value !== draft.value ||
+        (isCreating && (title.value.trim() !== snapshotTitle || problem.value !== snapshotProblem));
+      if (draftMutated || hasUnconvertedLocalImage(draft.value)) {
+        notify.warn('草稿在上传期间已更新或包含未转换的图片，请再次点击发送。');
+        return false;
+      }
+      if (existing && !isCreating) {
+        const message = await replyClarification(id, existing, draft.value, client);
+        if (disposed || request !== revision) return false;
         const current = detail.data.value;
         if (current && !current.messages.some(({ id: messageId }) => messageId === message.id)) {
           detail.data.value = {
@@ -267,7 +344,12 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
             messages: [...current.messages, message],
           };
         }
-        content.value = '';
+        if (content.value === draft.value) {
+          content.value = '';
+          clearImages();
+        } else {
+          clearImages(content.value);
+        }
         await detail.reload();
         if (disposed || request !== revision) return false;
         if (account.value) void list.reload();
@@ -277,16 +359,21 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
         const result = await createClarification(
           id,
           {
-            title: title.value.trim(),
-            content: content.value,
-            problem_seq: problem.value,
+            title: snapshotTitle,
+            content: draft.value,
+            problem_seq: snapshotProblem,
           },
           client,
         );
         if (disposed || request !== revision) return false;
-        title.value = '';
-        content.value = '';
-        problem.value = undefined;
+        if (title.value.trim() === snapshotTitle) title.value = '';
+        if (problem.value === snapshotProblem) problem.value = undefined;
+        if (content.value === draft.value) {
+          content.value = '';
+          clearImages();
+        } else {
+          clearImages(content.value);
+        }
         if (mode === 'route') {
           await router.replace({
             name: 'Clarification',
@@ -367,6 +454,7 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
     canCompose,
     canReply,
     listTarget,
+    images,
     selectThread,
     openCompose,
     closeCompose,

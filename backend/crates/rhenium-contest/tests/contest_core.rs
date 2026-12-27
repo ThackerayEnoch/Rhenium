@@ -1,9 +1,9 @@
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, path::PathBuf, time::Duration};
 
 use axum::{
-    body::Body,
+    body::{to_bytes, Body},
     extract::FromRef,
-    http::{Method, Request, StatusCode},
+    http::{header::CONTENT_TYPE, Method, Request, StatusCode},
     Router,
 };
 use rhenium_auth::{perm, AuthSession};
@@ -428,6 +428,131 @@ impl FromRef<RouterState> for CacheClient {
         // Any request reaching a cache extractor has bypassed the guard under test.
         std::panic::resume_unwind(Box::new("guard reached the cache extractor"))
     }
+}
+
+fn clarification_image_request(
+    contest: i64,
+    actor: AuthSession,
+    bytes: &[u8],
+) -> Result<Request<Body>, axum::http::Error> {
+    let mut body = b"--image-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(b"\r\n--image-boundary--\r\n");
+    Request::post(format!("/api/contests/{contest}/clarifications/images"))
+        .header(CONTENT_TYPE, "multipart/form-data; boundary=image-boundary")
+        .extension(actor)
+        .body(Body::from(body))
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires isolated PostgreSQL via DATABASE_URL"]
+async fn clarification_upload_enforces_access_validates_images_and_cleans_up_on_recheck(
+    pool: PgPool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::raw_sql(
+        "INSERT INTO user_account (id, username, nickname, password_hash)
+         VALUES (1, 'participant', 'Participant', 'fixture'),
+                (2, 'unenrolled', 'Unenrolled', 'fixture'),
+                (3, 'staff', 'Staff', 'fixture');
+         INSERT INTO contest (id, creator_id, title, start_time, end_time, is_visible)
+         VALUES (10, 3, 'Running', NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour', TRUE),
+                (11, 3, 'Upcoming', NOW() + INTERVAL '1 hour', NOW() + INTERVAL '2 hours', TRUE),
+                (12, 3, 'Ended', NOW() - INTERVAL '2 hours', NOW() - INTERVAL '1 hour', TRUE),
+                (13, 3, 'Hidden', NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 hour', FALSE);
+         INSERT INTO contest_user (contest_id, user_id) VALUES (10, 1), (11, 1), (12, 1), (13, 1);
+         INSERT INTO contest_collaborator (contest_id, user_id) VALUES (12, 3), (13, 3);",
+    )
+    .execute(&pool)
+    .await?;
+
+    // A complete grayscale, one-pixel PNG.
+    let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00\x3a\x7e\x9b\x55\
+                \x00\x00\x00\x0aIDAT\x78\x9c\x63\xa8\x07\x00\x00\x81\x00\x80\xd3\x94\x53\x4a\x00\x00\x00\x00IEND\xae\x42\x60\x82";
+    let directory = TempDirectory::new()?;
+    let storage = StoragePaths::with_max_image_bytes(directory.0.clone(), png.len())?;
+    let upload_dir = storage.upload_dir(UploadCategory::Contest);
+    let app = Router::new()
+        .nest("/api", upload_authenticated_routes())
+        .with_state(RouterState {
+            pool: pool.clone(),
+            storage,
+        });
+
+    for (contest, actor) in [(10, 1), (12, 3), (13, 3)] {
+        let response = app
+            .clone()
+            .oneshot(clarification_image_request(
+                contest,
+                session(actor, &[], &[]),
+                png,
+            )?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        let image = &body["data"];
+        let filename = image["filename"].as_str().ok_or("missing filename")?;
+        uuid::Uuid::parse_str(filename.strip_suffix(".png").ok_or("wrong extension")?)?;
+        assert_eq!(image["url"], format!("/api/uploads/contest/{filename}"));
+        assert_eq!(image["content_type"], "image/png");
+        assert_eq!(image["size_bytes"], png.len());
+        assert_eq!(tokio::fs::read(upload_dir.join(filename)).await?, png);
+    }
+
+    let mut oversized = png.to_vec();
+    oversized.push(0);
+    for (contest, actor, bytes, code) in [
+        (10, 2, &png[..], ErrorCode::ContestAccessDenied),
+        (11, 1, &png[..], ErrorCode::ContestNotStarted),
+        (12, 1, &png[..], ErrorCode::ContestEnded),
+        (13, 1, &png[..], ErrorCode::ContestNotFound),
+        (99, 1, &png[..], ErrorCode::ContestNotFound),
+        (10, 1, &b"not a png"[..], ErrorCode::ValidationFailed),
+        (10, 1, &oversized[..], ErrorCode::ValidationFailed),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(clarification_image_request(
+                contest,
+                session(actor, &[], &[]),
+                bytes,
+            )?)
+            .await?;
+        assert_eq!(response.status(), code.default_http_status());
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        assert_eq!(body["code"], serde_json::json!(code));
+        assert_eq!(std::fs::read_dir(&upload_dir)?.count(), 3);
+    }
+
+    // The precheck sees the enrolled participant while the locked recheck waits for commit.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT id FROM contest WHERE id = 10 FOR UPDATE")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM contest_user WHERE contest_id = 10 AND user_id = 1")
+        .execute(&mut *tx)
+        .await?;
+    let request = clarification_image_request(10, session(1, &[], &[]), png)?;
+    let upload = tokio::spawn(app.oneshot(request));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while std::fs::read_dir(&upload_dir)?.count() < 4 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, std::io::Error>(())
+    })
+    .await??;
+    tx.commit().await?;
+    let response = tokio::time::timeout(Duration::from_secs(5), upload).await???;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+    assert_eq!(
+        body["code"],
+        serde_json::json!(ErrorCode::ContestAccessDenied)
+    );
+    assert_eq!(std::fs::read_dir(&upload_dir)?.count(), 3);
+    Ok(())
 }
 
 #[tokio::test]

@@ -55,8 +55,10 @@ async function mountTopBar(canManage = false) {
     created_at: '2026-12-23T00:00:00Z',
     updated_at: '2026-12-23T00:00:00Z',
     stats: { ac_count: 0, solved_count: 0, submission_count: 0 },
-    roles: [],
-    perms: canManage ? ['monitor:view'] : [],
+    roles: canManage ? ['admin'] : ['user'],
+    perms: canManage
+      ? ['monitor:view']
+      : ['user:update:nickname', 'problem:view', 'contest:view', 'notice:view'],
   };
   const root = document.createElement('div');
   container = root;

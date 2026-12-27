@@ -150,6 +150,8 @@ it('renders modernized KPI cards, charts, expandable problem verdict columns, an
   app.mount(container);
 
   await vi.waitFor(() => expect(container.textContent).toContain('2026 春季程序设计赛'));
+  expect(container.firstElementChild?.classList.contains('max-w-7xl')).toBe(false);
+  expect(container.firstElementChild?.classList.contains('w-full')).toBe(true);
   await vi.waitFor(() => expect(container.textContent).toContain('A+B Problem'));
   expect(container.textContent).toContain('整体通过率 45.0%');
   expect(container.textContent).toContain('参赛提交率 75.0%');

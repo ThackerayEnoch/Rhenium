@@ -182,3 +182,24 @@ export async function replyClarification(
     ),
   );
 }
+
+export async function uploadClarificationImage(
+  id: number,
+  file: File,
+  client: ApiClient = apiClient,
+) {
+  const body: Schemas['ContestImageUploadForm'] = { file: file.name };
+  return required(
+    unwrap(
+      await client.POST('/api/contests/{id}/clarifications/images', {
+        params: { path: { id } },
+        body,
+        bodySerializer: () => {
+          const form = new FormData();
+          form.append('file', file, file.name);
+          return form;
+        },
+      }),
+    ),
+  );
+}

@@ -64,6 +64,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
         ("POST", "/api/contests/1/join"),
         ("GET", "/api/contests/1/clarifications"),
         ("POST", "/api/contests/1/clarifications"),
+        ("POST", "/api/contests/1/clarifications/images"),
         ("GET", "/api/admin/contests"),
         ("POST", "/api/admin/contests"),
         ("POST", "/api/admin/contests/users/resolve"),
@@ -153,6 +154,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
         ("post", "/api/contests/{id}/join"),
         ("get", "/api/contests/{id}/clarifications"),
         ("post", "/api/contests/{id}/clarifications"),
+        ("post", "/api/contests/{id}/clarifications/images"),
         ("get", "/api/contests/{id}/clarifications/{thread_id}"),
         (
             "post",
@@ -190,7 +192,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
         );
     }
     assert_eq!(optional.len(), 6);
-    assert_eq!(protected.len(), 20);
+    assert_eq!(protected.len(), 21);
     assert!(!paths.contains_key("/api/contest/ping"));
     assert!(!document["components"]["schemas"]
         .as_object()
@@ -216,8 +218,8 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
                 .count()
         })
         .sum::<usize>();
-    assert_eq!(paths.len(), 99);
-    assert_eq!(operation_count, 120);
+    assert_eq!(paths.len(), 100);
+    assert_eq!(operation_count, 121);
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(!schemas.contains_key("Value"));
     assert_schema_refs_resolve(&document, schemas);

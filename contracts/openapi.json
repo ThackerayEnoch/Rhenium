@@ -2728,7 +2728,7 @@
         },
         "responses": {
           "200": {
-            "description": "Rejudge batch dispatch outcome",
+            "description": "Rejudge dispatch outcome, with zero counts when an authorized batch matches no submissions",
             "content": {
               "application/json": {
                 "schema": {
@@ -3968,7 +3968,7 @@
             "description": "Login rate limited"
           },
           "503": {
-            "description": "Login policy or legacy service unavailable"
+            "description": "Login policy or legacy service unavailable, including session file access denied by the operating system"
           }
         }
       }
@@ -4396,6 +4396,66 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
+    "/api/contests/{id}/clarifications/images": {
+      "post": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "upload_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestImageUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ContestImageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid multipart request or image"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Contest enrollment or running phase required"
+          },
+          "404": {
+            "description": "Contest not found or not visible to the caller"
           }
         },
         "security": [
@@ -7373,6 +7433,12 @@
               },
               "is_from_admin": {
                 "type": "boolean"
+              },
+              "sender_avatar_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "sender_id": {
                 "$ref": "#/components/schemas/UserId"
@@ -11203,6 +11269,12 @@
                   "type": "integer",
                   "format": "int32"
                 },
+                "avatar_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "contest_id": {
                   "$ref": "#/components/schemas/ContestId"
                 },
@@ -12519,6 +12591,12 @@
           "is_from_admin": {
             "type": "boolean"
           },
+          "sender_avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sender_id": {
             "$ref": "#/components/schemas/UserId"
           },
@@ -12558,6 +12636,12 @@
           "admin_unread_count": {
             "type": "integer",
             "format": "int32"
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "contest_id": {
             "$ref": "#/components/schemas/ContestId"

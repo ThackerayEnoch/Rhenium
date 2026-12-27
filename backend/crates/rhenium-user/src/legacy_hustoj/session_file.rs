@@ -15,9 +15,15 @@ pub(super) async fn read_identity(
 ) -> AppResult<String> {
     let session_id = session_id(headers).map(str::to_owned);
     tokio::task::spawn_blocking(move || {
-        let directory = directory.ok_or_else(unavailable)?;
+        let directory = directory.ok_or_else(|| {
+            tracing::warn!(
+                reason = "session_directory_unconfigured",
+                "Legacy HUSTOJ session directory is unconfigured"
+            );
+            unavailable()
+        })?;
         let content = read_session(directory, session_id.as_deref(), max_age)?;
-        parse_identity(&content).ok_or_else(invalid_credentials)
+        parse_identity(&content).ok_or_else(|| invalid_session("session_file_parse_failed"))
     })
     .await
     .map_err(AppError::internal)?
@@ -33,13 +39,30 @@ pub(super) fn session_id(headers: &HeaderMap) -> Option<&str> {
             let (name, value) = part.trim().split_once('=')?;
             (name.trim() == "PHPSESSID").then_some(value)
         });
-    let sid = candidates.next()?;
-    (candidates.next().is_none()
-        && (20..=50).contains(&sid.len())
-        && sid
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b',' | b'-')))
-    .then_some(sid)
+    let problem = match candidates.next() {
+        None => "missing",
+        Some(_) if candidates.next().is_some() => "multiple",
+        Some(sid) if !(20..=50).contains(&sid.len()) => "invalid_length",
+        Some(sid)
+            if !sid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b',' | b'-')) =>
+        {
+            "invalid_characters"
+        }
+        Some(sid) => return Some(sid),
+    };
+    tracing::warn!(
+        reason = "missing_or_invalid_phpsessid",
+        problem,
+        "Legacy HUSTOJ session cookie was rejected"
+    );
+    None
+}
+
+fn invalid_session(reason: &'static str) -> AppError {
+    tracing::warn!(reason, "Legacy HUSTOJ session file was rejected");
+    invalid_credentials()
 }
 
 // Linux ABI flags for the two API container architectures. Open the directory first
@@ -54,7 +77,7 @@ pub(super) fn read_session(
     max_age: Duration,
 ) -> AppResult<Vec<u8>> {
     use std::fs::OpenOptions;
-    use std::io::Read;
+    use std::io::{ErrorKind, Read};
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
 
@@ -72,7 +95,13 @@ pub(super) fn read_session(
         .read(true)
         .custom_flags(O_DIRECTORY | O_NOFOLLOW)
         .open(directory)
-        .map_err(|_| unavailable())?;
+        .map_err(|_| {
+            tracing::warn!(
+                reason = "session_directory_unreadable",
+                "Legacy HUSTOJ session directory is not accessible"
+            );
+            unavailable()
+        })?;
     let sid = session_id.ok_or_else(invalid_credentials)?;
     let file = OpenOptions::new()
         .read(true)
@@ -81,27 +110,38 @@ pub(super) fn read_session(
             "/proc/self/fd/{}/sess_{sid}",
             directory.as_raw_fd()
         ))
-        .map_err(|_| invalid_credentials())?;
-    let metadata = file.metadata().map_err(|_| invalid_credentials())?;
-    let modified = metadata.modified().map_err(|_| invalid_credentials())?;
+        .map_err(|error| match error.kind() {
+            ErrorKind::PermissionDenied => {
+                tracing::warn!(
+                    reason = "session_file_permission_denied",
+                    "Legacy HUSTOJ session file is not readable by rhenium-api"
+                );
+                unavailable()
+            }
+            ErrorKind::NotFound => invalid_session("session_file_not_found"),
+            _ => invalid_session("session_file_unreadable"),
+        })?;
+    let invalid_meta = |_| invalid_session("session_file_invalid_meta_or_expired");
+    let metadata = file.metadata().map_err(invalid_meta)?;
+    let modified = metadata.modified().map_err(invalid_meta)?;
     if !metadata.is_file()
         || !(1..=MAX_BYTES).contains(&metadata.len())
         || !fresh(modified, SystemTime::now(), max_age)
     {
-        return Err(invalid_credentials());
+        return Err(invalid_session("session_file_invalid_meta_or_expired"));
     }
 
     let mut content = Vec::new();
     (&file)
         .take(MAX_BYTES + 1)
         .read_to_end(&mut content)
-        .map_err(|_| invalid_credentials())?;
-    let after = file.metadata().map_err(|_| invalid_credentials())?;
+        .map_err(|_| invalid_session("session_file_unreadable"))?;
+    let after = file.metadata().map_err(invalid_meta)?;
     if content.len() as u64 != metadata.len()
         || after.len() != metadata.len()
         || after.modified().ok() != Some(modified)
     {
-        return Err(invalid_credentials());
+        return Err(invalid_session("session_file_changed_during_read"));
     }
     Ok(content)
 }

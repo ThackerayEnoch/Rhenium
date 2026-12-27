@@ -1109,6 +1109,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/contests/{id}/clarifications/images': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['upload_image'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/contests/{id}/clarifications/{thread_id}': {
     parameters: {
       query?: never;
@@ -1838,6 +1854,7 @@ export interface components {
         /** Format: int64 */
         id: number;
         is_from_admin: boolean;
+        sender_avatar_url?: string | null;
         sender_id: components['schemas']['UserId'];
         sender_nickname?: string | null;
         sender_username?: string | null;
@@ -2817,6 +2834,7 @@ export interface components {
       data?: {
         /** Format: int32 */
         admin_unread_count: number;
+        avatar_url?: string | null;
         contest_id: components['schemas']['ContestId'];
         created_at: components['schemas']['UtcDateTime'];
         /** Format: int64 */
@@ -3132,6 +3150,7 @@ export interface components {
       /** Format: int64 */
       id: number;
       is_from_admin: boolean;
+      sender_avatar_url?: string | null;
       sender_id: components['schemas']['UserId'];
       sender_nickname?: string | null;
       sender_username?: string | null;
@@ -3141,6 +3160,7 @@ export interface components {
     ClarificationThreadDto: {
       /** Format: int32 */
       admin_unread_count: number;
+      avatar_url?: string | null;
       contest_id: components['schemas']['ContestId'];
       created_at: components['schemas']['UtcDateTime'];
       /** Format: int64 */
@@ -6020,7 +6040,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Rejudge batch dispatch outcome */
+      /** @description Rejudge dispatch outcome, with zero counts when an authorized batch matches no submissions */
       200: {
         headers: {
           [name: string]: unknown;
@@ -6860,7 +6880,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Login policy or legacy service unavailable */
+      /** @description Login policy or legacy service unavailable, including session file access denied by the operating system */
       503: {
         headers: {
           [name: string]: unknown;
@@ -7125,6 +7145,59 @@ export interface operations {
         content: {
           'application/json': components['schemas']['ApiResponse_ClarificationDetailDto'];
         };
+      };
+    };
+  };
+  upload_image: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['ContestImageUploadForm'];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_ContestImageDto'];
+        };
+      };
+      /** @description Invalid multipart request or image */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest enrollment or running phase required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

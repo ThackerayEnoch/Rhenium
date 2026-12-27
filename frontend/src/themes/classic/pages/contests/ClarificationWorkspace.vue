@@ -18,6 +18,7 @@ import {
   type EnrichedClarificationThread,
 } from '@/features/contests/clarifications';
 import { renderClarificationMarkdown } from '@/features/contests/markdown';
+import { safeAvatarUrl } from '@/features/portal/api';
 import {
   registerIndexedMarkdownPreview,
   registerMarkdownPreview,
@@ -51,6 +52,7 @@ const {
   lineup,
   canCompose,
   canReply,
+  images,
   selectThread,
   openCompose,
   closeCompose,
@@ -138,13 +140,26 @@ function messageSenderLabel(msg: EnrichedClarificationMessage) {
   if (msg.is_from_admin) {
     return name ? `${name}（管理员）` : '管理员';
   }
-  if (!isStaff.value) return '我';
   if (name) return name;
+  if (!isStaff.value) return '我';
   const currentThread = detail.value?.thread;
   if (currentThread && currentThread.user_id === msg.sender_id) {
     return threadAskerLabel(currentThread);
   }
   return `用户 #${msg.sender_id}`;
+}
+
+const failedAvatars = ref(new Set<string>());
+function resolvedAvatar(raw: string | null | undefined) {
+  const url = safeAvatarUrl(raw);
+  return url && !failedAvatars.value.has(url) ? url : null;
+}
+function markAvatarFailed(raw: string | null | undefined) {
+  const url = safeAvatarUrl(raw);
+  if (!url || failedAvatars.value.has(url)) return;
+  const next = new Set(failedAvatars.value);
+  next.add(url);
+  failedAvatars.value = next;
 }
 
 function isOwnMessage(msg: EnrichedClarificationMessage) {
@@ -179,6 +194,7 @@ watch(
   () => contest.id,
   () => {
     autoSelected.value = false;
+    failedAvatars.value = new Set();
   },
   { flush: 'sync' },
 );
@@ -210,11 +226,11 @@ const messageContainer = ref<HTMLElement>();
 registerIndexedMarkdownPreview('contest-clarification-message', renderClarificationMarkdown);
 const unregisterComposePreview = registerMarkdownPreview(
   'contest-clarification-compose',
-  renderClarificationMarkdown,
+  images.render,
 );
 const unregisterReplyPreview = registerMarkdownPreview(
   'contest-clarification-reply-md',
-  renderClarificationMarkdown,
+  images.render,
 );
 onScopeDispose(() => {
   unregisterComposePreview();
@@ -458,8 +474,18 @@ async function submitCompose() {
                       :severity="statusMeta(item.status).severity"
                       class="!px-1.5 !py-0.5 !text-[11px]"
                     />
-                    <span v-if="isStaff" class="truncate text-muted-color">
-                      {{ threadAskerLabel(item) }}
+                    <span
+                      v-if="isStaff"
+                      class="inline-flex min-w-0 items-center gap-1.5 text-muted-color"
+                    >
+                      <img
+                        v-if="resolvedAvatar(item.avatar_url)"
+                        :src="resolvedAvatar(item.avatar_url)!"
+                        alt=""
+                        class="h-4 w-4 shrink-0 rounded-full object-cover"
+                        @error="markAvatarFailed(item.avatar_url)"
+                      />
+                      <span class="truncate">{{ threadAskerLabel(item) }}</span>
                     </span>
                   </div>
                   <time
@@ -623,7 +649,7 @@ async function submitCompose() {
               >
                 <div
                   v-if="!isOwnMessage(msg)"
-                  class="mt-5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                  class="mt-5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
                   :class="
                     msg.is_from_admin
                       ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
@@ -631,7 +657,14 @@ async function submitCompose() {
                   "
                   aria-hidden="true"
                 >
-                  <i :class="msg.is_from_admin ? 'pi pi-shield' : 'pi pi-user'" />
+                  <img
+                    v-if="resolvedAvatar(msg.sender_avatar_url)"
+                    :src="resolvedAvatar(msg.sender_avatar_url)!"
+                    alt=""
+                    class="h-full w-full object-cover"
+                    @error="markAvatarFailed(msg.sender_avatar_url)"
+                  />
+                  <i v-else :class="msg.is_from_admin ? 'pi pi-shield' : 'pi pi-user'" />
                 </div>
 
                 <div
@@ -670,10 +703,17 @@ async function submitCompose() {
 
                 <div
                   v-if="isOwnMessage(msg)"
-                  class="mt-5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-xs font-semibold text-blue-600 dark:text-blue-300"
+                  class="mt-5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-500/15 text-xs font-semibold text-blue-600 dark:text-blue-300"
                   aria-hidden="true"
                 >
-                  <i :class="msg.is_from_admin ? 'pi pi-shield' : 'pi pi-user'" />
+                  <img
+                    v-if="resolvedAvatar(msg.sender_avatar_url)"
+                    :src="resolvedAvatar(msg.sender_avatar_url)!"
+                    alt=""
+                    class="h-full w-full object-cover"
+                    @error="markAvatarFailed(msg.sender_avatar_url)"
+                  />
+                  <i v-else :class="msg.is_from_admin ? 'pi pi-shield' : 'pi pi-user'" />
                 </div>
               </div>
             </template>
@@ -718,14 +758,16 @@ async function submitCompose() {
                   no-mermaid
                   no-katex
                   no-highlight
+                  :disabled="sending"
                   :theme="layoutConfig.darkTheme ? 'dark' : 'light'"
                   :toolbars-exclude="['save', 'github', 'mermaid', 'katex']"
                   class="!h-[180px] !border-none"
                   :placeholder="
                     isStaff
-                      ? '输入管理员回复（支持 Markdown）...'
-                      : '输入追问内容（支持 Markdown）...'
+                      ? '输入管理员回复（支持 Markdown 与图片）...'
+                      : '输入追问内容（支持 Markdown 与图片）...'
                   "
+                  @on-upload-img="images.stage"
                 />
               </div>
               <Textarea
@@ -751,6 +793,7 @@ async function submitCompose() {
                   severity="secondary"
                   text
                   size="small"
+                  :disabled="sending"
                   @click="richComposer = !richComposer"
                 />
                 <Button
@@ -797,6 +840,7 @@ async function submitCompose() {
               maxlength="128"
               placeholder="简要描述您的问题"
               class="w-full"
+              :disabled="sending"
               required
             />
           </div>
@@ -810,6 +854,7 @@ async function submitCompose() {
               placeholder="不限定题目"
               aria-label="关联赛题"
               show-clear
+              :disabled="sending"
               class="w-full"
             />
           </div>
@@ -826,10 +871,12 @@ async function submitCompose() {
               no-mermaid
               no-katex
               no-highlight
+              :disabled="sending"
               :theme="layoutConfig.darkTheme ? 'dark' : 'light'"
               :toolbars-exclude="['save', 'github', 'mermaid', 'katex']"
               class="!h-[220px] !border-none"
-              placeholder="请清晰描述您的疑问..."
+              placeholder="请清晰描述您的疑问（支持 Markdown 与图片）..."
+              @on-upload-img="images.stage"
             />
           </div>
         </div>

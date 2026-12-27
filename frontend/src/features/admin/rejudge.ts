@@ -168,8 +168,18 @@ export function useRejudge() {
     await action.run(async () => {
       const outcome = await requestRejudge(scope, client);
       result.value = { scope, outcome };
-      if (scope.scope === 'stuck' && outcome.total_count === 0) {
-        notify.info('当前没有卡住的提交。');
+      if (outcome.total_count === 0) {
+        if (scope.scope === 'stuck') {
+          notify.info('当前没有卡住的提交。');
+        } else if (scope.scope === 'problem' && !scope.include_contest) {
+          notify.info(
+            mayIncludeContest.value
+              ? '该题目暂无练习提交可重判；如需重判竞赛提交，请勾选「包括竞赛提交」。'
+              : '该题目暂无练习提交可重判；如需重判竞赛提交，请联系具备全局竞赛管理权限的管理员处理。',
+          );
+        } else {
+          notify.info('当前范围内没有需要重判的提交。');
+        }
       } else {
         const message = `影响提交 ${outcome.total_count} 条，派发失败 ${outcome.failed_count} 条。`;
         if (outcome.failed_count) notify.warn(message);

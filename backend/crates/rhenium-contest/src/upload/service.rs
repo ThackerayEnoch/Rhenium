@@ -39,7 +39,7 @@ pub(super) async fn upload(
     Ok(image)
 }
 
-async fn read_image(
+pub(crate) async fn read_image(
     storage: &StoragePaths,
     mut multipart: Multipart,
 ) -> AppResult<ContestImageDto> {

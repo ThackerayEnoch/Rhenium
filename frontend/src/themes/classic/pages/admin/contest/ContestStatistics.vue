@@ -287,7 +287,7 @@ function refreshAll() {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-7xl flex-col gap-5 pb-8 pt-2 md:px-4">
+  <div class="flex w-full flex-col gap-5 px-2 pb-8 pt-2 md:px-4">
     <!-- Top Header -->
     <header class="flex min-w-0 flex-wrap items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-3">

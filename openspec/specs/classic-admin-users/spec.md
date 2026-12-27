@@ -114,3 +114,17 @@ Ordinary Excel and JSON copy MUST contain only account metadata from confirmed s
 - **THEN** after checking current authority and matching confirmed account identities, the file contains only the successful usernames and their associated random initial values
 - **AND** the confirmation explains that the file remains outside the application and the current plaintext result is cleared after download is initiated
 - **AND** uniform credentials and preview, failed, unverifiable, expired or unknown results cannot be exported
+
+### Requirement: Classic notice administration requires notice management permission
+
+The Classic admin notices route MUST require `notice:manage`. The Classic top navigation MUST show the administration entry only when the session can access at least one implemented administration route.
+
+#### Scenario: An ordinary user opens the Classic site
+
+- **WHEN** a signed-in user has no permissions granting access to an implemented administration route
+- **THEN** the top navigation omits the administration entry and direct access to the notice administration route shows the forbidden surface
+
+#### Scenario: A notice manager opens the Classic site
+
+- **WHEN** a signed-in user has `notice:manage`
+- **THEN** the notice management route is available and the user has an administration entry

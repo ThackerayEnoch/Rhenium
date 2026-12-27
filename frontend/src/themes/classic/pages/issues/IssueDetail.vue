@@ -29,6 +29,8 @@ const {
   id,
   issue,
   authors,
+  authorAvatars,
+  currentUserAvatar,
   loading: isloading,
   failure,
   load,
@@ -51,6 +53,18 @@ const editing = ref(false);
 const editingBusy = ref(false);
 const commenting = ref(false);
 const deletion = ref<{ issue: true } | { commentId: number }>();
+const failedAvatars = ref(new Set<string>());
+
+function resolvedAvatar(url: string | null | undefined) {
+  return url && !failedAvatars.value.has(url) ? url : undefined;
+}
+
+function markAvatarFailed(url: string | null | undefined) {
+  if (!url || failedAvatars.value.has(url)) return;
+  const next = new Set(failedAvatars.value);
+  next.add(url);
+  failedAvatars.value = next;
+}
 const toolbars: ToolbarNames[] = [
   'bold',
   'underline',
@@ -81,6 +95,7 @@ registerIndexedMarkdownPreview('issue-detail-comment', renderIssueMarkdown);
 watch([id, () => user.value?.id], () => {
   editing.value = false;
   deletion.value = undefined;
+  failedAvatars.value = new Set();
 });
 
 async function changeStatus(status: number) {
@@ -160,7 +175,20 @@ watch(
                 :severity="statusSeverityMap(issue.status)"
                 :value="statusValueMap(issue.status)"
               />
-              <span>{{ authorName(issue) }}</span>
+              <RouterLink
+                :to="{ name: 'User', params: { userId: issue.user_id } }"
+                class="inline-flex items-center gap-1.5 hover:text-primary hover:underline"
+              >
+                <Avatar
+                  v-if="resolvedAvatar(authorAvatars.get(issue.user_id))"
+                  :image="resolvedAvatar(authorAvatars.get(issue.user_id))"
+                  shape="circle"
+                  class="!h-6 !w-6 shrink-0"
+                  @error="markAvatarFailed(authorAvatars.get(issue.user_id))"
+                />
+                <Avatar v-else icon="pi pi-user" shape="circle" class="!h-6 !w-6 shrink-0" />
+                <span>{{ authorName(issue) }}</span>
+              </RouterLink>
               <span>创建于 {{ formatDate(issue.created_at) }}</span>
             </div>
           </div>
@@ -242,10 +270,28 @@ watch(
             <!-- 评论列表 -->
             <div v-for="comment in issue.comments" :key="comment.id">
               <div class="flex gap-3">
-                <Avatar icon="pi pi-user" shape="circle" size="large" />
+                <RouterLink
+                  :to="{ name: 'User', params: { userId: comment.user_id } }"
+                  class="shrink-0 self-start"
+                  :aria-label="`查看 ${authors.get(comment.user_id) || `用户 #${comment.user_id}`} 的个人主页`"
+                >
+                  <Avatar
+                    v-if="resolvedAvatar(authorAvatars.get(comment.user_id))"
+                    :image="resolvedAvatar(authorAvatars.get(comment.user_id))"
+                    shape="circle"
+                    size="large"
+                    @error="markAvatarFailed(authorAvatars.get(comment.user_id))"
+                  />
+                  <Avatar v-else icon="pi pi-user" shape="circle" size="large" />
+                </RouterLink>
                 <div class="flex-1 border p-4 rounded">
                   <div class="flex items-center gap-2 mb-2">
-                    <span class="font-semibold">{{ authors.get(comment.user_id) }}</span>
+                    <RouterLink
+                      :to="{ name: 'User', params: { userId: comment.user_id } }"
+                      class="font-semibold hover:text-primary hover:underline"
+                    >
+                      {{ authors.get(comment.user_id) || `用户 #${comment.user_id}` }}
+                    </RouterLink>
                     <span class="text-xs text-gray-500">{{ formatDate(comment.created_at) }}</span>
                     <Button
                       v-if="manage"
@@ -271,7 +317,15 @@ watch(
 
             <!-- 新增评论 -->
             <div class="shadow-none flex gap-3">
-              <Avatar icon="pi pi-user" shape="circle" size="large" />
+              <Avatar
+                v-if="resolvedAvatar(currentUserAvatar)"
+                :image="resolvedAvatar(currentUserAvatar)"
+                shape="circle"
+                size="large"
+                class="shrink-0"
+                @error="markAvatarFailed(currentUserAvatar)"
+              />
+              <Avatar v-else icon="pi pi-user" shape="circle" size="large" class="shrink-0" />
               <div class="flex-1 border p-4 rounded">
                 <span v-if="canComment" class="font-bold">添加评论</span>
                 <MdEditor
