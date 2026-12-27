@@ -2,6 +2,7 @@ use super::{dto::LoginUserDto, invalid_credentials};
 use crate::ip_policy::{
     evaluate_ip_login_policy, ip_blocked, load_strategy_snapshot, IpCidr, UserIpStrategyRecord,
 };
+use crate::legacy_hustoj::ensure_local_match;
 use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Response};
 use rhenium_auth::{build_session_cookie, hash_password, AuthSession, SessionStore};
@@ -20,13 +21,21 @@ struct LoginState {
     must_change_initial_password: bool,
 }
 
+pub(crate) enum LoginVerification<'a> {
+    Password {
+        verified_hash: &'a str,
+        rehash_password: Option<String>,
+    },
+    LegacyBinding,
+    LegacyUsername(&'a str),
+}
+
 pub(crate) async fn finish_login(
     pool: &PgPool,
     store: &SessionStore,
     client_ip: Option<IpAddr>,
     id: UserId,
-    verified_password_hash: Option<&str>,
-    rehash_password: Option<String>,
+    verification: LoginVerification<'_>,
 ) -> AppResult<Response> {
     let now = UtcDateTime::now();
     let (strategy, whitelist) = load_ip_policy(pool, id, now).await?;
@@ -41,9 +50,19 @@ pub(crate) async fn finish_login(
         None => Ok(()),
     };
     ip_result?;
-    let upgraded_hash = match rehash_password {
-        Some(password) => Some(hash_password(password).await?),
-        None => None,
+    let (verified_password_hash, upgraded_hash, legacy_identity) = match verification {
+        LoginVerification::Password {
+            verified_hash,
+            rehash_password,
+        } => {
+            let upgraded_hash = match rehash_password {
+                Some(password) => Some(hash_password(password).await?),
+                None => None,
+            };
+            (Some(verified_hash), upgraded_hash, None)
+        }
+        LoginVerification::LegacyBinding => (None, None, None),
+        LoginVerification::LegacyUsername(identity) => (None, None, Some(identity)),
     };
     let mut transaction = pool.begin().await.map_err(AppError::internal)?;
     let account = sqlx::query_as::<_, LoginState>(
@@ -54,6 +73,13 @@ pub(crate) async fn finish_login(
     .await
     .map_err(AppError::internal)?
     .ok_or_else(invalid_credentials)?;
+    if let Some(identity) = legacy_identity {
+        // Role assignment takes the same account lock before changing membership.
+        if let Err(error) = ensure_local_match(&mut *transaction, id, identity).await {
+            transaction.rollback().await.map_err(AppError::internal)?;
+            return Err(error);
+        }
+    }
     let now = UtcDateTime::now();
     if account.is_disabled || account.expire_at.is_some_and(|expiry| expiry <= now) {
         transaction.rollback().await.map_err(AppError::internal)?;

@@ -13,7 +13,7 @@ use rhenium_user::{
     legacy_hustoj::{login_legacy, LegacyHustoj},
 };
 use sqlx::postgres::PgConnectOptions;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const EXEMPT_IP: &str = "172.16.226.97";
@@ -58,14 +58,14 @@ impl Drop for LegacySession {
 
 async fn fixture_pool() -> Result<PgPool> {
     let options: PgConnectOptions = std::env::var("RHENIUM_LOGIN_EXEMPT_PG_URL")?.parse()?;
-    if options.get_host() != "127.0.0.1"
-        || options.get_socket().is_some()
-        || matches!(options.get_port(), 0 | 5432)
-        || options.get_database() != Some(FIXTURE_DB)
-    {
-        return Err(
-            "use a disposable rhenium_login_exempt database on a temporary loopback port".into(),
-        );
+    let disposable_socket = options.get_socket().is_some_and(|socket| {
+        socket.starts_with(Path::new("/tmp")) && !matches!(options.get_port(), 0 | 5432)
+    });
+    let disposable_loopback = options.get_socket().is_none()
+        && options.get_host() == "127.0.0.1"
+        && !matches!(options.get_port(), 0 | 5432);
+    if !(disposable_socket || disposable_loopback) || options.get_database() != Some(FIXTURE_DB) {
+        return Err("use a disposable rhenium_login_exempt database on a temporary loopback port or private /tmp socket".into());
     }
     Ok(PgPool::connect_with(options).await?)
 }

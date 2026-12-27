@@ -3962,7 +3962,7 @@
             "description": "Policy, origin, IP or account blocked"
           },
           "409": {
-            "description": "Username belongs to an unbound local account"
+            "description": "Same-name local account is a system administrator without an explicit binding or is bound to another legacy identity"
           },
           "429": {
             "description": "Login rate limited"

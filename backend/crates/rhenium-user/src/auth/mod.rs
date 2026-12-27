@@ -1,7 +1,7 @@
 pub mod dto;
 mod login_finish;
 
-pub(crate) use login_finish::finish_login;
+pub(crate) use login_finish::{finish_login, LoginVerification};
 
 pub use rhenium_auth::{build_clear_session_cookie, build_session_cookie};
 
@@ -178,8 +178,10 @@ async fn login_user(
         store,
         context.client_ip,
         account.id,
-        Some(&account.password_hash),
-        rehash_password,
+        LoginVerification::Password {
+            verified_hash: &account.password_hash,
+            rehash_password,
+        },
     )
     .await;
     match &result {

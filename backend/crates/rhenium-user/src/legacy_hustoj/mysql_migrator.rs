@@ -6,7 +6,7 @@ use rhenium_infra::db::{bump_cache_epoch, is_unique_violation, PgPool};
 use serde_json::json;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
 use sqlx::types::time::PrimitiveDateTime;
-use sqlx::{Acquire, MySqlPool, Postgres, Transaction};
+use sqlx::{Acquire, Executor, MySqlPool, Postgres, Transaction};
 use std::{future::Future, pin::Pin, time::Duration};
 
 #[derive(sqlx::FromRow)]
@@ -98,13 +98,81 @@ async fn bound_account(pool: &PgPool, identity: &str) -> AppResult<Option<UserId
         .transpose()
 }
 
+pub(super) struct ResolvedAccount {
+    pub id: UserId,
+    pub explicitly_bound: bool,
+}
+
+async fn match_existing_local_account(pool: &PgPool, identity: &str) -> AppResult<Option<UserId>> {
+    let id = sqlx::query_scalar("SELECT id FROM user_account WHERE username=$1")
+        .bind(identity)
+        .fetch_optional(pool)
+        .await
+        .map_err(AppError::internal)?;
+    if let Some(id) = id {
+        ensure_local_match(pool, id, identity).await?;
+    }
+    Ok(id)
+}
+
+pub(crate) async fn ensure_local_match<'e>(
+    executor: impl Executor<'e, Database = Postgres>,
+    id: UserId,
+    identity: &str,
+) -> AppResult<()> {
+    let (bound_elsewhere, sysadmin): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM legacy_hustoj_user_binding WHERE user_id=$1 AND legacy_user_id<>$2),
+                EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id=ur.role_id
+                        WHERE ur.user_id=$1 AND r.code=$3)",
+    )
+    .bind(id)
+    .bind(identity)
+    .bind(rhenium_auth::role::SYSADMIN)
+    .fetch_one(executor)
+    .await
+    .map_err(AppError::internal)?;
+    if bound_elsewhere {
+        tracing::warn!(
+            reason = "local_account_bound_to_other_legacy_user",
+            "Legacy HUSTOJ local account match was rejected"
+        );
+        return Err(local_account_conflict());
+    }
+    if sysadmin {
+        tracing::warn!(
+            reason = "unbound_sysadmin_username_conflict",
+            "Legacy HUSTOJ local account match was rejected"
+        );
+        return Err(local_account_conflict());
+    }
+    Ok(())
+}
+
+async fn resolve_existing_account(
+    pool: &PgPool,
+    identity: &str,
+) -> AppResult<Option<ResolvedAccount>> {
+    if let Some(id) = bound_account(pool, identity).await? {
+        return Ok(Some(ResolvedAccount {
+            id,
+            explicitly_bound: true,
+        }));
+    }
+    Ok(match_existing_local_account(pool, identity)
+        .await?
+        .map(|id| ResolvedAccount {
+            id,
+            explicitly_bound: false,
+        }))
+}
+
 pub(super) async fn resolve_account(
     pool: &PgPool,
     source: Option<&dyn LegacyUserSource>,
     identity: &str,
-) -> AppResult<UserId> {
-    if let Some(id) = bound_account(pool, identity).await? {
-        return Ok(id);
+) -> AppResult<ResolvedAccount> {
+    if let Some(account) = resolve_existing_account(pool, identity).await? {
+        return Ok(account);
     }
     let user = source
         .ok_or_else(|| rejected_account("mysql_source_unconfigured"))?
@@ -174,21 +242,28 @@ pub(super) async fn resolve_account(
     }
     bump_cache_epoch(&mut tx, "user_create", 0).await?;
     tx.commit().await.map_err(AppError::internal)?;
-    Ok(id)
+    Ok(ResolvedAccount {
+        id,
+        explicitly_bound: true,
+    })
 }
 
 async fn recover_conflict(
     pool: &PgPool,
     tx: Transaction<'_, Postgres>,
     identity: &str,
-) -> AppResult<UserId> {
+) -> AppResult<ResolvedAccount> {
     tx.rollback().await.map_err(AppError::internal)?;
-    bound_account(pool, identity).await?.ok_or_else(|| {
-        AppError::biz(
-            ErrorCode::UserAlreadyExists,
-            "该用户名已被本地账号占用，请联系管理员处理",
-        )
-    })
+    resolve_existing_account(pool, identity)
+        .await?
+        .ok_or_else(local_account_conflict)
+}
+
+fn local_account_conflict() -> AppError {
+    AppError::biz(
+        ErrorCode::UserAlreadyExists,
+        "该用户名已被本地账号占用，请联系管理员处理",
+    )
 }
 
 fn legacy_account_locked() -> AppError {

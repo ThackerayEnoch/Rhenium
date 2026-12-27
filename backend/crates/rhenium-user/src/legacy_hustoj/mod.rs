@@ -1,10 +1,11 @@
 mod mysql_migrator;
 mod session_file;
 
+pub(crate) use mysql_migrator::ensure_local_match;
 pub use mysql_migrator::{LegacyUser, LegacyUserSource, MySqlLegacyUserSource};
 
 use crate::audit::{record_login_log, LoginLog};
-use crate::auth::{dto::LoginUserDto, finish_login};
+use crate::auth::{dto::LoginUserDto, finish_login, LoginVerification};
 use crate::config::read_registration_policy;
 use axum::{
     extract::{FromRequest, Request, State},
@@ -78,7 +79,7 @@ impl TryFrom<serde_json::Map<String, serde_json::Value>> for LegacyLoginRequest 
         (status = 400, description = "Expected a JSON request with an empty object"),
         (status = 401, description = "Invalid legacy session or binding"),
         (status = 403, description = "Policy, origin, IP or account blocked"),
-        (status = 409, description = "Username belongs to an unbound local account"),
+        (status = 409, description = "Same-name local account is a system administrator without an explicit binding or is bound to another legacy identity"),
         (status = 429, description = "Login rate limited"),
         (status = 503, description = "Login policy or legacy service unavailable, including session file access denied by the operating system")
     )
@@ -123,10 +124,17 @@ pub async fn login_legacy(
         event.identity =
             session_file::read_identity(legacy.directory, legacy.max_age, &headers).await?;
         guard.ensure_account_not_locked(&event.identity).await?;
-        let id = mysql_migrator::resolve_account(&pool, legacy.source.as_deref(), &event.identity)
-            .await?;
-        event.user_id = Some(id);
-        let response = finish_login(&pool, &store, context.client_ip, id, None, None).await?;
+        let account =
+            mysql_migrator::resolve_account(&pool, legacy.source.as_deref(), &event.identity)
+                .await?;
+        event.user_id = Some(account.id);
+        let verification = if account.explicitly_bound {
+            LoginVerification::LegacyBinding
+        } else {
+            LoginVerification::LegacyUsername(&event.identity)
+        };
+        let response =
+            finish_login(&pool, &store, context.client_ip, account.id, verification).await?;
         guard.clear_login_failures(&event.identity).await?;
         Ok(response)
     }

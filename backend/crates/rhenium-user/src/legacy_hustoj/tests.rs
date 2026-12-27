@@ -357,3 +357,98 @@ async fn legacy_login_checks_exact_external_tls_origins_behind_an_http_proxy(
     pool.close().await;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database initialized from DB_init.sql in RHENIUM_PART_B_PG_URL"]
+async fn legacy_username_match_rechecks_conflicts_after_waiting_for_account_lock(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::auth::{finish_login, LoginVerification};
+    use rhenium_auth::SessionStore;
+    use rhenium_core::{AppError, ErrorCode, UserId};
+    use rhenium_infra::db::PgPool;
+
+    let pool = PgPool::connect(&std::env::var("RHENIUM_PART_B_PG_URL")?).await?;
+    let store = SessionStore::in_memory().with_epoch_pool(pool.clone());
+    for (identity, conflict) in [
+        (
+            "late_sysadmin",
+            "INSERT INTO user_role (user_id,role_id) SELECT $1,id FROM role WHERE code='sysadmin'",
+        ),
+        (
+            "late_binding",
+            "INSERT INTO legacy_hustoj_user_binding (legacy_user_id,user_id,bound_source)
+             VALUES ('other_legacy_identity',$1,'fixture')",
+        ),
+    ] {
+        let id: UserId = sqlx::query_scalar(
+            "INSERT INTO user_account (username,nickname,password_hash)
+             VALUES ($1,$1,'fixture') RETURNING id",
+        )
+        .bind(identity)
+        .fetch_one(&pool)
+        .await?;
+        let account = super::mysql_migrator::resolve_account(&pool, None, identity).await?;
+        assert_eq!(account.id, id);
+        assert!(!account.explicitly_bound);
+        let mut writer = pool.begin().await?;
+        let writer_pid: i32 =
+            sqlx::query_scalar("SELECT pg_backend_pid() FROM user_account WHERE id=$1 FOR UPDATE")
+                .bind(id)
+                .fetch_one(&mut *writer)
+                .await?;
+        let issuance = finish_login(
+            &pool,
+            &store,
+            None,
+            id,
+            LoginVerification::LegacyUsername(identity),
+        );
+        let commit_conflict = async {
+            wait_for_login_account_lock(&pool, writer_pid).await?;
+            assert_eq!(
+                sqlx::query(conflict)
+                    .bind(id)
+                    .execute(&mut *writer)
+                    .await?
+                    .rows_affected(),
+                1
+            );
+            writer.commit().await
+        };
+        let (login, committed) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(issuance, commit_conflict)
+        })
+        .await?;
+        committed?;
+        assert!(
+            matches!(
+                login,
+                Err(AppError::Business {
+                    code: ErrorCode::UserAlreadyExists,
+                    ..
+                })
+            ),
+            "{identity} must reject the conflict found after locking the account"
+        );
+        assert_eq!(store.count_online_sessions().await?, 0);
+    }
+    Ok(())
+}
+
+async fn wait_for_login_account_lock(
+    pool: &rhenium_infra::db::PgPool,
+    writer_pid: i32,
+) -> Result<(), sqlx::Error> {
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+         WHERE query LIKE 'SELECT username, nickname, %FOR UPDATE'
+           AND $1=ANY(pg_blocking_pids(pid)))",
+    )
+    .bind(writer_pid)
+    .fetch_one(pool)
+    .await?
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Ok(())
+}

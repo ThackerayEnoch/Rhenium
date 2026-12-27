@@ -6866,7 +6866,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Username belongs to an unbound local account */
+      /** @description Same-name local account is a system administrator without an explicit binding or is bound to another legacy identity */
       409: {
         headers: {
           [name: string]: unknown;
