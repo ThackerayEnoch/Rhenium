@@ -48,7 +48,7 @@ docker compose --env-file .env.prod.local -f deploy/compose.prod.yml up -d --bui
 
 > ⚠️ **安全提示**：自托管教学与受控竞赛可直接单机部署；面向公网高对抗竞赛场景，建议将 `rhenium-judger` 与 `go-judge` 部署在独立主机或虚拟机中。
 
----
+----
 
 ## 📁 目录概览
 
