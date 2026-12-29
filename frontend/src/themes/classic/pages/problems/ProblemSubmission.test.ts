@@ -54,7 +54,11 @@ function button(container: ParentNode, label: string) {
   return control;
 }
 
-async function mountSubmission(languages: readonly { id: number; name: string }[], open = true) {
+async function mountSubmission(
+  languages: readonly { id: number; name: string }[],
+  open = true,
+  extra?: { id?: number; title?: string; display_id?: string | null; contestId?: number },
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: ProblemSubmission }],
@@ -78,7 +82,15 @@ async function mountSubmission(languages: readonly { id: number; name: string }[
   app = createApp({
     render: () => [
       h(Toast, { position: 'top-center' }),
-      h(ProblemSubmission, { problem: { id: 9, languages } }),
+      h(ProblemSubmission, {
+        problem: {
+          id: extra?.id ?? 9,
+          title: extra?.title,
+          display_id: extra?.display_id,
+          languages,
+        },
+        contestId: extra?.contestId,
+      }),
     ],
   })
     .use(router)
@@ -438,4 +450,35 @@ it('remembers chosen language in localStorage across mounts and preserves prefer
       'C++ 17',
     ),
   );
+});
+
+it('displays the problem badge and truncated title in the submission dialog header for practice and contest problems', async () => {
+  serveSubmission();
+  await mountSubmission([cpp17], true, {
+    id: 2522,
+    display_id: '2522',
+    title: '两数之和',
+  });
+  let dialog = await vi.waitFor(editorDialog);
+  expect(dialog.textContent).toContain('代码提交');
+  expect(dialog.textContent).toContain('题目 #2522');
+  let titleEl = dialog.querySelector<HTMLElement>('[title="两数之和"]');
+  expect(titleEl?.textContent?.trim()).toBe('两数之和');
+  expect(titleEl?.className).toContain('truncate');
+
+  app?.unmount();
+  root?.remove();
+  disposeWorkspace?.();
+
+  await mountSubmission([cpp17], true, {
+    id: 2522,
+    display_id: 'A',
+    title: '基于动态规划的超长竞赛题目标题',
+    contestId: 12,
+  });
+  dialog = await vi.waitFor(editorDialog);
+  expect(dialog.textContent).toContain('题目 A');
+  titleEl = dialog.querySelector<HTMLElement>('[title="基于动态规划的超长竞赛题目标题"]');
+  expect(titleEl?.textContent?.trim()).toBe('基于动态规划的超长竞赛题目标题');
+  expect(titleEl?.className).toContain('truncate');
 });

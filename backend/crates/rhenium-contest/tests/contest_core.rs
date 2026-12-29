@@ -284,20 +284,34 @@ fn lineup_validation_checks_contiguity_distinct_ids_and_overrides() {
     assert!(validate_language_intersection(&problems, &HashSet::from([problem(1)])).is_err());
 }
 
-#[test]
-fn icpc_scoreboard_respects_verdicts_window_penalty_and_first_blood() {
-    let problem_dtos = [1, 2].map(|id| RankProblemDto {
-        problem_id: problem(id),
-        display_seq: id as i32 - 1,
+fn rank_problem(id: i32) -> RankProblemDto {
+    RankProblemDto {
+        problem_id: problem(i64::from(id)),
+        display_seq: id - 1,
         title: format!("Problem {id}"),
-    });
-    let sub = |id, uid, pid, status: JudgeStatus, seconds| RankSubmission {
+    }
+}
+
+fn rank_submission(
+    id: i64,
+    user_id: i64,
+    problem_id: i64,
+    status: JudgeStatus,
+    seconds: i64,
+) -> RankSubmission {
+    RankSubmission {
         id: SubmissionId::new(id).unwrap_or(SubmissionId(std::num::NonZeroI64::MIN)),
-        user_id: user(uid),
-        problem_id: problem(pid),
+        user_id: user(user_id),
+        problem_id: problem(problem_id),
         status: status.as_i16(),
         created_at: at(seconds),
-    };
+    }
+}
+
+#[test]
+fn icpc_scoreboard_respects_verdicts_window_penalty_and_first_blood() {
+    let problem_dtos = [1, 2].map(rank_problem);
+    use rank_submission as sub;
     use JudgeStatus as J;
     let attempts = [
         sub(1, 1, 1, J::Accepted, 105),
@@ -353,6 +367,111 @@ fn icpc_scoreboard_respects_verdicts_window_penalty_and_first_blood() {
     );
     assert_eq!(visible[0].user_id, user(1));
     assert!(visible[0].problems[0].is_first_blood);
+}
+
+#[test]
+fn icpc_scoreboard_breaks_multi_problem_ties_by_last_ac_and_ignores_post_ac_attempts() {
+    use rank_submission as sub;
+    use JudgeStatus as J;
+
+    let start = 1_000;
+    let first_ac = sub(3, 205, 1, J::Accepted, start + 10 * 60);
+    // Supply the later ID first for the two ACs at minute 10. The WA's
+    // timestamp precedes both ACs despite its higher ID.
+    let attempts = [
+        sub(6, 102, 2, J::Accepted, start + 40 * 60),
+        sub(4, 102, 1, J::Accepted, start + 10 * 60),
+        sub(7, 205, 1, J::Accepted, start + 45 * 60),
+        sub(5, 205, 2, J::Accepted, start + 20 * 60),
+        first_ac,
+        sub(8, 205, 1, J::WrongAnswer, start + 46 * 60),
+        sub(9, 205, 1, J::WrongAnswer, start + 5 * 60),
+    ];
+    let rows = compute_acm_scoreboard(
+        at(start),
+        at(start + 60 * 60),
+        &[1, 2].map(rank_problem),
+        &[102, 205].map(user),
+        &attempts,
+        &HashSet::new(),
+    );
+
+    assert_eq!(
+        rows.iter().map(|row| row.user_id).collect::<Vec<_>>(),
+        [205, 102].map(user)
+    );
+    for row in &rows {
+        assert_eq!(row.solved_count, 2);
+        assert_eq!(row.total_penalty_mins, 50);
+    }
+    let earlier = &rows[0];
+    let later = &rows[1];
+    assert_eq!(earlier.last_ac_at, Some(at(start + 20 * 60)));
+    assert_eq!(later.last_ac_at, Some(at(start + 40 * 60)));
+    let first_problem = &earlier.problems[0];
+    assert_eq!(first_problem.solved_submission_id, Some(first_ac.id));
+    assert_eq!(first_problem.solved_time_mins, Some(10));
+    assert_eq!(first_problem.wrong_tries, 1);
+    assert!(first_problem.is_first_blood);
+    assert!(!later.problems[0].is_first_blood);
+}
+
+#[test]
+fn icpc_scoreboard_breaks_ties_using_sub_minute_last_ac_timestamps() {
+    let start = 1_000;
+    let earlier_ac = start + 15 * 60 + 10;
+    let later_ac = start + 15 * 60 + 50;
+    let rows = compute_acm_scoreboard(
+        at(start),
+        at(start + 60 * 60),
+        &[rank_problem(1)],
+        &[102, 205].map(user),
+        &[
+            rank_submission(1, 102, 1, JudgeStatus::Accepted, later_ac),
+            rank_submission(2, 205, 1, JudgeStatus::Accepted, earlier_ac),
+        ],
+        &HashSet::new(),
+    );
+
+    assert_eq!(
+        rows.iter().map(|row| row.user_id).collect::<Vec<_>>(),
+        [205, 102].map(user)
+    );
+    for (row, accepted_at) in rows.iter().zip([earlier_ac, later_ac]) {
+        assert_eq!(row.solved_count, 1);
+        assert_eq!(row.total_penalty_mins, 15);
+        assert_eq!(row.problems[0].solved_time_mins, Some(15));
+        assert_eq!(row.last_ac_at, Some(at(accepted_at)));
+    }
+}
+
+#[test]
+fn icpc_scoreboard_ranks_zero_solved_rows_by_user_id_and_ignores_compile_errors() {
+    let rows = compute_acm_scoreboard(
+        at(0),
+        at(60 * 60),
+        &[rank_problem(1)],
+        &[30, 40, 20, 10].map(user),
+        &[
+            rank_submission(1, 30, 1, JudgeStatus::CompileError, 60),
+            rank_submission(2, 10, 1, JudgeStatus::CompileError, 120),
+            rank_submission(3, 40, 1, JudgeStatus::Accepted, 180),
+        ],
+        &HashSet::new(),
+    );
+
+    assert_eq!(
+        rows.iter().map(|row| row.user_id).collect::<Vec<_>>(),
+        [40, 10, 20, 30].map(user)
+    );
+    assert_eq!(rows[0].solved_count, 1);
+    for row in &rows[1..] {
+        assert_eq!(row.solved_count, 0);
+        assert_eq!(row.total_penalty_mins, 0);
+        assert_eq!(row.last_ac_at, None);
+        assert!(!row.problems[0].is_solved);
+        assert_eq!(row.problems[0].wrong_tries, 0);
+    }
 }
 
 struct TempDirectory(PathBuf);

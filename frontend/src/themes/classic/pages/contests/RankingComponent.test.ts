@@ -58,20 +58,54 @@ const headers = ['排名', '用户名', '姓名', '解题数', '总罚时', 'A',
 let app: App | undefined;
 let root: HTMLElement | undefined;
 
-async function mountRanking(canManage: boolean, data = rank) {
-  fetchResponse.mockResolvedValue(
-    Response.json({ code: 'OK', message: 'success', trace_id: 'test', data }),
-  );
+async function mountRanking(
+  canManage: boolean,
+  data = rank,
+  options?: {
+    selfUser?: { id: number; username: string; nickname: string };
+    viewportDesktop?: boolean;
+    failStatus?: number;
+  },
+) {
+  if (options?.viewportDesktop !== undefined) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: options.viewportDesktop,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  }
+  if (options?.failStatus) {
+    fetchResponse.mockResolvedValue(
+      Response.json(
+        { code: 'INTERNAL_ERROR', message: '服务暂不可用', trace_id: 'test', data: null },
+        { status: options.failStatus },
+      ),
+    );
+  } else {
+    fetchResponse.mockResolvedValue(
+      Response.json({ code: 'OK', message: 'success', trace_id: 'test', data }),
+    );
+  }
   const placeholder = { render: () => null };
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/contests/:contestId/rank', name: 'ContestRank', component: placeholder },
       {
+        path: '/contests/:contestId/problems/:seq',
+        name: 'ContestProblem',
+        component: placeholder,
+      },
+      {
         path: '/contests/:contestId/submissions',
         name: 'ContestSubmissions',
         component: placeholder,
       },
+      { path: '/submissions/:submissionId', name: 'Submission', component: placeholder },
     ],
   });
   await router.push('/contests/1/rank');
@@ -80,7 +114,15 @@ async function mountRanking(canManage: boolean, data = rank) {
   document.body.append(container);
   const props = { contestId: 1, canManage, contestTitle: '课程/期末:*' };
   const session = createAuthSession(authApi);
-  if (canManage) {
+  if (options?.selfUser) {
+    session.state.status = 'authenticated';
+    session.state.user = {
+      ...options.selfUser,
+      password_initialized: true,
+      roles: [],
+      perms: canManage ? ['contest:update'] : [],
+    };
+  } else if (canManage) {
     session.state.status = 'authenticated';
     session.state.user = {
       id: 9,
@@ -97,7 +139,13 @@ async function mountRanking(canManage: boolean, data = rank) {
     .use(PrimeVue)
     .provide(authSessionKey, session);
   app.mount(container);
-  await vi.waitFor(() => expect(container.querySelector('tbody tr')).not.toBeNull());
+  if (options?.failStatus) {
+    await vi.waitFor(() => expect(container.textContent).toContain('排行榜加载失败'));
+  } else if (data.rows.length > 0) {
+    await vi.waitFor(() => expect(container.querySelector('tbody tr')).not.toBeNull());
+  } else {
+    await vi.waitFor(() => expect(container.textContent).toContain('暂无排行数据'));
+  }
   return container;
 }
 
@@ -131,6 +179,8 @@ afterEach(() => {
   root?.remove();
   fetchResponse.mockReset();
   vi.mocked(writeFileXLSX).mockClear();
+  vi.unstubAllGlobals();
+  vi.stubGlobal('fetch', fetchResponse);
 });
 
 it('omits all Excel export controls for non-managers', async () => {
@@ -172,4 +222,245 @@ it('keeps exported filename components within common filesystem limits', () => {
   const reservedTitle = buildRankExport(rank, 'CON.final', 'all').filename;
   expect(reservedTitle).not.toMatch(/^con\./i);
   expect(reservedTitle).toContain('CON.final_全部名单.xlsx');
+});
+
+it('applies scored-attempt counts and filters for zero/CE-only/WA/AC participants while preserving ranks, headers, and full exports', async () => {
+  const fourPersonRank: Rank = {
+    cached_at: '2026-01-03T12:00:00Z',
+    server_time: '2026-01-03T12:00:00Z',
+    cache_expires_at: '2026-01-03T12:00:00Z',
+    problems: [{ display_seq: 0, problem_id: 101, title: '两数之和' }],
+    rows: [
+      {
+        user_id: 1,
+        username: 'ac_user',
+        nickname: '一次AC',
+        solved_count: 1,
+        total_penalty_mins: 15,
+        last_ac_at: '2026-01-03T11:15:00Z',
+        problems: [{ is_solved: true, is_first_blood: true, wrong_tries: 0, solved_time_mins: 15 }],
+      },
+      {
+        user_id: 2,
+        username: 'wa_user',
+        nickname: '两次WA',
+        solved_count: 0,
+        total_penalty_mins: 0,
+        problems: [{ is_solved: false, is_first_blood: false, wrong_tries: 2 }],
+      },
+      {
+        user_id: 3,
+        username: 'ce_only_user',
+        nickname: '仅CE无计分',
+        solved_count: 0,
+        total_penalty_mins: 0,
+        problems: [{ ...noAttempt }],
+      },
+      {
+        user_id: 4,
+        username: 'zero_user',
+        nickname: '零提交',
+        solved_count: 0,
+        total_penalty_mins: 0,
+        problems: [{ ...noAttempt }],
+      },
+    ],
+  };
+
+  const page = await mountRanking(true, fourPersonRank, {
+    selfUser: { id: 4, username: 'zero_user', nickname: '零提交' },
+  });
+
+  // Problem header links to ContestProblem and shows 1 / 2 (AC / scored attempts excluding CE-only & zero)
+  const problemLink = page.querySelector<HTMLAnchorElement>(
+    'thead a[href="/contests/1/problems/0"]',
+  );
+  expect(problemLink).not.toBeNull();
+  expect(problemLink?.textContent).toContain('A');
+  expect(problemLink?.textContent).toContain('1 / 2');
+  expect(problemLink?.getAttribute('title')).toContain('两数之和');
+  expect(problemLink?.getAttribute('title')).toContain('AC 1 / 计分尝试 2 人');
+
+  // Filter to scored attempts -> exactly 2 rows (ac_user + wa_user), original ranks 1 & 2 preserved
+  const scoredButton = findButton(page, '仅看有计分记录 (2)');
+  expect(scoredButton).toBeDefined();
+  scoredButton?.click();
+  await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(2));
+  expect(page.textContent).toContain('ac_user');
+  expect(page.textContent).toContain('wa_user');
+  expect(page.textContent).not.toContain('ce_only_user');
+  expect(page.textContent).not.toContain('zero_user');
+  // Header stats remain full-scoreboard 1 / 2
+  expect(page.querySelector('thead a[href="/contests/1/problems/0"]')?.textContent).toContain(
+    '1 / 2',
+  );
+
+  // Full export while filtered still exports all 4 participants
+  const exportedAll = await exportRows(page, '导出全部名单');
+  expect(exportedAll).toHaveLength(5);
+
+  // Search for wa_user -> preserves original rank #2
+  const searchInput = page.querySelector<HTMLInputElement>('input[aria-label="搜索用户名或姓名"]');
+  expect(searchInput).not.toBeNull();
+  if (searchInput) {
+    searchInput.value = 'wa_user';
+    searchInput.dispatchEvent(new Event('input'));
+  }
+  await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(1));
+  expect(page.querySelector('tbody td')?.textContent).toBe('2');
+
+  // Locate me clears filter & search so filtered-out current user (#4) becomes visible and highlighted
+  const locateBtn = findButton(page, '定位到我');
+  expect(locateBtn).toBeDefined();
+  locateBtn?.click();
+  await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(4));
+  const selfTr = page.querySelector('tbody tr.self-user-row.current-user-row');
+  expect(selfTr?.textContent).toContain('zero_user');
+});
+
+it('freezes the 5 summary columns on desktop and unfreezes on narrow viewports so first and last problems remain accessible', async () => {
+  const wideRank: Rank = {
+    ...rank,
+    problems: Array.from({ length: 10 }, (_, index) => ({
+      display_seq: index,
+      problem_id: 100 + index,
+      title: `竞赛题目 ${index + 1}`,
+    })),
+    rows: [
+      {
+        user_id: 10,
+        username: 'long_nick_user',
+        nickname: '计算机学院算法竞赛集训队超长昵称展示验证同学',
+        solved_count: 1,
+        total_penalty_mins: 12,
+        problems: Array.from({ length: 10 }, (_, idx) =>
+          idx === 0
+            ? { is_solved: true, is_first_blood: true, wrong_tries: 0, solved_time_mins: 12 }
+            : noAttempt,
+        ),
+      },
+    ],
+  };
+
+  // Desktop (>= 768px): 5 frozen header columns
+  const desktopPage = await mountRanking(false, wideRank, { viewportDesktop: true });
+  expect(desktopPage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(5);
+  expect(desktopPage.querySelector('thead a[href="/contests/1/problems/0"]')).not.toBeNull();
+  expect(desktopPage.querySelector('thead a[href="/contests/1/problems/9"]')).not.toBeNull();
+
+  app?.unmount();
+  root?.remove();
+
+  // Mobile (375px < 768px): 0 frozen header columns, first & last problem links accessible
+  const mobilePage = await mountRanking(false, wideRank, { viewportDesktop: false });
+  expect(mobilePage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(0);
+  expect(mobilePage.querySelector('thead a[href="/contests/1/problems/0"]')).not.toBeNull();
+  expect(mobilePage.querySelector('thead a[href="/contests/1/problems/9"]')).not.toBeNull();
+});
+
+it('renders structured empty, no-match filter reset, and error retry states', async () => {
+  const emptyPage = await mountRanking(false, { ...rank, rows: [] });
+  expect(emptyPage.textContent).toContain('暂无排行数据');
+
+  app?.unmount();
+  root?.remove();
+
+  const normalPage = await mountRanking(false, rank);
+  const searchInput = normalPage.querySelector<HTMLInputElement>(
+    'input[aria-label="搜索用户名或姓名"]',
+  );
+  if (searchInput) {
+    searchInput.value = 'no-such-person';
+    searchInput.dispatchEvent(new Event('input'));
+  }
+  await vi.waitFor(() => expect(normalPage.textContent).toContain('没有符合筛选条件的选手'));
+  findButton(normalPage, '清空筛选')?.click();
+  await vi.waitFor(() => expect(normalPage.querySelectorAll('tbody tr')).toHaveLength(20));
+
+  app?.unmount();
+  root?.remove();
+
+  const errPage = await mountRanking(false, rank, { failStatus: 500 });
+  expect(errPage.textContent).toContain('排行榜加载失败');
+  expect(errPage.textContent).toContain('请求失败，请稍后重试');
+  const retryButton = findButton(errPage, '重试');
+  expect(retryButton).toBeDefined();
+  fetchResponse.mockResolvedValueOnce(
+    Response.json({ code: 'OK', message: 'success', trace_id: 'test', data: rank }),
+  );
+  retryButton?.click();
+  await vi.waitFor(() => expect(errPage.querySelectorAll('tbody tr')).toHaveLength(20));
+});
+
+it('clears active search and status filters when locating a user on page 2, jumps to page 2, scrolls, and still resets pagination on manual filter changes', async () => {
+  const twentyFiveRank: Rank = {
+    ...rank,
+    rows: Array.from({ length: 25 }, (_, index) => {
+      const solved = index < 20;
+      return {
+        user_id: 100 + index + 1,
+        username: `user-${index + 1}`,
+        nickname: `选手 ${index + 1}`,
+        problems: [
+          {
+            ...noAttempt,
+            is_solved: solved,
+            solved_time_mins: solved ? 10 + index : null,
+          },
+          noAttempt,
+        ],
+        solved_count: Number(solved),
+        total_penalty_mins: solved ? 10 + index : 0,
+      };
+    }),
+  };
+
+  const scrollSpy = vi.fn();
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollSpy;
+
+  try {
+    const page = await mountRanking(false, twentyFiveRank, {
+      selfUser: { id: 125, username: 'user-25', nickname: '选手 25' },
+    });
+
+    // Initially on page 1 (20 rows; user-25 is on page 2)
+    expect(page.querySelectorAll('tbody tr')).toHaveLength(20);
+    expect(page.textContent).not.toContain('user-25');
+
+    // Filter out user-25 via search + solved-only filter
+    const searchInput = page.querySelector<HTMLInputElement>(
+      'input[aria-label="搜索用户名或姓名"]',
+    );
+    if (!searchInput) throw new Error('Missing search input');
+    searchInput.value = 'user-1';
+    searchInput.dispatchEvent(new Event('input'));
+    findButton(page, '仅看有 AC (20)')?.click();
+    await vi.waitFor(() => {
+      const visibleUsers = Array.from(page.querySelectorAll('tbody tr'), (tr) => tr.textContent);
+      expect(visibleUsers.some((text) => text?.includes('user-1'))).toBe(true);
+      expect(visibleUsers.some((text) => text?.includes('user-25'))).toBe(false);
+    });
+
+    // Click "定位到我" -> clears filters, jumps to page 2 (rows 21..25), highlights rank #25, and scrolls
+    findButton(page, '定位到我')?.click();
+    await vi.waitFor(() => {
+      expect(searchInput.value).toBe('');
+      expect(page.querySelectorAll('tbody tr')).toHaveLength(5);
+      const selfRow = page.querySelector('tbody tr.self-user-row.current-user-row');
+      expect(selfRow).not.toBeNull();
+      expect(selfRow?.querySelector('td')?.textContent).toBe('25');
+      expect(selfRow?.textContent).toContain('user-25');
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Manually changing filter from page 2 still resets pagination back to page 1
+    findButton(page, '仅看有 AC (20)')?.click();
+    await vi.waitFor(() => {
+      expect(page.querySelectorAll('tbody tr')).toHaveLength(20);
+      expect(page.querySelector('tbody td')?.textContent).toBe('1');
+    });
+  } finally {
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+  }
 });

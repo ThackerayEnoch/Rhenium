@@ -29,10 +29,22 @@ const {
   contestId,
   submitAllowed = true,
 } = defineProps<{
-  problem: { id: number; languages: readonly Pick<Language, 'id' | 'name'>[] };
+  problem: {
+    id: number;
+    title?: string;
+    display_id?: string | null;
+    languages: readonly Pick<Language, 'id' | 'name'>[];
+  };
   contestId?: number;
   submitAllowed?: boolean;
 }>();
+const problemTitle = computed(() => problem.title?.trim() ?? '');
+const problemBadge = computed(() => {
+  const displayId = problem.display_id?.trim();
+  if (contestId !== undefined && displayId) return `题目 ${displayId}`;
+  if (displayId) return /^\d+$/.test(displayId) ? `题目 #${displayId}` : `题目 ${displayId}`;
+  return `题目 #${problem.id}`;
+});
 const emit = defineEmits<{ settled: [problemId: number] }>();
 const router = useRouter();
 const route = useRoute();
@@ -256,15 +268,22 @@ watch(
     :close-button-props="{ 'aria-label': '关闭', severity: 'secondary', text: true, rounded: true }"
   >
     <template #header>
-      <div class="flex min-w-0 items-center gap-2.5">
+      <div class="flex min-w-0 flex-1 items-center gap-2.5 pr-4">
         <span
           class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
           aria-hidden="true"
         >
           <i class="pi pi-code text-sm" />
         </span>
-        <span class="text-base font-semibold text-color">代码提交</span>
-        <Tag :value="`题目 #${problem.id}`" severity="secondary" class="!text-xs" />
+        <span class="shrink-0 text-base font-semibold text-color">代码提交</span>
+        <Tag :value="problemBadge" severity="secondary" class="shrink-0 !text-xs" />
+        <span
+          v-if="problemTitle"
+          class="min-w-0 truncate text-sm font-medium text-muted-color"
+          :title="problemTitle"
+        >
+          {{ problemTitle }}
+        </span>
       </div>
     </template>
     <form v-if="draft" @submit.prevent="submitDraft" class="flex flex-col gap-4">

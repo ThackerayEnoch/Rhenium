@@ -226,6 +226,53 @@ it('removes the active rank countdown timer when the page unmounts', async () =>
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('supports opt-in auto-refresh on positive countdown expiry, avoids zero-cooldown loops, and resets on contest switch', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-20T10:00:00.000Z') });
+  fetchResponse.mockImplementation(async () => response(rank));
+  const contestId = ref(1);
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: contestId.value, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
+
+  const toggle = page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh');
+  expect(toggle).not.toBeNull();
+  expect(toggle?.checked).toBe(false);
+  toggle?.click();
+  await nextTick();
+  expect(toggle?.checked).toBe(true);
+
+  // Positive countdown hits 0 -> triggers exactly 1 automatic reload
+  await vi.advanceTimersByTimeAsync(2500);
+  await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(2));
+
+  // Switching contest resets auto-refresh to off and cancels previous timer
+  contestId.value = 2;
+  await nextTick();
+  await vi.waitFor(() => {
+    expect(fetchResponse).toHaveBeenCalledTimes(3);
+    expect(page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh')).not.toBeNull();
+  });
+  expect(page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh')?.checked).toBe(false);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetchResponse).toHaveBeenCalledTimes(3);
+
+  // Zero-cooldown response with auto-refresh enabled MUST NOT trigger an infinite reload loop
+  unmount();
+  fetchResponse.mockReset();
+  fetchResponse.mockImplementation(async () =>
+    response({ ...rank, cache_expires_at: rank.server_time }),
+  );
+  const zeroPage = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: 1, canManage: false }),
+  );
+  await vi.waitFor(() => expect(zeroPage.textContent).toContain('可获取最新数据'));
+  zeroPage.querySelector<HTMLInputElement>('#contest-rank-auto-refresh')?.click();
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetchResponse).toHaveBeenCalledTimes(1);
+});
+
 it('shows all six verdict colors and leaves unavailable attempt statuses blank', async () => {
   const statuses = ['AC', 'WA', 'TLE', 'MLE', 'RE', 'CE', null, undefined] as const;
   const lineup: components['schemas']['ContestProblemDto'][] = statuses.map((status, index) => ({
