@@ -15,7 +15,7 @@ mod session_epoch;
 pub use cookie::{build_clear_session_cookie, build_session_cookie};
 pub use login_guard::LoginGuard;
 pub use middleware::{
-    auth_middleware, extract_token_from_headers, optional_auth_middleware, require_auth_middleware,
+    auth_middleware, extract_logout_credentials, optional_auth_middleware, require_auth_middleware,
     AuthenticatedUserId, CurrentUser, OptionalUser,
 };
 pub use password::{
@@ -26,12 +26,17 @@ pub use rbac::{
     perm, require_permission_middleware, require_permission_prefix_middleware, role, PolicyGuard,
 };
 pub use rhenium_infra::config::{
-    AuthConfig, LoginGuardConfig, PasswordPolicyConfig, SessionConfig,
+    AuthConfig, LoginGuardConfig, PasswordPolicyConfig, SessionConfig, SessionCookieSecure,
 };
 pub use session::{
     is_privileged_online_session, IssuedSession, OnlineSessionEntry, OnlineSessionPage,
     SessionStore,
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RequestTransport {
+    pub is_https: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
 #[ts(export)]

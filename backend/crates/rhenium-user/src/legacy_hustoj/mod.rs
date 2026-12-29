@@ -13,7 +13,7 @@ use axum::{
     response::Response,
     Extension, Json,
 };
-use rhenium_auth::{LoginGuard, SessionStore};
+use rhenium_auth::{LoginGuard, RequestTransport, SessionStore};
 use rhenium_core::{ApiResponse, AppError, AppResult, ErrorCode, RequestContext, UserId};
 use rhenium_infra::{config::HttpConfig, db::PgPool};
 use serde::Deserialize;
@@ -92,6 +92,10 @@ pub async fn login_legacy(
     context: RequestContext,
     request: Request,
 ) -> AppResult<Response> {
+    let request_is_https = request
+        .extensions()
+        .get::<RequestTransport>()
+        .is_some_and(|transport| transport.is_https);
     let ip = context
         .client_ip
         .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
@@ -133,8 +137,15 @@ pub async fn login_legacy(
         } else {
             LoginVerification::LegacyUsername(&event.identity)
         };
-        let response =
-            finish_login(&pool, &store, context.client_ip, account.id, verification).await?;
+        let response = finish_login(
+            &pool,
+            &store,
+            context.client_ip,
+            account.id,
+            verification,
+            request_is_https,
+        )
+        .await?;
         guard.clear_login_failures(&event.identity).await?;
         Ok(response)
     }

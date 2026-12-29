@@ -402,6 +402,7 @@ async fn legacy_username_match_rechecks_conflicts_after_waiting_for_account_lock
             None,
             id,
             LoginVerification::LegacyUsername(identity),
+            false,
         );
         let commit_conflict = async {
             wait_for_login_account_lock(&pool, writer_pid).await?;

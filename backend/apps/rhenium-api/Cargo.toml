@@ -39,6 +39,7 @@ dotenvy.workspace = true
 reqwest.workspace = true
 
 [dev-dependencies]
+rhenium-auth = { workspace = true, features = ["test-session-logout"] }
 sqlx.workspace = true
 uuid.workspace = true
 time.workspace = true

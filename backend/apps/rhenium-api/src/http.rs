@@ -9,7 +9,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use axum::Router;
-use rhenium_auth::AuthenticatedUserId;
+use rhenium_auth::{AuthenticatedUserId, RequestTransport};
 use rhenium_core::{
     resolve_request_id, ApiResponse, ErrorCode, InternalErrorDiagnostic, RequestContext,
 };
@@ -164,6 +164,8 @@ async fn governance_middleware(
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(address)| *address);
     let client_ip = extract_client_ip(request.headers(), peer_addr, governance.trust_proxy_headers);
+    let transport = request_transport(&request, governance.trust_proxy_headers);
+    request.extensions_mut().insert(transport);
     request.extensions_mut().insert(RequestContext {
         trace_id: trace_id.clone(),
         client_ip,
@@ -209,6 +211,30 @@ async fn governance_middleware(
         response.headers_mut().insert("x-request-id", value);
     }
     response
+}
+
+fn request_transport(request: &Request<Body>, trust_proxy_headers: bool) -> RequestTransport {
+    let forwarded_proto = trust_proxy_headers
+        .then(|| {
+            request
+                .headers()
+                .get_all("x-forwarded-proto")
+                .iter()
+                .filter_map(|value| std::str::from_utf8(value.as_bytes()).ok())
+                .flat_map(|value| value.split(','))
+                .map(str::trim)
+                .find(|value| !value.is_empty())
+        })
+        .flatten();
+    let is_https = match forwarded_proto {
+        Some(proto) if proto.eq_ignore_ascii_case("https") => true,
+        Some(proto) if proto.eq_ignore_ascii_case("http") => false,
+        _ => request
+            .uri()
+            .scheme_str()
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https")),
+    };
+    RequestTransport { is_https }
 }
 
 fn extract_client_ip(

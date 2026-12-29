@@ -1,9 +1,6 @@
-use rhenium_auth::SessionConfig;
 use rhenium_core::{AppError, ErrorCode, UserId, UtcDateTime};
 use rhenium_user::auth::dto::LoginUserDto;
-use rhenium_user::auth::{
-    build_clear_session_cookie, build_session_cookie, normalize_and_validate_username, AuthPolicy,
-};
+use rhenium_user::auth::{normalize_and_validate_username, AuthPolicy};
 use rhenium_user::ip_policy::*;
 use rhenium_user::profile::dto::{PublicUserProfileDto, UpdateMyProfileRequest};
 use rhenium_user::shared::{
@@ -276,30 +273,6 @@ fn optional_email_and_student_number_normalize_and_validate() {
     }
     assert!(AuthPolicy::default().allow_register);
     assert!(!AuthPolicy::default().require_student_no);
-}
-
-#[test]
-fn session_cookie_and_clear_cookie_preserve_secure_setting_and_ttl() {
-    for secure in [false, true] {
-        let config = SessionConfig {
-            cookie_secure: secure,
-            token_ttl_secs: 7200,
-            ..Default::default()
-        };
-        let suffix = if secure { "; Secure" } else { "" };
-        assert_eq!(
-            build_session_cookie("token", config)
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            format!("Authorization=token; HttpOnly; SameSite=Lax; Path=/; Max-Age=7200{suffix}")
-        );
-        assert_eq!(
-            build_clear_session_cookie(config).to_str().unwrap(),
-            format!("Authorization=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{suffix}")
-        );
-    }
-    assert!(build_session_cookie("bad\r\nvalue", SessionConfig::default()).is_err());
 }
 
 #[test]

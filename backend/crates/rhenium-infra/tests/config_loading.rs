@@ -1,4 +1,4 @@
-use rhenium_infra::config::{ApiConfig, JudgerConfig};
+use rhenium_infra::config::{ApiConfig, JudgerConfig, SessionConfig, SessionCookieSecure};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -146,33 +146,64 @@ fn rejects_security_bound_violations() {
 
 #[test]
 fn cookie_secure_toml_and_environment_precedence() {
-    assert!(
-        !ApiConfig::from_toml_and_lookup(Some(API), |_| None)
-            .unwrap()
-            .auth
-            .session
-            .cookie_secure
-    );
-    let toml = "[auth.session]\ncookie_secure = true";
-    assert!(
-        ApiConfig::from_toml_and_lookup(Some(toml), |_| None)
-            .unwrap()
-            .auth
-            .session
-            .cookie_secure
-    );
-    let overridden = ApiConfig::from_toml_and_lookup(Some(toml), |key| {
-        (key == "AUTH_SESSION_COOKIE_SECURE").then(|| " FALSE ".to_owned())
+    use SessionCookieSecure::{Always, Auto, Never};
+    for (raw, expected) in [("true", Always), ("false", Never), ("\"aUtO\"", Auto)] {
+        let input = format!("[auth.session]\ncookie_secure = {raw}");
+        let config = ApiConfig::from_toml_and_lookup(Some(&input), |_| None).unwrap();
+        assert_eq!(config.auth.session.cookie_secure, expected);
+
+        for (raw, override_mode) in [("TRUE ", Always), (" fAlSe", Never), (" AuTo ", Auto)] {
+            let override_config = ApiConfig::from_toml_and_lookup(Some(&input), |key| {
+                (key == "AUTH_SESSION_COOKIE_SECURE").then(|| raw.to_owned())
+            })
+            .unwrap();
+            assert_eq!(override_config.auth.session.cookie_secure, override_mode);
+        }
+    }
+}
+
+#[test]
+fn cookie_secure_rejects_unsupported_toml_types_and_strings() {
+    for raw in [
+        "'true'",
+        "'false'",
+        "'yes'",
+        "'1'",
+        "''",
+        "' auto '",
+        "1",
+        "1.0",
+        "[]",
+        "{}",
+        "1979-05-27",
+    ] {
+        let input = format!("[auth.session]\ncookie_secure = {raw}");
+        assert!(
+            ApiConfig::from_toml_and_lookup(Some(&input), |_| None).is_err(),
+            "{raw}"
+        );
+    }
+    let input = "[auth.session]\ncookie_secure = true";
+    assert!(ApiConfig::from_toml_and_lookup(Some(input), |key| {
+        (key == "AUTH_SESSION_COOKIE_SECURE").then(String::new)
     })
-    .unwrap();
-    assert!(!overridden.auth.session.cookie_secure);
-    assert!(ApiConfig::from_toml_and_lookup(Some(toml), |key| (key
-        == "AUTH_SESSION_COOKIE_SECURE")
-        .then(|| "yes".to_owned()))
     .is_err());
-    assert!(ApiConfig::from_toml_and_lookup(
-        Some("[auth.session]\ncookie_secure = 'true'"),
-        |_| None
-    )
-    .is_err());
+}
+
+#[test]
+fn cookie_secure_serializes_to_canonical_toml_values() {
+    use SessionCookieSecure::{Always, Auto, Never};
+    for (cookie_secure, value) in [
+        (Always, toml::Value::Boolean(true)),
+        (Never, toml::Value::Boolean(false)),
+        (Auto, toml::Value::String("auto".to_owned())),
+    ] {
+        let config = SessionConfig {
+            cookie_secure,
+            ..SessionConfig::default()
+        };
+        let serialized = toml::Value::try_from(config).unwrap();
+        assert_eq!(serialized.get("cookie_secure"), Some(&value));
+        assert_eq!(serialized.try_into::<SessionConfig>().unwrap(), config);
+    }
 }

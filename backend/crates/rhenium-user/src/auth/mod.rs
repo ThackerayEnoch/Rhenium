@@ -18,12 +18,12 @@ use axum::http::{
     HeaderMap, HeaderValue, StatusCode,
 };
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use rand::{rngs::OsRng, RngCore};
 use rhenium_auth::{
-    extract_token_from_headers, hash_password, validate_strong_password_with_policy,
-    verify_password, CurrentUser, LoginGuard, PasswordPolicyConfig, SessionConfig, SessionStore,
-    VerifyOutcome,
+    extract_logout_credentials, hash_password, validate_strong_password_with_policy,
+    verify_password, CurrentUser, LoginGuard, PasswordPolicyConfig, RequestTransport,
+    SessionConfig, SessionStore, VerifyOutcome,
 };
 use rhenium_core::{
     ApiResponse, AppError, AppResult, ErrorCode, RequestContext, UserId, UtcDateTime,
@@ -70,10 +70,21 @@ pub async fn login(
     State(store): State<SessionStore>,
     State(guard): State<LoginGuard>,
     context: RequestContext,
+    transport: Option<Extension<RequestTransport>>,
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> AppResult<Response> {
-    login_user(&pool, &store, &guard, &context, &headers, request).await
+    let request_is_https = transport.is_some_and(|Extension(transport)| transport.is_https);
+    login_user(
+        &pool,
+        &store,
+        &guard,
+        &context,
+        &headers,
+        request,
+        request_is_https,
+    )
+    .await
 }
 
 #[utoipa::path(get, path = "/api/auth/keepalive", tag = "auth", operation_id = "auth_keepalive",
@@ -108,6 +119,7 @@ async fn login_user(
     context: &RequestContext,
     headers: &HeaderMap,
     request: LoginRequest,
+    request_is_https: bool,
 ) -> AppResult<Response> {
     let username = request.username.trim().to_ascii_lowercase();
     let ip = context
@@ -182,6 +194,7 @@ async fn login_user(
             verified_hash: &account.password_hash,
             rehash_password,
         },
+        request_is_https,
     )
     .await;
     match &result {
@@ -296,17 +309,31 @@ pub(crate) fn map_user_write_error(error: sqlx::Error) -> AppError {
     }
 }
 
-#[utoipa::path(post, path = "/api/auth/logout", tag = "auth", responses((status = 200, body = EmptyResponse)))]
+#[utoipa::path(post, path = "/api/auth/logout", tag = "auth", responses(
+    (status = 200, body = EmptyResponse),
+    (status = 400, body = EmptyResponse, description = "Too many distinct Authorization cookies (>8); clear site cookies and retry")
+))]
 pub async fn logout(
     State(store): State<SessionStore>,
     State(config): State<SessionConfig>,
+    transport: Option<Extension<RequestTransport>>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
-    if let Some(token) = extract_token_from_headers(&headers) {
-        store.logout(&token).await?;
+    let mut first_error = None;
+    for token in extract_logout_credentials(&headers)? {
+        if let Err(error) = store.logout(token).await {
+            first_error.get_or_insert(error);
+        }
     }
+    if let Some(error) = first_error {
+        return Err(error);
+    }
+    let request_is_https = transport.is_some_and(|Extension(transport)| transport.is_https);
     Ok((
-        [(SET_COOKIE, build_clear_session_cookie(config))],
+        [(
+            SET_COOKIE,
+            build_clear_session_cookie(config, request_is_https),
+        )],
         ApiResponse::empty(),
     )
         .into_response())

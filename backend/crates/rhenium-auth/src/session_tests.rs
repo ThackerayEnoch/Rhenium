@@ -69,7 +69,7 @@ async fn custom_renewal_threshold_is_inclusive_and_validated() {
     let config = rhenium_infra::config::SessionConfig {
         token_ttl_secs: 7200,
         renew_threshold_secs: 1200,
-        cookie_secure: false,
+        cookie_secure: crate::SessionCookieSecure::Never,
     };
     let store = SessionStore::in_memory_with_config(config).unwrap();
     let issued = store.issue_session(&session(2, "custom")).await.unwrap();
@@ -101,17 +101,17 @@ fn invalid_session_config_is_rejected_before_construction() {
         rhenium_infra::config::SessionConfig {
             token_ttl_secs: 0,
             renew_threshold_secs: 1,
-            cookie_secure: false,
+            cookie_secure: crate::SessionCookieSecure::Never,
         },
         rhenium_infra::config::SessionConfig {
             token_ttl_secs: 7200,
             renew_threshold_secs: 0,
-            cookie_secure: false,
+            cookie_secure: crate::SessionCookieSecure::Never,
         },
         rhenium_infra::config::SessionConfig {
             token_ttl_secs: 1200,
             renew_threshold_secs: 1200,
-            cookie_secure: false,
+            cookie_secure: crate::SessionCookieSecure::Never,
         },
     ] {
         assert!(SessionStore::in_memory_with_config(config).is_err());

@@ -370,8 +370,8 @@ impl axum::extract::FromRef<UserRouteState> for SessionStore {
 }
 
 impl axum::extract::FromRef<UserRouteState> for rhenium_auth::SessionConfig {
-    fn from_ref(_: &UserRouteState) -> Self {
-        Self::default()
+    fn from_ref(state: &UserRouteState) -> Self {
+        state.sessions.config()
     }
 }
 
@@ -407,6 +407,7 @@ async fn user_route_probe(
     ApiResponse::ok(json!({"user_id": user.map(|session| session.user_id.get())}))
 }
 
+mod auth_cookie;
 mod checker;
 mod contest;
 mod governance;

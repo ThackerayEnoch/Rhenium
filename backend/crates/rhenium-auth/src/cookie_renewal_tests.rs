@@ -1,4 +1,4 @@
-use super::{extract_token_from_headers, AuthSession, SessionStore};
+use super::{AuthSession, SessionStore};
 use crate::middleware::require_auth_middleware;
 use axum::{
     body::Body,
@@ -140,14 +140,6 @@ async fn renewal_above_threshold_does_not_append_cookie() {
     assert!(response.headers().get(SET_COOKIE).is_none());
 }
 
-#[test]
-fn bearer_precedence_remains_stable() {
-    let mut headers = axum::http::HeaderMap::new();
-    headers.insert("authorization", "Bearer a".parse().expect("header"));
-    headers.insert("cookie", "Authorization=b".parse().expect("header"));
-    assert_eq!(extract_token_from_headers(&headers), Some("a".into()));
-}
-
 #[tokio::test]
 #[ignore = "requires dedicated Redis 7.4.12 via RHENIUM_PART_B_REDIS_URL"]
 async fn redis_cookie_renewal_covers_ttl_header_and_bearer_guards(
@@ -159,7 +151,7 @@ async fn redis_cookie_renewal_covers_ttl_header_and_bearer_guards(
     let config = rhenium_infra::config::SessionConfig {
         token_ttl_secs: 1800,
         renew_threshold_secs: 300,
-        cookie_secure: true,
+        cookie_secure: crate::SessionCookieSecure::Always,
     };
     let store = SessionStore::with_config(CacheClient::new(redis.clone()), config)?;
     let issued = store.issue_session(&session(44)).await?;
@@ -359,7 +351,7 @@ async fn restricted_keepalive_is_rejected_before_redis_ttl_and_index_renewal(
     let config = rhenium_infra::config::SessionConfig {
         token_ttl_secs: 1800,
         renew_threshold_secs: 300,
-        cookie_secure: true,
+        cookie_secure: crate::SessionCookieSecure::Always,
     };
     let store = SessionStore::with_config(CacheClient::new(conn.clone()), config)?
         .with_epoch_pool(pool.clone());

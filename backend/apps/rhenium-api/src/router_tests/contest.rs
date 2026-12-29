@@ -247,7 +247,7 @@ async fn live_keepalive_returns_nonces_renews_cookie_and_rejects_restricted_or_e
     let config = SessionConfig {
         token_ttl_secs: 1200,
         renew_threshold_secs: 300,
-        cookie_secure: true,
+        cookie_secure: rhenium_auth::SessionCookieSecure::Always,
     };
     let store = SessionStore::with_config(cache.clone(), config)?.with_epoch_pool(pool.clone());
     let app = Router::new()

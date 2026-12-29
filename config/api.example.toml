@@ -38,7 +38,7 @@ max_testcase_uncompressed_bytes = 268435456
 
 # Session lifetime values in seconds.
 [auth.session]
-# Local HTTP uses false. Production HTTPS uses true.
+# false omits Secure, true always sets it, and "auto" follows the request transport.
 cookie_secure = false
 token_ttl_secs = 3600
 renew_threshold_secs = 1800

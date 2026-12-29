@@ -4055,6 +4055,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Too many distinct Authorization cookies (>8); clear site cookies and retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
           }
         }
       }

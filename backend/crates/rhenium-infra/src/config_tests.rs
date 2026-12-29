@@ -1,4 +1,4 @@
-use super::{ApiConfig, ExemptIpCidr, JudgerConfig};
+use super::{ApiConfig, ExemptIpCidr, JudgerConfig, SessionCookieSecure};
 use std::collections::HashMap;
 
 const IP_EXEMPT_ENV: &str = "AUTH_LOGIN_GUARD_IP_EXEMPT_LIST";
@@ -421,26 +421,35 @@ fn api_http_configuration_rejects_invalid_values() {
 }
 
 #[test]
-fn session_cookie_secure_defaults_and_strict_environment_boolean() {
-    assert!(
-        !ApiConfig::from_lookup(|_| None)
+fn session_cookie_secure_defaults_and_strict_environment_values() {
+    assert_eq!(
+        ApiConfig::from_lookup(|_| None)
             .unwrap()
             .auth
             .session
-            .cookie_secure
+            .cookie_secure,
+        SessionCookieSecure::Never,
     );
-    for (raw, expected) in [(" TRUE ", true), (" FaLsE ", false)] {
+    for (raw, expected) in [
+        (" TRUE ", SessionCookieSecure::Always),
+        (" FaLsE ", SessionCookieSecure::Never),
+        ("\tAuTo ", SessionCookieSecure::Auto),
+    ] {
         let config = ApiConfig::from_lookup(|key| {
             (key == "AUTH_SESSION_COOKIE_SECURE").then(|| raw.to_owned())
         })
         .unwrap();
         assert_eq!(config.auth.session.cookie_secure, expected);
     }
-    for raw in ["", "1", "yes", "tru", "false true"] {
-        assert!(ApiConfig::from_lookup(
-            |key| (key == "AUTH_SESSION_COOKIE_SECURE").then(|| raw.to_owned())
-        )
-        .is_err());
+    for raw in ["", "   ", "1", "yes", "tru", "false true", "\"auto\""] {
+        let error = ApiConfig::from_lookup(|key| {
+            (key == "AUTH_SESSION_COOKIE_SECURE").then(|| raw.to_owned())
+        })
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("AUTH_SESSION_COOKIE_SECURE"),
+            "{raw:?}"
+        );
     }
 }
 

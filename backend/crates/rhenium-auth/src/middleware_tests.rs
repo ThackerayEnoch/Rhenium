@@ -1,4 +1,4 @@
-use super::{extract_token_from_headers, AuthenticatedUserId, CurrentUser, OptionalUser};
+use super::{extract_logout_credentials, AuthenticatedUserId, CurrentUser, OptionalUser};
 use crate::{AuthSession, SessionStore};
 use axum::body::{to_bytes, Body};
 use axum::extract::FromRequestParts;
@@ -6,6 +6,242 @@ use axum::http::{header::COOKIE, Request};
 use axum::{middleware, routing::get, Router};
 use rhenium_core::UserId;
 use tower::ServiceExt;
+
+fn auth_app(store: SessionStore, required: bool) -> Router {
+    if required {
+        Router::new()
+            .route(
+                "/",
+                get(|CurrentUser(user): CurrentUser| async move { user.user_id.get().to_string() }),
+            )
+            .layer(middleware::from_fn_with_state(
+                store,
+                super::require_auth_middleware,
+            ))
+    } else {
+        Router::new()
+            .route(
+                "/",
+                get(|OptionalUser(user): OptionalUser| async move {
+                    user.map_or_else(
+                        || "anonymous".to_owned(),
+                        |user| user.user_id.get().to_string(),
+                    )
+                }),
+            )
+            .layer(middleware::from_fn_with_state(
+                store,
+                super::optional_auth_middleware,
+            ))
+    }
+}
+
+async fn response_body(response: axum::response::Response) -> axum::body::Bytes {
+    to_bytes(response.into_body(), usize::MAX).await.unwrap()
+}
+
+#[tokio::test]
+async fn stale_and_duplicate_cookies_yield_only_the_winning_token_and_transport_renewal() {
+    use crate::{RequestTransport, SessionConfig, SessionCookieSecure};
+    use axum::http::header::SET_COOKIE;
+    for required in [true, false] {
+        for is_https in [true, false] {
+            let store = SessionStore::in_memory_at_with_config(
+                100,
+                SessionConfig {
+                    cookie_secure: SessionCookieSecure::Auto,
+                    ..SessionConfig::default()
+                },
+            );
+            let first = store.issue_session(&session(11)).await.unwrap();
+            let second = store.issue_session(&session(12)).await.unwrap();
+            store.set_test_now(first.expires_at_unix - 1);
+            let response = auth_app(store.clone(), required)
+                .oneshot(
+                    Request::get("/")
+                        .extension(RequestTransport { is_https })
+                        .header(
+                            COOKIE,
+                            "Authorization=; other=x; Authorization=stale;".repeat(9),
+                        )
+                        .header(
+                            COOKIE,
+                            format!(
+                                "Authorization={}; Authorization={}",
+                                first.token, second.token
+                            ),
+                        )
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers().get_all(SET_COOKIE).iter().count(), 1);
+            let cookie = response.headers()[SET_COOKIE].to_str().unwrap();
+            assert!(cookie.starts_with(&format!("Authorization={};", first.token)));
+            assert_eq!(cookie.ends_with("; Secure"), is_https);
+            assert_eq!(response_body(response).await, "11");
+            assert!(store.expires_at_for_test(&first.token).unwrap() > first.expires_at_unix);
+            assert_eq!(
+                store.expires_at_for_test(&second.token),
+                Some(second.expires_at_unix)
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn restricted_first_valid_cookie_never_renews_or_switches_identity() {
+    use axum::http::header::SET_COOKIE;
+    for required in [true, false] {
+        let store = SessionStore::in_memory_at(100);
+        let restricted = store.issue_session(&session(11)).await.unwrap();
+        let normal = store.issue_session(&session(12)).await.unwrap();
+        store.require_first_password_for_test(&restricted.token);
+        store.set_test_now(restricted.expires_at_unix - 1);
+        let response = auth_app(store.clone(), required)
+            .oneshot(
+                Request::get("/")
+                    .header(
+                        COOKIE,
+                        format!(
+                            "Authorization={}; Authorization={}",
+                            restricted.token, normal.token
+                        ),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 403);
+        assert!(!response.headers().contains_key(SET_COOKIE));
+        assert!(response.extensions().get::<AuthenticatedUserId>().is_none());
+        assert_error_code(response, "AUTH_FIRST_PASSWORD_REQUIRED").await;
+        for issued in [restricted, normal] {
+            assert_eq!(
+                store.expires_at_for_test(&issued.token),
+                Some(issued.expires_at_unix)
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn invalid_bearer_and_ninth_distinct_cookie_cannot_use_a_valid_cookie() {
+    for required in [true, false] {
+        let store = SessionStore::in_memory();
+        let valid = store.issue_session(&session(11)).await.unwrap();
+        let valid_cookie = format!("Authorization={}", valid.token);
+        let router = auth_app(store, required);
+        let missing = (1..=8)
+            .map(|id| format!("Authorization=stale{id}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        for request in [
+            Request::get("/")
+                .header("authorization", "Bearer invalid")
+                .header(COOKIE, &valid_cookie),
+            Request::get("/")
+                .header(COOKIE, missing)
+                .header(COOKIE, &valid_cookie),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            if required {
+                assert_eq!(response.status(), 401);
+                assert_error_code(response, "AUTH_TOKEN_EXPIRED").await;
+            } else {
+                assert_eq!(response.status(), 200);
+                assert_eq!(response_body(response).await, "anonymous");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn cookie_store_failure_aborts_before_the_next_lookup() {
+    use rhenium_core::{AppError, ErrorCode};
+    for required in [true, false] {
+        let store = SessionStore::in_memory();
+        let valid = store.issue_session(&session(11)).await.unwrap();
+        store.set_lookup_error_for_test("unavailable", || {
+            AppError::biz(ErrorCode::ServiceUnavailable, "unavailable")
+        });
+        store.set_lookup_error_for_test(&valid.token, || {
+            panic!("lookup continued past a store failure")
+        });
+        let response = auth_app(store, required)
+            .oneshot(
+                Request::get("/")
+                    .header(
+                        COOKIE,
+                        format!("Authorization=unavailable; Authorization={}", valid.token),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 503);
+        assert_error_code(response, "SERVICE_UNAVAILABLE").await;
+    }
+}
+
+#[tokio::test]
+async fn explicit_expiry_allows_fallback_and_optional_auth_preserves_first_expiry_error() {
+    use rhenium_core::{AppError, ErrorCode};
+    for required in [true, false] {
+        let store = SessionStore::in_memory();
+        let valid = store.issue_session(&session(11)).await.unwrap();
+        store.set_lookup_error_for_test("first-expired", || {
+            AppError::biz(ErrorCode::AuthTokenExpired, "first expiry")
+        });
+        store.set_lookup_error_for_test("second-expired", || {
+            AppError::biz(ErrorCode::AuthTokenExpired, "second expiry")
+        });
+        let router = auth_app(store, required);
+        let expired =
+            "Authorization=missing; Authorization=first-expired; Authorization=second-expired";
+        let response = router
+            .clone()
+            .oneshot(
+                Request::get("/")
+                    .header(COOKIE, expired)
+                    .header(COOKIE, format!("Authorization={}", valid.token))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response_body(response).await, "11");
+        let response = router
+            .oneshot(
+                Request::get("/")
+                    .header(COOKIE, expired)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response_body(response).await).unwrap();
+        assert_eq!(body["code"], "AUTH_TOKEN_EXPIRED");
+        assert_eq!(
+            body["message"],
+            if required {
+                "登录状态已失效，请重新登录"
+            } else {
+                "first expiry"
+            }
+        );
+    }
+}
 
 async fn assert_error_code(response: axum::response::Response, expected: &str) {
     let bytes = to_bytes(response.into_body(), usize::MAX)
@@ -36,8 +272,8 @@ fn bearer_precedes_cookie_and_cookie_headers_are_all_examined() {
         .body(Body::empty())
         .expect("request builds");
     assert_eq!(
-        extract_token_from_headers(request.headers()),
-        Some("bearer-token".to_owned())
+        extract_logout_credentials(request.headers()).unwrap(),
+        ["bearer-token"]
     );
     let request = Request::builder()
         .header(COOKIE, "x=1")
@@ -45,8 +281,8 @@ fn bearer_precedes_cookie_and_cookie_headers_are_all_examined() {
         .body(Body::empty())
         .expect("request builds");
     assert_eq!(
-        extract_token_from_headers(request.headers()),
-        Some("cookie-token".to_owned())
+        extract_logout_credentials(request.headers()).unwrap(),
+        ["cookie-token"]
     );
     let request = Request::builder()
         .header("authorization", "Bearer ")
@@ -54,8 +290,8 @@ fn bearer_precedes_cookie_and_cookie_headers_are_all_examined() {
         .body(Body::empty())
         .expect("request builds");
     assert_eq!(
-        extract_token_from_headers(request.headers()),
-        Some("cookie-token".to_owned())
+        extract_logout_credentials(request.headers()).unwrap(),
+        ["cookie-token"]
     );
 }
 
@@ -289,7 +525,9 @@ async fn optional_middleware_handles_anonymous_cookie_and_bearer_precedence() {
         2
     );
     let corrupt_store = SessionStore::in_memory();
-    corrupt_store.mark_corrupt_for_test("corrupt-token");
+    corrupt_store.set_lookup_error_for_test("corrupt-token", || {
+        rhenium_core::AppError::internal("invalid cached session payload")
+    });
     let corrupt_app = Router::new()
         .route(
             "/",

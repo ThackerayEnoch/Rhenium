@@ -82,6 +82,7 @@ async fn password_login(
         State(store.clone()),
         State(guard.clone()),
         context,
+        None,
         HeaderMap::new(),
         Json(LoginRequest {
             username: format!(" {} ", USERNAME.to_ascii_uppercase()),

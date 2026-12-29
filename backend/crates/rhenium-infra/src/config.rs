@@ -7,6 +7,8 @@ use std::fmt;
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 
+const SESSION_COOKIE_SECURE_ENV: &str = "AUTH_SESSION_COOKIE_SECURE";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HttpConfig {
@@ -82,19 +84,67 @@ impl StorageConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SessionCookieSecure {
+    Always,
+    #[default]
+    Never,
+    Auto,
+}
+
+impl SessionCookieSecure {
+    pub const fn is_secure(self, request_is_https: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Never => false,
+            Self::Auto => request_is_https,
+        }
+    }
+}
+
+impl Serialize for SessionCookieSecure {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Always => serializer.serialize_bool(true),
+            Self::Never => serializer.serialize_bool(false),
+            Self::Auto => serializer.serialize_str("auto"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SessionCookieSecure {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged, expecting = "a boolean or the string 'auto'")]
+        enum Value {
+            Boolean(bool),
+            Text(String),
+        }
+
+        match Value::deserialize(deserializer)? {
+            Value::Boolean(true) => Ok(Self::Always),
+            Value::Boolean(false) => Ok(Self::Never),
+            Value::Text(value) if value.eq_ignore_ascii_case("auto") => Ok(Self::Auto),
+            Value::Text(_) => Err(serde::de::Error::custom(
+                "expected a boolean or the string 'auto'",
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SessionConfig {
     pub token_ttl_secs: u64,
     pub renew_threshold_secs: u64,
-    pub cookie_secure: bool,
+    pub cookie_secure: SessionCookieSecure,
 }
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             token_ttl_secs: 3600,
             renew_threshold_secs: 1800,
-            cookie_secure: false,
+            cookie_secure: SessionCookieSecure::Never,
         }
     }
 }
@@ -585,7 +635,7 @@ struct AuthFileConfig {
 struct SessionFileConfig {
     token_ttl_secs: Option<u64>,
     renew_threshold_secs: Option<u64>,
-    cookie_secure: Option<bool>,
+    cookie_secure: SessionCookieSecure,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -724,7 +774,14 @@ impl ApiConfig {
     }
 
     pub fn load_from_env() -> rhenium_core::AppResult<Self> {
-        Self::from_path_and_lookup(env_config_path()?.as_deref(), |key| std::env::var(key).ok())
+        Self::from_path_and_lookup(env_config_path()?.as_deref(), |key| {
+            if key == SESSION_COOKIE_SECURE_ENV {
+                // Keep malformed overrides present so the strict parser rejects them.
+                std::env::var_os(key).map(|value| value.to_string_lossy().into_owned())
+            } else {
+                std::env::var(key).ok()
+            }
+        })
     }
 
     pub fn from_path_and_lookup(
@@ -821,17 +878,18 @@ impl ApiConfig {
         };
         let auth = AuthConfig {
             session: SessionConfig {
-                cookie_secure: match lookup("AUTH_SESSION_COOKIE_SECURE") {
+                cookie_secure: match lookup(SESSION_COOKIE_SECURE_ENV) {
                     Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
-                        "true" => true,
-                        "false" => false,
+                        "true" => SessionCookieSecure::Always,
+                        "false" => SessionCookieSecure::Never,
+                        "auto" => SessionCookieSecure::Auto,
                         _ => {
                             return Err(rhenium_core::AppError::internal(
-                                "invalid AUTH_SESSION_COOKIE_SECURE boolean",
+                                "invalid AUTH_SESSION_COOKIE_SECURE: expected true, false, or auto",
                             ));
                         }
                     },
-                    None => file.auth.session.cookie_secure.unwrap_or(false),
+                    None => file.auth.session.cookie_secure,
                 },
                 token_ttl_secs: env_or(
                     &lookup,

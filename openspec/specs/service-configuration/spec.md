@@ -66,12 +66,36 @@ Tracked TOML templates MUST exclude credentials, and `JudgerConfig` MUST reject 
 - **AND** it does not read or require `DATABASE_URL` or `REDIS_URL`
 
 ### Requirement: Session configuration exposes an explicit cookie Secure flag for HTTP dev and HTTPS prod
-`ApiConfig` (`[auth.session]` in `config/api.example.toml` and `AUTH_SESSION_COOKIE_SECURE` environment override) MUST expose `cookie_secure: bool` defaulting to `false` so local HTTP development works while production HTTPS deployments enforce the `Secure` cookie attribute.
+The API MUST apply `[auth.session].cookie_secure` (`false`, `true`, or `"auto"`, default `false`; overridden by `AUTH_SESSION_COOKIE_SECURE`) to all session cookie issuance, renewal, and clearing, failing startup on invalid values. Deployments using `auto` with `trust_proxy_headers=true` MUST expose `rhenium-api` only behind controlled edge Nginx overwriting `X-Forwarded-Proto`.
 
 #### Scenario: Cookie Secure flag defaults to false and honors TOML and environment overrides
-- **WHEN** `ApiConfig` loads with default settings
-- **THEN** `auth.session.cookie_secure` is `false`
-- **AND** setting `cookie_secure = true` in TOML or `AUTH_SESSION_COOKIE_SECURE=true` in the environment enables `Secure` on login/logout `Set-Cookie` headers
+- **WHEN** the API loads without a TOML or environment cookie Secure setting
+- **THEN** it uses `false`
+- **AND** TOML boolean `true`/`false` or ASCII case-insensitive `"auto"` overrides the default
+- **AND** trimmed ASCII case-insensitive `AUTH_SESSION_COOKIE_SECURE` (`true`, `false`, `auto`) overrides TOML
+
+#### Scenario: Fixed Secure modes apply on every transport
+- **WHEN** the cookie Secure mode is `true` or `false` and the API writes or clears a session cookie
+- **THEN** the cookie includes `Secure` for `true` and omits it for `false`, regardless of transport
+
+#### Scenario: Auto uses the first forwarded protocol when proxy headers are trusted
+- **WHEN** the cookie Secure mode is `auto` and proxy headers are trusted behind controlled edge Nginx
+- **THEN** the API uses the first non-empty trimmed token from readable UTF-8 `X-Forwarded-Proto` values in header order
+- **AND** `https` enables `Secure` and `http` omits it, with ASCII case-insensitive matching
+- **AND** absent, non-UTF-8, or unrecognized protocol information falls back to the request URI scheme
+
+#### Scenario: Auto ignores forwarded protocol when proxy headers are not trusted
+- **WHEN** the cookie Secure mode is `auto` and proxy headers are not trusted
+- **THEN** the API includes `Secure` only when the request URI scheme is HTTPS
+
+#### Scenario: Browser-equivalent RFC 6265bis cookie persistence under Auto mode
+- **WHEN** an RFC 6265bis §5.7 compliant client logs in over clean HTTP (with `X-Forwarded-Proto: http`) or trusted HTTPS (with `X-Forwarded-Proto: https`) under `auto` mode
+- **THEN** the client stores the issued session cookie and the subsequent request on the same scheme authenticates the same user
+- **AND** when the same host already stores a `Secure` cookie from an earlier HTTPS session and the client retries over plain HTTP, the non-`Secure` HTTP `Set-Cookie` is rejected by RFC 6265bis §5.7 step 16 (same-host HTTPS-to-HTTP downgrade is unsupported; recovery requires returning to HTTPS or clearing the site's cookies)
+
+#### Scenario: Unsupported cookie Secure values fail startup
+- **WHEN** the TOML setting is an unsupported type or string, or the environment override is empty or has a value other than `true`, `false`, or `auto`
+- **THEN** API configuration loading returns an error
 
 ### Requirement: Storage configuration externalizes testcase archive and uncompressed size limits
 `StorageConfig` in `ApiConfig` MUST support `max_testcase_archive_bytes` (default 100 MiB, env `STORAGE_MAX_TESTCASE_ARCHIVE_BYTES`) and `max_testcase_uncompressed_bytes` (default 256 MiB, env `STORAGE_MAX_TESTCASE_UNCOMPRESSED_BYTES`) under `[storage]` in `config/api.example.toml`, rejecting zero values or `max_testcase_uncompressed_bytes < max_testcase_archive_bytes`.
@@ -156,9 +180,9 @@ The API process MUST load optional `HUSTOJ_SESSION_DIR`, `HUSTOJ_SESSION_MAX_AGE
 #### Scenario: Production Compose renders approved defaults and minimal required-secret fallback cleanly
 - **WHEN** `deploy/compose.prod.yml` is rendered offline with `.env.prod.example`
 - **THEN** `nginx` binds `127.0.0.1:8080:80`, declares a `/health` healthcheck, and receives `NGINX_TRUSTED_PROXIES` (excluding `172.16.0.0/16`), `NGINX_REAL_IP_HEADER=X-Forwarded-For`, and `AUTH_LOGIN_GUARD_IP_EXEMPT_LIST=172.16.226.97`
-- **AND** `rhenium-api` receives `CORS_ALLOWED_ORIGINS=https://acm.ujn.edu.cn`, `AUTH_SESSION_COOKIE_SECURE=true`, and `AUTH_LOGIN_GUARD_IP_EXEMPT_LIST=172.16.226.97`
-- **AND** `rhenium-judger` and all other services receive no `AUTH_LOGIN_GUARD_IP_EXEMPT_LIST`, `DATABASE_URL`, or `REDIS_URL`, and `rabbitmq` mounts no `/var/lib/rabbitmq` volume
-- **AND** when rendered with synthetic placeholders for only the four `:?` required secrets and all new variables unset, `nginx` defaults to `127.0.0.1:8080:80` and `X-Forwarded-For`, while `{nginx, rhenium-api}` receive explicit empty-string `AUTH_LOGIN_GUARD_IP_EXEMPT_LIST=""`
+- **AND** `rhenium-api` receives `CORS_ALLOWED_ORIGINS=https://acm.ujn.edu.cn`, `AUTH_SESSION_COOKIE_SECURE=auto`, and `AUTH_LOGIN_GUARD_IP_EXEMPT_LIST=172.16.226.97`
+- **AND** `rhenium-judger` and all other services receive no `AUTH_LOGIN_GUARD_IP_EXEMPT_LIST`, `AUTH_SESSION_COOKIE_SECURE`, `DATABASE_URL`, or `REDIS_URL`, and `rabbitmq` mounts no `/var/lib/rabbitmq` volume
+- **AND** when rendered with synthetic placeholders for only the four `:?` required secrets and all new variables unset, `nginx` defaults to `127.0.0.1:8080:80` and `X-Forwarded-For`, `rhenium-api` defaults `AUTH_SESSION_COOKIE_SECURE=auto`, and `{nginx, rhenium-api}` receive explicit empty-string `AUTH_LOGIN_GUARD_IP_EXEMPT_LIST=""`
 
 #### Scenario: Development Compose passes AUTH_LOGIN_GUARD_IP_EXEMPT_LIST only to rhenium-api
 - **WHEN** `deploy/compose.dev.yml` is rendered offline with `.env.dev.example` or `.env.example`
@@ -178,3 +202,11 @@ The API process MUST load optional `HUSTOJ_SESSION_DIR`, `HUSTOJ_SESSION_MAX_AGE
 - **AND** an untrusted direct peer spoofing `X-Forwarded-For: 172.16.226.97` and `X-Forwarded-Proto: https` keeps its peer IP, receives `X-Forwarded-Proto: http`, and remains rate-limited
 - **AND** a trusted proxy forwarding `172.16.226.97, 8.8.8.8` resolves to non-exempt `8.8.8.8`, and `10.2.3.4, 172.16.226.97` stops at `172.16.226.97` without trusting `10.2.3.4`
 - **AND** both `X-Forwarded-For` and `X-Real-IP` real-IP header modes and empty lists behave as specified; if the container runtime image is unavailable offline, this runtime check MUST be reported as UNVERIFIED and treated as a pre-deployment blocker
+
+### Requirement: Production Compose defaults the API cookie Secure mode to auto
+`deploy/compose.prod.yml` MUST set `AUTH_SESSION_COOKIE_SECURE` for `rhenium-api` only and default it to `auto` when unset, while honoring explicit `true` and `false` overrides. `.env.prod.example` MUST document the `auto` default, note that existing `.env.prod.local` overrides pinned to `true` are not changed automatically, and note rollback scope.
+
+#### Scenario: Render production Compose across example, unset, true, and false overrides
+- **WHEN** `deploy/compose.prod.yml` renders with `.env.prod.example`, with `AUTH_SESSION_COOKIE_SECURE` unset, with `AUTH_SESSION_COOKIE_SECURE=true`, and with `AUTH_SESSION_COOKIE_SECURE=false`
+- **THEN** only `rhenium-api` receives `AUTH_SESSION_COOKIE_SECURE`
+- **AND** the rendered values are `auto`, `auto`, `true`, and `false` respectively

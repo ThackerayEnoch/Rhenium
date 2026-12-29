@@ -6981,6 +6981,15 @@ export interface operations {
           'application/json': components['schemas']['EmptyResponse'];
         };
       };
+      /** @description Too many distinct Authorization cookies (>8); clear site cookies and retry */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
     };
   };
   register: {

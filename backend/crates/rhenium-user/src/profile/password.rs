@@ -5,10 +5,10 @@ use crate::shared::EmptyResponse;
 use axum::extract::State;
 use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use rhenium_auth::{
     hash_password, validate_strong_password_with_policy, verify_password, AuthSession, CurrentUser,
-    PasswordPolicyConfig, SessionConfig, SessionStore, VerifyOutcome,
+    PasswordPolicyConfig, RequestTransport, SessionConfig, SessionStore, VerifyOutcome,
 };
 use rhenium_core::{ApiResponse, AppError, AppResult, ErrorCode};
 use rhenium_infra::db::{bump_cache_epoch, enqueue_session_revocations, in_transaction, PgPool};
@@ -22,6 +22,7 @@ pub async fn change_password(
     State(policy): State<PasswordPolicyConfig>,
     State(config): State<SessionConfig>,
     CurrentUser(session): CurrentUser,
+    transport: Option<Extension<RequestTransport>>,
     Json(request): Json<ChangePasswordRequest>,
 ) -> AppResult<Response> {
     let epoch = replace_password(
@@ -37,8 +38,12 @@ pub async fn change_password(
             .try_complete_session_revocation(session.user_id, epoch)
             .await;
     }
+    let request_is_https = transport.is_some_and(|Extension(transport)| transport.is_https);
     Ok((
-        [(SET_COOKIE, build_clear_session_cookie(config))],
+        [(
+            SET_COOKIE,
+            build_clear_session_cookie(config, request_is_https),
+        )],
         ApiResponse::empty(),
     )
         .into_response())
@@ -54,6 +59,7 @@ pub async fn first_password(
     State(policy): State<PasswordPolicyConfig>,
     State(config): State<SessionConfig>,
     CurrentUser(session): CurrentUser,
+    transport: Option<Extension<RequestTransport>>,
     Json(request): Json<FirstPasswordRequest>,
 ) -> AppResult<Response> {
     let epoch = replace_password(&pool, &session, None, request.new_password, policy).await?;
@@ -61,8 +67,12 @@ pub async fn first_password(
         store
             .try_complete_session_revocation(session.user_id, epoch)
             .await;
+        let request_is_https = transport.is_some_and(|Extension(transport)| transport.is_https);
         return Ok((
-            [(SET_COOKIE, build_clear_session_cookie(config))],
+            [(
+                SET_COOKIE,
+                build_clear_session_cookie(config, request_is_https),
+            )],
             ApiResponse::empty(),
         )
             .into_response());

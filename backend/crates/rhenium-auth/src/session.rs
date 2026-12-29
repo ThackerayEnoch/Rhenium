@@ -41,7 +41,14 @@ pub struct SessionStore {
     #[cfg(test)]
     test_now: Option<Arc<std::sync::atomic::AtomicI64>>,
     #[cfg(test)]
-    corrupt_tokens: Arc<Mutex<HashSet<String>>>,
+    test_lookups: Arc<Mutex<HashMap<String, TestLookup>>>,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy)]
+enum TestLookup {
+    Error(fn() -> AppError),
+    FirstPasswordRequired,
 }
 
 #[derive(Clone)]
@@ -56,6 +63,8 @@ struct MemorySessions {
     users: HashMap<UserId, String>,
     online: HashSet<String>,
     min_epochs: HashMap<UserId, i64>,
+    #[cfg(feature = "test-session-logout")]
+    failed_logouts: HashSet<String>,
 }
 
 struct MemorySession {
@@ -72,7 +81,7 @@ impl SessionStore {
             #[cfg(test)]
             test_now: None,
             #[cfg(test)]
-            corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
+            test_lookups: Default::default(),
         }
     }
 
@@ -84,7 +93,7 @@ impl SessionStore {
             #[cfg(test)]
             test_now: None,
             #[cfg(test)]
-            corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
+            test_lookups: Default::default(),
         }
     }
 
@@ -97,7 +106,7 @@ impl SessionStore {
             #[cfg(test)]
             test_now: None,
             #[cfg(test)]
-            corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
+            test_lookups: Default::default(),
         })
     }
 
@@ -110,19 +119,20 @@ impl SessionStore {
             #[cfg(test)]
             test_now: None,
             #[cfg(test)]
-            corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
+            test_lookups: Default::default(),
         })
     }
 
     #[cfg(test)]
     pub(crate) fn in_memory_at(now: i64) -> Self {
-        Self {
-            backend: Backend::InMemory(Arc::new(Mutex::new(MemorySessions::default()))),
-            config: SessionConfig::default(),
-            epoch_pool: None,
-            test_now: Some(Arc::new(std::sync::atomic::AtomicI64::new(now))),
-            corrupt_tokens: Arc::new(Mutex::new(HashSet::new())),
-        }
+        Self::in_memory_at_with_config(now, SessionConfig::default())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn in_memory_at_with_config(now: i64, config: SessionConfig) -> Self {
+        let mut store = Self::in_memory_with_config(config).expect("valid test session config");
+        store.test_now = Some(Arc::new(std::sync::atomic::AtomicI64::new(now)));
+        store
     }
 
     #[cfg(test)]
@@ -133,10 +143,35 @@ impl SessionStore {
     }
 
     #[cfg(test)]
-    pub(crate) fn mark_corrupt_for_test(&self, token: &str) {
-        if let Ok(mut tokens) = self.corrupt_tokens.lock() {
-            tokens.insert(token.to_owned());
+    pub(crate) fn set_lookup_error_for_test(&self, token: &str, error: fn() -> AppError) {
+        self.test_lookups
+            .lock()
+            .unwrap()
+            .insert(token.to_owned(), TestLookup::Error(error));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn require_first_password_for_test(&self, token: &str) {
+        self.test_lookups
+            .lock()
+            .unwrap()
+            .insert(token.to_owned(), TestLookup::FirstPasswordRequired);
+    }
+
+    #[cfg(feature = "test-session-logout")]
+    pub fn set_logout_failure_for_test(&self, token: &str, fail: bool) -> AppResult<()> {
+        let Backend::InMemory(shared) = &self.backend else {
+            return Err(AppError::internal(
+                "logout fault injection requires an in-memory session store",
+            ));
+        };
+        let mut memory = shared.lock().map_err(AppError::internal)?;
+        if fail {
+            memory.failed_logouts.insert(token.to_owned());
+        } else {
+            memory.failed_logouts.remove(token);
         }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -338,13 +373,15 @@ impl SessionStore {
         token: &str,
     ) -> AppResult<Option<AuthzContext>> {
         #[cfg(test)]
-        if self
-            .corrupt_tokens
+        let test_lookup = self
+            .test_lookups
             .lock()
             .map_err(AppError::internal)?
-            .contains(token)
-        {
-            return Err(AppError::internal("invalid cached session payload"));
+            .get(token)
+            .copied();
+        #[cfg(test)]
+        if let Some(TestLookup::Error(error)) = test_lookup {
+            return Err(error());
         }
         let stored = self
             .get_stored_session(token)
@@ -358,7 +395,18 @@ impl SessionStore {
         };
         match &self.backend {
             Backend::Redis(cache) => self.authorize_session(cache, token, stored).await.map(Some),
-            Backend::InMemory(_) => Ok(Some(AuthzContext::session_only(stored.session))),
+            Backend::InMemory(_) => {
+                let context = AuthzContext::session_only(stored.session);
+                #[cfg(test)]
+                let context = {
+                    let mut context = context;
+                    if matches!(test_lookup, Some(TestLookup::FirstPasswordRequired)) {
+                        context.require_first_password_for_test();
+                    }
+                    context
+                };
+                Ok(Some(context))
+            }
         }
     }
 
@@ -633,6 +681,10 @@ impl SessionStore {
             }
             Backend::InMemory(shared) => {
                 let mut memory = shared.lock().map_err(AppError::internal)?;
+                #[cfg(feature = "test-session-logout")]
+                if memory.failed_logouts.contains(token) {
+                    return Err(rhenium_infra::cache::authz_unavailable("test_logout"));
+                }
                 if let Some(stored) = memory.tokens.remove(token) {
                     if memory
                         .users
@@ -645,7 +697,7 @@ impl SessionStore {
                 }
                 memory.online.remove(token);
                 #[cfg(test)]
-                self.corrupt_tokens
+                self.test_lookups
                     .lock()
                     .map_err(AppError::internal)?
                     .remove(token);

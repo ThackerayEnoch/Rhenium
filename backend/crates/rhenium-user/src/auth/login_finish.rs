@@ -36,6 +36,7 @@ pub(crate) async fn finish_login(
     client_ip: Option<IpAddr>,
     id: UserId,
     verification: LoginVerification<'_>,
+    request_is_https: bool,
 ) -> AppResult<Response> {
     let now = UtcDateTime::now();
     let (strategy, whitelist) = load_ip_policy(pool, id, now).await?;
@@ -141,7 +142,7 @@ pub(crate) async fn finish_login(
     Ok((
         [(
             SET_COOKIE,
-            build_session_cookie(&issued.token, store.config())?,
+            build_session_cookie(&issued.token, store.config(), request_is_https)?,
         )],
         ApiResponse::ok(LoginUserDto {
             id,
