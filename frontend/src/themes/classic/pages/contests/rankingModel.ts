@@ -6,6 +6,7 @@ export type RankCell = components['schemas']['RankCellDto'];
 export type RankProblem = components['schemas']['RankProblemDto'];
 export type RankedRow = RankRow & { rank: number };
 export type RowFilter = 'all' | 'solved' | 'scored';
+export type PenaltyUnit = 'minutes' | 'hhmm';
 
 export interface ProblemColumnStats {
   acCount: number;
@@ -32,6 +33,10 @@ export function formatElapsedMinutes(minutes: number | null | undefined): string
   const hours = Math.floor(safe / 60);
   const mins = safe % 60;
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+export function formatPenalty(minutes: number, unit: PenaltyUnit): string {
+  return unit === 'hhmm' ? formatElapsedMinutes(minutes) : String(minutes);
 }
 
 export function computeProblemStats(
@@ -127,10 +132,10 @@ export function rankBadgeClass(placement: number): string {
 export function cellSurfaceClass(cell: RankCell): string {
   if (!attempts(cell)) return '';
   if (cell.is_first_blood) {
-    return 'bg-emerald-600 text-white dark:bg-emerald-700 dark:text-emerald-50';
+    return 'rank-cell-fb bg-emerald-600 text-white dark:bg-emerald-700 dark:text-emerald-50';
   }
   if (cell.is_solved) {
-    return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300';
+    return 'rank-cell-ac bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300';
   }
-  return 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300';
+  return 'rank-cell-wa bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300';
 }

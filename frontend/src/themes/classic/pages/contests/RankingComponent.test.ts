@@ -286,20 +286,20 @@ it('applies scored-attempt counts and filters for zero/CE-only/WA/AC participant
   expect(scoredButton).toBeDefined();
   scoredButton?.click();
   await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(2));
-  expect(page.textContent).toContain('ac_user');
-  expect(page.textContent).toContain('wa_user');
-  expect(page.textContent).not.toContain('ce_only_user');
-  expect(page.textContent).not.toContain('zero_user');
+  expect(page.textContent).toContain('一次AC');
+  expect(page.textContent).toContain('两次WA');
+  expect(page.textContent).not.toContain('仅CE无计分');
+  expect(page.textContent).not.toContain('零提交');
   // Header stats remain full-scoreboard 1 / 2
   expect(page.querySelector('thead a[href="/contests/1/problems/0"]')?.textContent).toContain(
     '1 / 2',
   );
 
-  // Full export while filtered still exports all 4 participants
+  // Full export while filtered still exports all 4 participants (including username column)
   const exportedAll = await exportRows(page, '导出全部名单');
   expect(exportedAll).toHaveLength(5);
 
-  // Search for wa_user -> preserves original rank #2
+  // Search by username still works even when username column is hidden, preserving original rank #2
   const searchInput = page.querySelector<HTMLInputElement>('input[aria-label="搜索用户名或姓名"]');
   expect(searchInput).not.toBeNull();
   if (searchInput) {
@@ -315,10 +315,10 @@ it('applies scored-attempt counts and filters for zero/CE-only/WA/AC participant
   locateBtn?.click();
   await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(4));
   const selfTr = page.querySelector('tbody tr.self-user-row.current-user-row');
-  expect(selfTr?.textContent).toContain('zero_user');
+  expect(selfTr?.textContent).toContain('零提交');
 });
 
-it('freezes the 5 summary columns on desktop and unfreezes on narrow viewports so first and last problems remain accessible', async () => {
+it('freezes the visible summary columns on desktop (4 default, 5 with username shown) and unfreezes on narrow viewports', async () => {
   const wideRank: Rank = {
     ...rank,
     problems: Array.from({ length: 10 }, (_, index) => ({
@@ -342,9 +342,13 @@ it('freezes the 5 summary columns on desktop and unfreezes on narrow viewports s
     ],
   };
 
-  // Desktop (>= 768px): 5 frozen header columns
+  // Desktop (>= 768px): 4 frozen header columns by default, 5 when show-username toggled on
   const desktopPage = await mountRanking(false, wideRank, { viewportDesktop: true });
-  expect(desktopPage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(5);
+  expect(desktopPage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(4);
+  desktopPage.querySelector<HTMLInputElement>('#contest-rank-show-username')?.click();
+  await vi.waitFor(() =>
+    expect(desktopPage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(5),
+  );
   expect(desktopPage.querySelector('thead a[href="/contests/1/problems/0"]')).not.toBeNull();
   expect(desktopPage.querySelector('thead a[href="/contests/1/problems/9"]')).not.toBeNull();
 
@@ -438,8 +442,8 @@ it('clears active search and status filters when locating a user on page 2, jump
     findButton(page, '仅看有 AC (20)')?.click();
     await vi.waitFor(() => {
       const visibleUsers = Array.from(page.querySelectorAll('tbody tr'), (tr) => tr.textContent);
-      expect(visibleUsers.some((text) => text?.includes('user-1'))).toBe(true);
-      expect(visibleUsers.some((text) => text?.includes('user-25'))).toBe(false);
+      expect(visibleUsers.some((text) => text?.includes('选手 1'))).toBe(true);
+      expect(visibleUsers.some((text) => text?.includes('选手 25'))).toBe(false);
     });
 
     // Click "定位到我" -> clears filters, jumps to page 2 (rows 21..25), highlights rank #25, and scrolls
@@ -450,7 +454,7 @@ it('clears active search and status filters when locating a user on page 2, jump
       const selfRow = page.querySelector('tbody tr.self-user-row.current-user-row');
       expect(selfRow).not.toBeNull();
       expect(selfRow?.querySelector('td')?.textContent).toBe('25');
-      expect(selfRow?.textContent).toContain('user-25');
+      expect(selfRow?.textContent).toContain('选手 25');
       expect(scrollSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -463,4 +467,90 @@ it('clears active search and status filters when locating a user on page 2, jump
   } finally {
     Element.prototype.scrollIntoView = originalScrollIntoView;
   }
+});
+
+it('switches total penalty display between minutes and HH:MM and supports drag-to-scroll on problem columns without breaking clicks', async () => {
+  const customRank: Rank = {
+    ...rank,
+    rows: [
+      {
+        user_id: 201,
+        username: 'tester',
+        nickname: '测试同学',
+        solved_count: 2,
+        total_penalty_mins: 95,
+        last_ac_at: '2026-01-03T11:35:00Z',
+        problems: [
+          { is_solved: true, is_first_blood: true, wrong_tries: 0, solved_time_mins: 20 },
+          { is_solved: true, is_first_blood: false, wrong_tries: 1, solved_time_mins: 55 },
+        ],
+      },
+    ],
+  };
+
+  const page = await mountRanking(false, customRank, {
+    selfUser: { id: 201, username: 'tester', nickname: '测试同学' },
+  });
+
+  // Default minutes mode
+  expect(page.querySelectorAll('tbody td')[2]?.textContent).toBe('95');
+  expect(page.textContent).toContain('95 分钟');
+
+  // Switch to HH:MM mode
+  findButton(page, '时:分')?.click();
+  await vi.waitFor(() => {
+    expect(page.querySelectorAll('tbody td')[2]?.textContent).toBe('01:35');
+    expect(page.textContent).toContain('01:35');
+    expect(page.textContent).not.toContain('95 分钟');
+  });
+
+  // Switch back to minutes mode
+  findButton(page, '分')?.click();
+  await vi.waitFor(() => {
+    expect(page.querySelectorAll('tbody td')[2]?.textContent).toBe('95');
+  });
+
+  // Drag-to-scroll on right-hand problem column scrolls container and suppresses trailing click
+  const scrollContainer = page.querySelector<HTMLElement>('.p-datatable-table-container');
+  const problemCell = page.querySelector<HTMLElement>('tbody td.rank-problem-col');
+  const problemLink = page.querySelector<HTMLAnchorElement>(
+    'thead a[href="/contests/1/problems/0"]',
+  );
+  const summaryCell = page.querySelector<HTMLElement>('tbody td.frozen-body-cell');
+  if (!scrollContainer || !problemCell || !problemLink || !summaryCell) {
+    throw new Error('Missing expected scoreboard elements for drag test');
+  }
+  scrollContainer.scrollLeft = 10;
+
+  // Dragging inside summary column MUST NOT scroll
+  summaryCell.dispatchEvent(
+    new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 200 }),
+  );
+  window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 120 }));
+  window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  expect(scrollContainer.scrollLeft).toBe(10);
+
+  const linkClickSpy = vi.fn();
+  problemLink.addEventListener('click', linkClickSpy);
+
+  // Dragging inside problem column scrolls horizontally and suppresses synthetic click before reaching the link
+  problemCell.dispatchEvent(
+    new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 200 }),
+  );
+  window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 120 }));
+  expect(scrollContainer.scrollLeft).toBe(90);
+  window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+
+  const suppressedClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+  problemLink.dispatchEvent(suppressedClick);
+  expect(suppressedClick.defaultPrevented).toBe(true);
+  expect(linkClickSpy).not.toHaveBeenCalled();
+
+  // Normal click without drag reaches the link cleanly
+  problemLink.dispatchEvent(
+    new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 200 }),
+  );
+  window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  problemLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  expect(linkClickSpy).toHaveBeenCalledTimes(1);
 });

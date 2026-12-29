@@ -91,12 +91,28 @@ async function mountContest(path: string, render: () => VNode) {
   return container;
 }
 
-function refreshButton(page: HTMLElement) {
-  const button = Array.from(page.querySelectorAll('button')).find(
+function maybeRefreshButton(page: HTMLElement) {
+  return Array.from(page.querySelectorAll('button')).find(
     (button) => button.textContent?.trim() === '刷新',
   );
+}
+
+function refreshButton(page: HTMLElement) {
+  const button = maybeRefreshButton(page);
   if (!button) throw new Error('Refresh button is missing');
   return button;
+}
+
+function autoRefreshToggle(page: HTMLElement) {
+  const toggle = page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh');
+  if (!toggle) throw new Error('Auto-refresh toggle is missing');
+  return toggle;
+}
+
+function showUsernameToggle(page: HTMLElement) {
+  const toggle = page.querySelector<HTMLInputElement>('#contest-rank-show-username');
+  if (!toggle) throw new Error('Show-username toggle is missing');
+  return toggle;
 }
 
 afterEach(() => {
@@ -107,19 +123,35 @@ afterEach(() => {
 
 afterAll(() => vi.unstubAllGlobals());
 
-it('shows the ranked user’s username and nickname in their respective columns', async () => {
+it('hides the username column by default and reveals it when toggled on', async () => {
   fetchResponse.mockImplementation(async () => response(rank));
   const page = await mountContest('/contests/1/rank', () =>
     h(RankingComponent, { contestId: 1, canManage: false }),
   );
   await vi.waitFor(() => expect(page.querySelector('tbody tr')).not.toBeNull());
+  expect(showUsernameToggle(page).checked).toBe(false);
   expect(Array.from(page.querySelectorAll('thead th')).map((cell) => cell.textContent)).toEqual([
     '排名',
-    '用户名',
     '姓名',
     '总时间',
     'AC',
   ]);
+  expect(
+    Array.from(page.querySelectorAll('tbody td'))
+      .slice(0, 2)
+      .map((cell) => cell.textContent),
+  ).toEqual(['1', 'Alice']);
+
+  showUsernameToggle(page).click();
+  await vi.waitFor(() => {
+    expect(Array.from(page.querySelectorAll('thead th')).map((cell) => cell.textContent)).toEqual([
+      '排名',
+      '用户名',
+      '姓名',
+      '总时间',
+      'AC',
+    ]);
+  });
   expect(
     Array.from(page.querySelectorAll('tbody td'))
       .slice(0, 3)
@@ -127,7 +159,7 @@ it('shows the ranked user’s username and nickname in their respective columns'
   ).toEqual(['1', 'alice', 'Alice']);
 });
 
-it('blocks refresh during the server-relative countdown and fetches again after expiry', async () => {
+it('enables auto-refresh by default hiding manual refresh, and gates manual refresh when turned off', async () => {
   vi.useFakeTimers({ now: new Date('2000-01-01T00:00:00Z') });
   fetchResponse.mockImplementation(async () => response(rank));
   const page = await mountContest('/contests/1/rank', () =>
@@ -135,6 +167,13 @@ it('blocks refresh during the server-relative countdown and fetches again after 
   );
   await vi.waitFor(() => expect(page.querySelector('tbody tr')).not.toBeNull());
   expect(page.textContent).toContain('数据更新倒计时: 3秒');
+  expect(autoRefreshToggle(page).checked).toBe(true);
+  expect(maybeRefreshButton(page)).toBeUndefined();
+
+  // Turning auto-refresh off reveals manual refresh button gated by countdown
+  autoRefreshToggle(page).click();
+  await nextTick();
+  expect(autoRefreshToggle(page).checked).toBe(false);
   expect(refreshButton(page).disabled).toBe(true);
   refreshButton(page).click();
   expect(fetchResponse).toHaveBeenCalledTimes(1);
@@ -160,20 +199,30 @@ it.each([
   { server_time: undefined },
   { server_time: 'invalid' },
   { cache_expires_at: '2026-12-20T09:59:59.000Z' },
-])('allows refresh immediately for expired or unusable metadata %j', async (metadata) => {
-  vi.useFakeTimers();
-  fetchResponse.mockImplementation(async () => response({ ...rank, ...metadata }));
-  const page = await mountContest('/contests/1/rank', () =>
-    h(RankingComponent, { contestId: 1, canManage: false }),
-  );
-  await vi.waitFor(() => expect(page.textContent).toContain('可获取最新数据'));
-  expect(page.textContent).not.toMatch(/NaN|数据更新倒计时/);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(refreshButton(page).disabled).toBe(false);
-  refreshButton(page).click();
-  expect(fetchResponse).toHaveBeenCalledTimes(2);
-  await vi.waitFor(() => expect(refreshButton(page).disabled).toBe(false));
-});
+])(
+  'allows refresh immediately without auto-refresh loops for expired or unusable metadata %j',
+  async (metadata) => {
+    vi.useFakeTimers();
+    fetchResponse.mockImplementation(async () => response({ ...rank, ...metadata }));
+    const page = await mountContest('/contests/1/rank', () =>
+      h(RankingComponent, { contestId: 1, canManage: false }),
+    );
+    await vi.waitFor(() => expect(page.textContent).toContain('可获取最新数据'));
+    expect(page.textContent).not.toMatch(/NaN|数据更新倒计时/);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(autoRefreshToggle(page).checked).toBe(true);
+    expect(maybeRefreshButton(page)).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchResponse).toHaveBeenCalledTimes(1);
+
+    autoRefreshToggle(page).click();
+    await nextTick();
+    expect(refreshButton(page).disabled).toBe(false);
+    refreshButton(page).click();
+    expect(fetchResponse).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(refreshButton(page).disabled).toBe(false));
+  },
+);
 
 it('clears the old countdown on contest switch and ignores a superseded rank response', async () => {
   vi.useFakeTimers();
@@ -188,7 +237,7 @@ it('clears the old countdown on contest switch and ignores a superseded rank res
       response({
         ...rank,
         cache_expires_at: '2026-12-20T10:00:05.000Z',
-        rows: rank.rows.map((row) => ({ ...row, username: 'carol' })),
+        rows: rank.rows.map((row) => ({ ...row, nickname: 'Carol' })),
       }),
     );
   const contestId = ref(1);
@@ -209,9 +258,9 @@ it('clears the old countdown on contest switch and ignores a superseded rank res
   expect(fetchResponse.mock.calls[2]?.[0].url).toContain('/api/contests/3/rank');
   releaseOldResponse(response(rank));
   await vi.advanceTimersByTimeAsync(2500);
-  expect(page.textContent).toContain('carol');
+  expect(page.textContent).toContain('Carol');
   expect(page.textContent).toContain('数据更新倒计时: 3秒');
-  expect(refreshButton(page).disabled).toBe(true);
+  expect(maybeRefreshButton(page)).toBeUndefined();
 });
 
 it('removes the active rank countdown timer when the page unmounts', async () => {
@@ -226,7 +275,7 @@ it('removes the active rank countdown timer when the page unmounts', async () =>
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('supports opt-in auto-refresh on positive countdown expiry, avoids zero-cooldown loops, and resets on contest switch', async () => {
+it('auto-reloads once on positive countdown expiry by default and keeps contest switches isolated', async () => {
   vi.useFakeTimers({ now: new Date('2026-12-20T10:00:00.000Z') });
   fetchResponse.mockImplementation(async () => response(rank));
   const contestId = ref(1);
@@ -234,30 +283,28 @@ it('supports opt-in auto-refresh on positive countdown expiry, avoids zero-coold
     h(RankingComponent, { contestId: contestId.value, canManage: false }),
   );
   await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
-
-  const toggle = page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh');
-  expect(toggle).not.toBeNull();
-  expect(toggle?.checked).toBe(false);
-  toggle?.click();
-  await nextTick();
-  expect(toggle?.checked).toBe(true);
+  expect(autoRefreshToggle(page).checked).toBe(true);
+  expect(maybeRefreshButton(page)).toBeUndefined();
 
   // Positive countdown hits 0 -> triggers exactly 1 automatic reload
   await vi.advanceTimersByTimeAsync(2500);
   await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(2));
 
-  // Switching contest resets auto-refresh to off and cancels previous timer
+  // Turn off auto-refresh, then switch contest -> resets back to default ON without firing stale timers
+  autoRefreshToggle(page).click();
+  await nextTick();
+  expect(maybeRefreshButton(page)).toBeDefined();
+
   contestId.value = 2;
   await nextTick();
   await vi.waitFor(() => {
     expect(fetchResponse).toHaveBeenCalledTimes(3);
     expect(page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh')).not.toBeNull();
   });
-  expect(page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh')?.checked).toBe(false);
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(fetchResponse).toHaveBeenCalledTimes(3);
+  expect(autoRefreshToggle(page).checked).toBe(true);
+  expect(maybeRefreshButton(page)).toBeUndefined();
 
-  // Zero-cooldown response with auto-refresh enabled MUST NOT trigger an infinite reload loop
+  // Zero-cooldown response with default-on auto-refresh MUST NOT trigger an infinite reload loop
   unmount();
   fetchResponse.mockReset();
   fetchResponse.mockImplementation(async () =>
@@ -267,7 +314,70 @@ it('supports opt-in auto-refresh on positive countdown expiry, avoids zero-coold
     h(RankingComponent, { contestId: 1, canManage: false }),
   );
   await vi.waitFor(() => expect(zeroPage.textContent).toContain('可获取最新数据'));
-  zeroPage.querySelector<HTMLInputElement>('#contest-rank-auto-refresh')?.click();
+  expect(autoRefreshToggle(zeroPage).checked).toBe(true);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetchResponse).toHaveBeenCalledTimes(1);
+});
+
+it('resumes auto-refresh once when re-enabled after a positive countdown expired, without premature or zero-cooldown loops', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-20T10:00:00.000Z') });
+  fetchResponse.mockImplementation(async () => response(rank));
+  const contestId = ref(1);
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: contestId.value, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
+  expect(fetchResponse).toHaveBeenCalledTimes(1);
+
+  // Turning off and back on BEFORE expiry does NOT trigger a premature request
+  autoRefreshToggle(page).click();
+  await nextTick();
+  autoRefreshToggle(page).click();
+  await nextTick();
+  expect(fetchResponse).toHaveBeenCalledTimes(1);
+
+  // Turn off before expiry and let positive countdown reach 0 -> zero extra requests
+  autoRefreshToggle(page).click();
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(page.textContent).toContain('可获取最新数据');
+  expect(refreshButton(page).disabled).toBe(false);
+  expect(fetchResponse).toHaveBeenCalledTimes(1);
+
+  // Re-enabling auto-refresh after positive cooldown expired hides manual button and fires exactly one reload
+  autoRefreshToggle(page).click();
+  await nextTick();
+  expect(maybeRefreshButton(page)).toBeUndefined();
+  await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
+
+  // Second positive response expires -> auto-refresh continues reloading automatically
+  await vi.advanceTimersByTimeAsync(2500);
+  await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(3));
+
+  // Contest switch while expired in manual mode resets cleanly without firing old contest reload
+  autoRefreshToggle(page).click();
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(fetchResponse).toHaveBeenCalledTimes(3);
+  contestId.value = 2;
+  await nextTick();
+  await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(4));
+  expect(fetchResponse.mock.calls[3]?.[0].url).toContain('/api/contests/2/rank');
+
+  // Zero-cooldown or invalid timestamps never fire when toggling auto-refresh off and back on
+  unmount();
+  fetchResponse.mockReset();
+  fetchResponse.mockImplementation(async () =>
+    response({ ...rank, cache_expires_at: rank.server_time }),
+  );
+  const zeroPage = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: 1, canManage: false }),
+  );
+  await vi.waitFor(() => expect(zeroPage.textContent).toContain('可获取最新数据'));
+  autoRefreshToggle(zeroPage).click();
+  await nextTick();
+  autoRefreshToggle(zeroPage).click();
   await nextTick();
   await vi.advanceTimersByTimeAsync(5000);
   expect(fetchResponse).toHaveBeenCalledTimes(1);
