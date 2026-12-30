@@ -38,7 +38,8 @@ export interface PreparedRankCell {
   readonly isFirstBlood: boolean;
   readonly primaryText: string;
   readonly triesText: string;
-  readonly surfaceClass: string;
+  readonly tdSurfaceClass: string;
+  readonly innerTextClass: string;
   readonly href?: string;
 }
 
@@ -232,17 +233,19 @@ export function prepareRankSnapshot(
   const rows: PreparedRankRow[] = rank.rows.map((row, rowIndex) => {
     const placement = rowIndex + 1;
     let hasScored = false;
-    const cells: PreparedRankCell[] = row.problems.map((cell, problemIndex) => {
-      const problem = rank.problems[problemIndex];
+    const cells: PreparedRankCell[] = rank.problems.map((problem, problemIndex) => {
+      const cell = row.problems[problemIndex] ?? {
+        is_solved: false,
+        is_first_blood: false,
+        wrong_tries: 0,
+      };
       const cellAttempts = attempts(cell);
-      if (cell.is_solved && problemIndex < problemCount) {
+      if (cell.is_solved) {
         acCounts[problemIndex] = (acCounts[problemIndex] ?? 0) + 1;
       }
       if (hasScoredAttempt(cell)) {
         hasScored = true;
-        if (problemIndex < problemCount) {
-          scoredCounts[problemIndex] = (scoredCounts[problemIndex] ?? 0) + 1;
-        }
+        scoredCounts[problemIndex] = (scoredCounts[problemIndex] ?? 0) + 1;
       }
 
       let href: string | undefined;
@@ -252,7 +255,7 @@ export function prepareRankSnapshot(
             name: 'Submission',
             params: { submissionId: cell.solved_submission_id },
           });
-        } else if (cell.wrong_tries && problem) {
+        } else if (cell.wrong_tries) {
           href = resolveHref({
             name: 'ContestSubmissions',
             params: { contestId },
@@ -270,7 +273,8 @@ export function prepareRankSnapshot(
             : `-${cell.wrong_tries}`
           : '',
         triesText: cellAttempts ? `${cellAttempts} ${cellAttempts === 1 ? 'try' : 'tries'}` : '',
-        surfaceClass: cellSurfaceClass(cell),
+        tdSurfaceClass: cellTdSurfaceClass(cell),
+        innerTextClass: cellInnerTextClass(cell),
         href,
       });
     });
@@ -379,13 +383,16 @@ export function rankBadgeClass(placement: number): string {
   return base;
 }
 
-export function cellSurfaceClass(cell: RankCell): string {
+export function cellTdSurfaceClass(cell: RankCell): string {
   if (!attempts(cell)) return '';
-  if (cell.is_first_blood) {
-    return 'rank-cell-fb bg-emerald-600 text-white dark:bg-emerald-700 dark:text-emerald-50';
-  }
-  if (cell.is_solved) {
-    return 'rank-cell-ac bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300';
-  }
-  return 'rank-cell-wa bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300';
+  if (cell.is_first_blood) return 'rank-cell-fb';
+  if (cell.is_solved) return 'rank-cell-ac';
+  return 'rank-cell-wa';
+}
+
+export function cellInnerTextClass(cell: RankCell): string {
+  if (!attempts(cell)) return '';
+  if (cell.is_first_blood) return 'text-white dark:text-emerald-50';
+  if (cell.is_solved) return 'text-emerald-700 dark:text-emerald-300';
+  return 'text-rose-700 dark:text-rose-300';
 }

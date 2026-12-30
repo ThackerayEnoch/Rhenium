@@ -1,6 +1,6 @@
 import ToastService from 'primevue/toastservice';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { createApp, nextTick, type App } from 'vue';
+import { createApp, h, nextTick, ref, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PrimeVue from 'primevue/config';
 import { utils, writeFileXLSX, type WorkBook } from 'xlsx';
@@ -9,6 +9,8 @@ import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
 import { createAuthSession } from '@/features/auth/session';
 import RankingComponent from './RankingComponent.vue';
+import RankingTable from './RankingTable.vue';
+import type { PreparedRankProblem, PreparedRankRow } from './rankingModel';
 import { buildRankExport } from './rankExport';
 
 vi.mock('xlsx', async (importOriginal) => ({
@@ -344,20 +346,30 @@ it('freezes the visible summary columns on desktop (4 default, 5 with username s
 
   // Desktop (>= 768px): 4 frozen header columns by default, 5 when show-username toggled on
   const desktopPage = await mountRanking(false, wideRank, { viewportDesktop: true });
-  expect(desktopPage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(4);
+  const initialFrozen = Array.from(
+    desktopPage.querySelectorAll<HTMLElement>('thead th.rank-frozen-col'),
+  );
+  expect(initialFrozen).toHaveLength(4);
+  expect(initialFrozen.map((th) => th.style.left)).toEqual(['0px', '64px', '200px', '284px']);
   desktopPage.querySelector<HTMLInputElement>('#contest-rank-show-username')?.click();
   await vi.waitFor(() =>
-    expect(desktopPage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(5),
+    expect(desktopPage.querySelectorAll('thead th.rank-frozen-col')).toHaveLength(5),
   );
+  expect(
+    Array.from(desktopPage.querySelectorAll<HTMLElement>('thead th.rank-frozen-col')).map(
+      (th) => th.style.left,
+    ),
+  ).toEqual(['0px', '64px', '176px', '312px', '396px']);
   expect(desktopPage.querySelector('thead a[href="/contests/1/problems/0"]')).not.toBeNull();
   expect(desktopPage.querySelector('thead a[href="/contests/1/problems/9"]')).not.toBeNull();
+  expect(desktopPage.querySelector('tbody td.rank-problem-col.rank-cell-fb')).not.toBeNull();
 
   app?.unmount();
   root?.remove();
 
   // Mobile (375px < 768px): 0 frozen header columns, first & last problem links accessible
   const mobilePage = await mountRanking(false, wideRank, { viewportDesktop: false });
-  expect(mobilePage.querySelectorAll('thead th.p-datatable-frozen-column')).toHaveLength(0);
+  expect(mobilePage.querySelectorAll('thead th.rank-frozen-col')).toHaveLength(0);
   expect(mobilePage.querySelector('thead a[href="/contests/1/problems/0"]')).not.toBeNull();
   expect(mobilePage.querySelector('thead a[href="/contests/1/problems/9"]')).not.toBeNull();
 });
@@ -511,7 +523,7 @@ it('switches total penalty display between minutes and HH:MM and supports drag-t
   });
 
   // Drag-to-scroll on right-hand problem column scrolls container and suppresses trailing click
-  const scrollContainer = page.querySelector<HTMLElement>('.p-datatable-table-container');
+  const scrollContainer = page.querySelector<HTMLElement>('.rank-scroll-container');
   const problemCell = page.querySelector<HTMLElement>('tbody td.rank-problem-col');
   const problemLink = page.querySelector<HTMLAnchorElement>(
     'thead a[href="/contests/1/problems/0"]',
@@ -607,7 +619,7 @@ it('debounces search input by 150ms, clears immediately, cancels pending debounc
     );
 
     // High-frequency drag mousemove events within one frame coalesce into a single rAF write
-    const scrollContainer = page.querySelector<HTMLElement>('.p-datatable-table-container');
+    const scrollContainer = page.querySelector<HTMLElement>('.rank-scroll-container');
     const problemCell = page.querySelector<HTMLElement>('tbody td.rank-problem-col');
     if (!scrollContainer || !problemCell) throw new Error('Missing scroll elements');
     scrollContainer.scrollLeft = 0;
@@ -712,4 +724,287 @@ it('reuses prepared table snapshot on quiet refresh while still updating timesta
   );
   findButton(page, '刷新')?.click();
   await vi.waitFor(() => expect(page.textContent).toContain('选手一-更新'));
+});
+
+it('skips re-rendering unchanged rows via v-memo on locate highlight while updating changed rank, verdict, and manager links', async () => {
+  const placeholder = { render: () => null };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/contests/:contestId/rank', name: 'ContestRank', component: placeholder },
+      {
+        path: '/contests/:contestId/problems/:seq',
+        name: 'ContestProblem',
+        component: placeholder,
+      },
+      {
+        path: '/contests/:contestId/submissions',
+        name: 'ContestSubmissions',
+        component: placeholder,
+      },
+      { path: '/submissions/:submissionId', name: 'Submission', component: placeholder },
+    ],
+  });
+  await router.push('/contests/1/rank');
+
+  const problems: PreparedRankProblem[] = [
+    {
+      problemId: 101,
+      displaySeq: 0,
+      seqLabel: 'A',
+      title: 'Two Sum',
+      acCount: 2,
+      scoredCount: 3,
+      tooltip: 'Two Sum',
+      ariaLabel: '题目 A Two Sum',
+      route: { name: 'ContestProblem', params: { contestId: 1, seq: 0 } },
+    },
+  ];
+
+  const badgeReads = [vi.fn(), vi.fn(), vi.fn()];
+  function makeTrackedRow(
+    idx: number,
+    overrides?: Partial<{
+      rank: number;
+      tdSurfaceClass: string;
+      primaryText: string;
+      href: string;
+    }>,
+  ): PreparedRankRow {
+    const rankNum = overrides?.rank ?? idx + 1;
+    const row: PreparedRankRow = {
+      rank: rankNum,
+      user_id: 200 + idx,
+      username: `u${idx + 1}`,
+      nickname: `选手 ${idx + 1}`,
+      solved_count: 1,
+      total_penalty_mins: 15 + idx,
+      last_ac_at: null,
+      searchKey: `u${idx + 1}\0选手 ${idx + 1}`,
+      hasScored: true,
+      get rankBadgeClass() {
+        badgeReads[idx]?.();
+        return 'badge';
+      },
+      penaltyMinutesText: String(15 + idx),
+      penaltyHhmmText: `00:${String(15 + idx).padStart(2, '0')}`,
+      penaltyTooltip: '暂无 AC 记录',
+      submissionsRoute: {
+        name: 'ContestSubmissions',
+        params: { contestId: 1 },
+        query: { user_id: 200 + idx },
+      },
+      cells: [
+        {
+          attempts: 1,
+          isFirstBlood: overrides?.tdSurfaceClass === 'rank-cell-fb',
+          primaryText: overrides?.primaryText ?? '00:15',
+          triesText: '1 try',
+          tdSurfaceClass: overrides?.tdSurfaceClass ?? 'rank-cell-ac',
+          innerTextClass: 'text-emerald-700',
+          href: overrides?.href ?? `/submissions/${500 + idx}`,
+        },
+      ],
+    };
+    return row;
+  }
+
+  const rows = ref<PreparedRankRow[]>([makeTrackedRow(0), makeTrackedRow(1), makeTrackedRow(2)]);
+  const selectedRank = ref<number | undefined>(undefined);
+  const first = ref(0);
+  const rowsPerPage = ref(20);
+
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp({
+    render: () =>
+      h(RankingTable, {
+        contestId: 1,
+        rows: rows.value,
+        problems,
+        showUsername: false,
+        penaltyUnit: 'minutes',
+        isDesktop: true,
+        hasActiveFilter: false,
+        selfUserId: 201,
+        selectedRank: selectedRank.value,
+        first: first.value,
+        'onUpdate:first': (v: number) => {
+          first.value = v;
+        },
+        rowsPerPage: rowsPerPage.value,
+        'onUpdate:rowsPerPage': (v: number) => {
+          rowsPerPage.value = v;
+        },
+      }),
+  })
+    .use(router)
+    .use(PrimeVue);
+  app.mount(container);
+  await nextTick();
+
+  expect(badgeReads.map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1]);
+
+  // Highlighting rank #2 updates ONLY row 2; rows 1 and 3 are skipped by v-memo
+  selectedRank.value = 2;
+  await nextTick();
+  expect(badgeReads.map((fn) => fn.mock.calls.length)).toEqual([1, 2, 1]);
+  expect(container.querySelectorAll('tbody tr')[1]?.classList.contains('current-user-row')).toBe(
+    true,
+  );
+
+  // Clearing highlight updates ONLY row 2 again
+  selectedRank.value = undefined;
+  await nextTick();
+  expect(badgeReads.map((fn) => fn.mock.calls.length)).toEqual([1, 3, 1]);
+
+  // Updating row 2's rank, verdict (AC -> FB), and manager href renders immediately while skipping rows 1 & 3
+  rows.value = [
+    rows.value[0]!,
+    makeTrackedRow(1, {
+      rank: 9,
+      tdSurfaceClass: 'rank-cell-fb',
+      primaryText: '00:05',
+      href: '/submissions/999',
+    }),
+    rows.value[2]!,
+  ];
+  await nextTick();
+  expect(badgeReads.map((fn) => fn.mock.calls.length)).toEqual([1, 4, 1]);
+  const updatedTr = container.querySelectorAll('tbody tr')[1];
+  expect(updatedTr?.querySelector('td')?.textContent).toBe('9');
+  expect(updatedTr?.querySelector('td.rank-problem-col.rank-cell-fb')).not.toBeNull();
+  expect(updatedTr?.querySelector('td.rank-problem-col a')?.getAttribute('href')).toBe(
+    '/submissions/999',
+  );
+});
+
+it('clamps and syncs effectiveFirst when rows shrink or empty-then-grow and locates accurately after page-size change', async () => {
+  const placeholder = { render: () => null };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/contests/:contestId/rank', name: 'ContestRank', component: placeholder },
+      {
+        path: '/contests/:contestId/problems/:seq',
+        name: 'ContestProblem',
+        component: placeholder,
+      },
+      {
+        path: '/contests/:contestId/submissions',
+        name: 'ContestSubmissions',
+        component: placeholder,
+      },
+    ],
+  });
+  await router.push('/contests/1/rank');
+
+  const makeRows = (count: number): PreparedRankRow[] =>
+    Array.from({ length: count }, (_, idx) => ({
+      rank: idx + 1,
+      user_id: 300 + idx,
+      username: `u${idx + 1}`,
+      nickname: `选手 ${idx + 1}`,
+      solved_count: 0,
+      total_penalty_mins: 0,
+      last_ac_at: null,
+      searchKey: `u${idx + 1}\0选手 ${idx + 1}`,
+      hasScored: false,
+      rankBadgeClass: 'badge',
+      penaltyMinutesText: '0',
+      penaltyHhmmText: '00:00',
+      penaltyTooltip: '暂无 AC 记录',
+      submissionsRoute: undefined,
+      cells: [],
+    }));
+
+  const rows = ref<PreparedRankRow[]>(makeRows(25));
+  const first = ref(20); // page 2 of 20/page
+  const rowsPerPage = ref(20);
+
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp({
+    render: () =>
+      h(RankingTable, {
+        contestId: 1,
+        rows: rows.value,
+        problems: [],
+        showUsername: false,
+        penaltyUnit: 'minutes',
+        isDesktop: true,
+        hasActiveFilter: false,
+        first: first.value,
+        'onUpdate:first': (v: number) => {
+          first.value = v;
+        },
+        rowsPerPage: rowsPerPage.value,
+        'onUpdate:rowsPerPage': (v: number) => {
+          rowsPerPage.value = v;
+        },
+      }),
+  })
+    .use(router)
+    .use(PrimeVue);
+  app.mount(container);
+  await nextTick();
+  expect(container.querySelectorAll('tbody tr')).toHaveLength(5);
+  expect(container.querySelector('tbody td')?.textContent).toBe('21');
+
+  // Shrink from last page to single page (10 rows) -> first clamps and syncs back to 0
+  rows.value = makeRows(10);
+  await nextTick();
+  expect(first.value).toBe(0);
+  expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
+  expect(container.querySelector('tbody td')?.textContent).toBe('1');
+
+  // Go to page 2 (first=10, pageSize=10), empty rows to 0 -> first clamps to 0, then grow back to 25 -> stays on page 1
+  rowsPerPage.value = 10;
+  rows.value = makeRows(25);
+  first.value = 20;
+  await nextTick();
+  expect(container.querySelector('tbody td')?.textContent).toBe('21');
+
+  rows.value = [];
+  await nextTick();
+  expect(first.value).toBe(0);
+  expect(container.textContent).toContain('暂无排行数据');
+
+  rows.value = makeRows(25);
+  await nextTick();
+  expect(first.value).toBe(0);
+  expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
+  expect(container.querySelector('tbody td')?.textContent).toBe('1');
+
+  // Full RankingComponent locate after changing page size to 10 (self is rank #15 -> page 2, rows 11..20)
+  app.unmount();
+  container.remove();
+
+  const page = await mountRanking(false, rank, {
+    selfUser: { id: 24, username: 'user-15', nickname: '姓名 15' },
+  });
+  // Switch rows per page from 20 -> 10 using Paginator dropdown
+  const rppDropdown = page.querySelector<HTMLElement>('.p-paginator .p-paginator-rpp-dropdown');
+  expect(rppDropdown).not.toBeNull();
+  rppDropdown?.click();
+  const opt = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (el) => el.textContent?.trim() === '10',
+    );
+    expect(found).toBeDefined();
+    return found!;
+  });
+  opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  opt.click();
+  await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(10));
+
+  findButton(page, '定位到我')?.click();
+  await vi.waitFor(() => {
+    expect(page.querySelector('tbody td')?.textContent).toBe('11');
+    expect(page.querySelector('tbody tr.self-user-row.current-user-row')?.textContent).toContain(
+      '姓名 15',
+    );
+  });
 });
