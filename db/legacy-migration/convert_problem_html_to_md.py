@@ -2,21 +2,27 @@
 """Atomic, idempotent HTML-to-Markdown converter for legacy Rhenium problems.
 
 Legacy DOJ stored problem statements (`description`, `input_desc`, `output_desc`,
-`hint`) in HTML for problems with `id <= 2501` and in Markdown for `id > 2501`.
-Rhenium's frontend renders problem statements with `markdown-it` (`html: false`)
-plus KaTeX (`$...$` / `$$...$$`), so raw HTML tags would otherwise display as
-escaped literal text.
+`hint`) in HTML for problems with `id <= 2501` and mostly in Markdown for
+`id > 2501` (though some newer problems still contain pasted rich-text / KaTeX
+HTML). Rhenium's frontend renders problem statements with `markdown-it`
+(`html: false`) plus KaTeX (`$...$` / `$$...$$`), so raw HTML tags would
+otherwise display as escaped literal text.
 
 This script converts HTML in `problem.(description, input_desc, output_desc, hint)`
-for `id <= --max-id` (default: 2501) into clean Markdown compatible with
-Rhenium's renderer:
+into clean Markdown compatible with Rhenium's renderer:
   - Headings, paragraphs, line breaks, bold/italic/strikethrough, blockquotes,
     horizontal rules, links, images, ordered/unordered lists (including nested),
     code spans, fenced code blocks, and GFM tables.
   - `<sup>` / `<sub>` converted to KaTeX `$^{...}$` / `$_{...}$` (since
     `html: false` disallows raw `<sup>`/`<sub>` tags).
-  - HTML entities decoded (`&nbsp;` -> space, `&lt;`, `&gt;`, `&le;`, etc.).
-  - Unknown angle-bracket expressions (e.g. `<T>`, `a<b`) are preserved verbatim.
+  - Copied KaTeX HTML (`<span class="katex-mathml">` / `<math>`) deduplicated.
+  - HTML entities decoded (`&nbsp;` -> space, `&lt;`, `&gt;`, `&le;`, `&#44;`, etc.).
+  - Optional `--markdown-safe` mode preserves Markdown fenced code blocks,
+    inline code spans, headings, lists, and line breaks for mixed HTML+Markdown
+    problems (`id > 2501`).
+  - Optional `--backup-file` / `--restore-backup` for one-step rollback, plus
+    automatic `cache_epoch` (`problem_display`, `contest_problem_proj`) bumps
+    in the same transaction.
   - Idempotent: rows without HTML tags or entities are skipped.
   - Zero extra dependencies beyond `psycopg` (uses Python stdlib `html.parser`).
 """
@@ -25,16 +31,13 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import os
 import re
 import sys
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
-
-try:
-    import psycopg
-except ImportError as exc:
-    sys.exit(f"Missing dependency 'psycopg': {exc}. Run: pip install -r db/legacy-migration/requirements.txt")
 
 
 KNOWN_HTML_TAGS: frozenset[str] = frozenset(
@@ -46,6 +49,7 @@ KNOWN_HTML_TAGS: frozenset[str] = frozenset(
         "meta",
         "style",
         "script",
+        "math",
         "p",
         "br",
         "hr",
@@ -110,7 +114,7 @@ KNOWN_HTML_TAGS: frozenset[str] = frozenset(
     }
 )
 
-SKIP_CONTENT_TAGS: frozenset[str] = frozenset({"script", "style", "head", "title"})
+SKIP_CONTENT_TAGS: frozenset[str] = frozenset({"script", "style", "head", "title", "math"})
 VOID_TAGS: frozenset[str] = frozenset({"br", "hr", "img", "meta", "col"})
 BLOCK_CONTAINER_TAGS: frozenset[str] = frozenset(
     {"p", "div", "center", "section", "article", "header", "footer", "main", "aside", "figure", "figcaption"}
@@ -126,6 +130,12 @@ HTML_ENTITY_DETECT_RE = re.compile(
 )
 LANG_CLASS_RE = re.compile(r"(?:language|lang)-([a-zA-Z0-9_+#.-]+)")
 
+# Matches fenced Markdown code blocks (``` or ~~~) or inline code spans (`...`).
+_MD_PROTECTED_RE = re.compile(
+    r"(?P<fence>(?:^|\n)[ \t]{0,3}(?P<fmark>`{3,}|~{3,})[^\n]*\n[\s\S]*?\n[ \t]{0,3}(?P=fmark)[ \t]*(?=\n|$))"
+    r"|(?P<inline>(?P<imark>`+)(?!`)(?:(?!(?P=imark))[\s\S])+?(?P=imark)(?!`))",
+)
+
 
 def looks_like_html(text: str) -> bool:
     """Return True if text contains recognizable HTML tags or HTML entities."""
@@ -135,6 +145,18 @@ def looks_like_html(text: str) -> bool:
 def _collapse_inline_ws(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
     return re.sub(r"[ \t\n]+", " ", text)
+
+
+def _normalize_preserve_newlines(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
+    # Collapse repeated horizontal whitespace within lines while preserving indentation and newlines.
+    out_lines: list[str] = []
+    for line in text.split("\n"):
+        leading_len = len(line) - len(line.lstrip(" \t"))
+        leading = line[:leading_len]
+        rest = re.sub(r"[ \t]+", " ", line[leading_len:])
+        out_lines.append(leading + rest)
+    return "\n".join(out_lines)
 
 
 def _wrap_inline_code(text: str) -> str:
@@ -177,19 +199,22 @@ def _clean_markdown(text: str) -> str:
 class _HtmlToMarkdownParser(HTMLParser):
     """Stateful HTML -> Markdown converter tailored for OJ problem statements."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, preserve_newlines: bool = False) -> None:
         super().__init__(convert_charrefs=False)
+        self._preserve_newlines = preserve_newlines
         self._buf_stack: list[list[str]] = [[]]
-        self._skip_depth: int = 0
+        self._skip_tags: list[str] = []
         self._pre_depth: int = 0
         self._code_lang: str = ""
         self._list_stack: list[dict[str, Any]] = []
         self._link_href_stack: list[str] = []
         self._table_stack: list[dict[str, Any]] = []
+        self._just_emitted_br: bool = False
 
     def _emit(self, text: str) -> None:
         if text:
             self._buf_stack[-1].append(text)
+            self._just_emitted_br = False
 
     def _push_buf(self) -> None:
         self._buf_stack.append([])
@@ -224,10 +249,16 @@ class _HtmlToMarkdownParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
-        if t in SKIP_CONTENT_TAGS:
-            self._skip_depth += 1
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        classes = set(attr_map.get("class", "").split())
+
+        if self._skip_tags:
+            if t not in VOID_TAGS and t == self._skip_tags[-1]:
+                self._skip_tags.append(t)
             return
-        if self._skip_depth > 0:
+
+        if t in SKIP_CONTENT_TAGS or (t == "span" and "katex-mathml" in classes):
+            self._skip_tags.append(t)
             return
 
         if t not in KNOWN_HTML_TAGS:
@@ -235,8 +266,6 @@ class _HtmlToMarkdownParser(HTMLParser):
             if raw:
                 self._emit(raw)
             return
-
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
 
         if t in ("h1", "h2", "h3", "h4", "h5", "h6"):
             self._ensure_blank_line()
@@ -251,7 +280,8 @@ class _HtmlToMarkdownParser(HTMLParser):
             elif self._pre_depth > 0:
                 self._emit("\n")
             else:
-                self._emit("  \n")
+                self._buf_stack[-1].append("  \n")
+                self._just_emitted_br = True
         elif t == "hr":
             self._ensure_blank_line()
             self._emit("---\n\n")
@@ -309,11 +339,9 @@ class _HtmlToMarkdownParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
-        if t in SKIP_CONTENT_TAGS:
-            if self._skip_depth > 0:
-                self._skip_depth -= 1
-            return
-        if self._skip_depth > 0:
+        if self._skip_tags:
+            if t == self._skip_tags[-1]:
+                self._skip_tags.pop()
             return
 
         if t not in KNOWN_HTML_TAGS:
@@ -446,15 +474,26 @@ class _HtmlToMarkdownParser(HTMLParser):
                     self._emit("\n".join(md_lines) + "\n\n")
 
     def handle_data(self, data: str) -> None:
-        if self._skip_depth > 0 or not data:
+        if self._skip_tags or not data:
             return
         if self._pre_depth > 0:
             self._emit(data.replace("\r\n", "\n").replace("\r", "\n"))
+        elif self._preserve_newlines:
+            normalized = _normalize_preserve_newlines(data)
+            if self._just_emitted_br:
+                if normalized.startswith("\n"):
+                    normalized = normalized[1:]
+                elif normalized.startswith(" "):
+                    normalized = normalized.lstrip(" ")
+            self._emit(normalized)
         else:
-            self._emit(_collapse_inline_ws(data))
+            normalized = _collapse_inline_ws(data)
+            if self._just_emitted_br and normalized.startswith(" "):
+                normalized = normalized.lstrip(" ")
+            self._emit(normalized)
 
     def handle_entityref(self, name: str) -> None:
-        if self._skip_depth > 0:
+        if self._skip_tags:
             return
         decoded = html.unescape(f"&{name};")
         if decoded == "\u00a0":
@@ -462,7 +501,7 @@ class _HtmlToMarkdownParser(HTMLParser):
         self._emit(decoded)
 
     def handle_charref(self, name: str) -> None:
-        if self._skip_depth > 0:
+        if self._skip_tags:
             return
         decoded = html.unescape(f"&#{name};")
         if decoded == "\u00a0":
@@ -479,13 +518,60 @@ class _HtmlToMarkdownParser(HTMLParser):
         return _clean_markdown("".join(self._buf_stack[0]))
 
 
-def html_to_markdown(raw: str | None) -> tuple[str | None, bool]:
+def _convert_markdown_safe(raw: str) -> tuple[str, bool]:
+    """Convert HTML/entities outside Markdown code fences and inline code spans while preserving newlines."""
+    parts: list[tuple[bool, str]] = []
+    cursor = 0
+    for match in _MD_PROTECTED_RE.finditer(raw):
+        start, end = match.span()
+        if start > cursor:
+            parts.append((False, raw[cursor:start]))
+        parts.append((True, raw[start:end]))
+        cursor = end
+    if cursor < len(raw):
+        parts.append((False, raw[cursor:]))
+
+    if not any(not is_code and looks_like_html(chunk) for is_code, chunk in parts):
+        return raw, False
+
+    out_chunks: list[str] = []
+    for idx, (is_code, chunk) in enumerate(parts):
+        if is_code or not looks_like_html(chunk):
+            out_chunks.append(chunk)
+            continue
+        leading_nl = len(chunk) - len(chunk.lstrip("\n"))
+        trailing_nl = len(chunk) - len(chunk.rstrip("\n"))
+        has_prev_code = idx > 0 and parts[idx - 1][0]
+        has_next_code = idx + 1 < len(parts) and parts[idx + 1][0]
+        leading_sp = " " if (has_prev_code and not leading_nl and chunk[:1] in (" ", "\t")) else ""
+        trailing_sp = " " if (has_next_code and not trailing_nl and chunk[-1:] in (" ", "\t")) else ""
+        parser = _HtmlToMarkdownParser(preserve_newlines=True)
+        parser.feed(chunk)
+        parser.close()
+        converted = parser.get_markdown()
+        prefix = ("\n" * min(leading_nl, 2)) if leading_nl else leading_sp
+        suffix = ("\n" * min(trailing_nl, 2)) if trailing_nl else trailing_sp
+        out_chunks.append(f"{prefix}{converted}{suffix}" if converted else (prefix or suffix))
+
+    combined = _clean_markdown("".join(out_chunks))
+    if combined == raw:
+        return raw, False
+    return combined, True
+
+
+def html_to_markdown(raw: str | None, *, preserve_markdown: bool = False) -> tuple[str | None, bool]:
     """Convert an HTML fragment to Markdown if it contains HTML tags/entities.
+
+    When `preserve_markdown=True`, Markdown fenced code blocks, inline code spans,
+    lists, headings, and line breaks are preserved while HTML tags/KaTeX spans/entities
+    outside code blocks are cleaned.
 
     Returns (result, changed).
     """
     if raw is None or not raw.strip():
         return raw, False
+    if preserve_markdown:
+        return _convert_markdown_safe(raw)
     if not looks_like_html(raw):
         return raw, False
 
@@ -498,9 +584,61 @@ def html_to_markdown(raw: str | None) -> tuple[str | None, bool]:
     return converted, True
 
 
+def _parse_problem_ids(raw: str | None) -> list[int] | None:
+    if not raw:
+        return None
+    ids: list[int] = []
+    for piece in raw.split(","):
+        piece = piece.strip()
+        if not piece:
+            continue
+        ids.append(int(piece))
+    return sorted(set(ids)) or None
+
+
+def _bump_problem_cache_epochs(cur: Any, problem_ids: list[int]) -> tuple[int, int]:
+    """Bump cache_epoch for modified problems and any contests referencing them."""
+    if not problem_ids:
+        return 0, 0
+    cur.execute("SELECT to_regclass('public.cache_epoch')")
+    if cur.fetchone()[0] is None:
+        return 0, 0
+
+    cur.executemany(
+        """
+        INSERT INTO public.cache_epoch (scope, entity_id)
+        VALUES ('problem_display', %s)
+        ON CONFLICT (scope, entity_id) DO UPDATE
+        SET version = cache_epoch.version + 1, updated_at = NOW()
+        """,
+        [(pid,) for pid in problem_ids],
+    )
+
+    contest_count = 0
+    cur.execute("SELECT to_regclass('public.contest_problem')")
+    if cur.fetchone()[0] is not None:
+        cur.execute(
+            "SELECT DISTINCT contest_id FROM public.contest_problem WHERE problem_id = ANY(%s)",
+            (problem_ids,),
+        )
+        contest_ids = [int(row[0]) for row in cur.fetchall()]
+        if contest_ids:
+            cur.executemany(
+                """
+                INSERT INTO public.cache_epoch (scope, entity_id)
+                VALUES ('contest_problem_proj', %s)
+                ON CONFLICT (scope, entity_id) DO UPDATE
+                SET version = cache_epoch.version + 1, updated_at = NOW()
+                """,
+                [(cid,) for cid in contest_ids],
+            )
+            contest_count = len(contest_ids)
+    return len(problem_ids), contest_count
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="Convert legacy HTML problem statements (id <= max-id) to Markdown in PostgreSQL"
+        description="Convert legacy HTML problem statements to Markdown in PostgreSQL"
     )
     p.add_argument(
         "--pg-dsn",
@@ -508,16 +646,42 @@ def parse_args() -> argparse.Namespace:
         help="PostgreSQL connection URI",
     )
     p.add_argument(
+        "--min-id",
+        type=int,
+        default=None,
+        help="Minimum problem.id (inclusive) to scan (e.g. 2502 for post-legacy problems)",
+    )
+    p.add_argument(
         "--max-id",
         type=int,
-        default=2501,
-        help="Maximum problem.id (inclusive) to scan for HTML content (default: 2501)",
+        default=None,
+        help="Maximum problem.id (inclusive) to scan (default: 2501 when --min-id/--problem-id/--problem-ids are omitted)",
     )
     p.add_argument(
         "--problem-id",
         type=int,
         default=None,
-        help="Optional single problem.id to inspect/convert (overrides --max-id)",
+        help="Optional single problem.id to inspect/convert (overrides --min-id/--max-id)",
+    )
+    p.add_argument(
+        "--problem-ids",
+        default=None,
+        help="Optional comma-separated problem IDs to inspect/convert (e.g. 2543,2547,2582)",
+    )
+    p.add_argument(
+        "--markdown-safe",
+        action="store_true",
+        help="Preserve Markdown code fences, inline code, lists, and line breaks when cleaning mixed HTML+Markdown",
+    )
+    p.add_argument(
+        "--backup-file",
+        default=None,
+        help="Write a JSON backup of original problem rows before applying updates",
+    )
+    p.add_argument(
+        "--restore-backup",
+        default=None,
+        help="Restore original problem rows from a previously saved --backup-file JSON and bump cache_epoch",
     )
     p.add_argument(
         "--dry-run",
@@ -528,41 +692,92 @@ def parse_args() -> argparse.Namespace:
         "--sample-preview",
         type=int,
         default=5,
-        help="Maximum number of converted fields to preview (default: 5)",
+        help="Maximum number of converted fields to preview (default: 5; use 0 for none or a larger number for all)",
     )
     return p.parse_args()
 
 
 def main() -> int:
+    try:
+        import psycopg
+    except ImportError as exc:
+        sys.exit(
+            f"Missing dependency 'psycopg': {exc}. Run: pip install -r db/legacy-migration/requirements.txt"
+        )
+
     args = parse_args()
-    mode = "DRY-RUN" if args.dry_run else "APPLY"
     columns = ["description", "input_desc", "output_desc", "hint"]
-
-    scope_desc = f"id = {args.problem_id}" if args.problem_id is not None else f"id <= {args.max_id}"
-    print(f"=== Rhenium Problem HTML -> Markdown Converter ({mode}) ===")
-    print(f"Scope  : problem WHERE {scope_desc}")
-    print(f"Columns: {', '.join(columns)}\n")
-
     col_sql = ", ".join(columns)
     set_sql = ", ".join(f"{c} = %s" for c in columns)
+
+    if args.restore_backup:
+        backup_path = Path(args.restore_backup)
+        payload = json.loads(backup_path.read_text(encoding="utf-8"))
+        rows = payload.get("problems", [])
+        if not rows:
+            print(f"No problems found in backup file: {backup_path}")
+            return 0
+        with psycopg.connect(args.pg_dsn, autocommit=False) as conn:
+            with conn.cursor() as cur:
+                restores = [
+                    (r.get("description"), r.get("input_desc"), r.get("output_desc"), r.get("hint"), int(r["id"]))
+                    for r in rows
+                ]
+                pids = [int(r["id"]) for r in rows]
+                if args.dry_run:
+                    conn.rollback()
+                    print(f"[dry-run] Would restore {len(restores)} problem(s) from {backup_path}.")
+                    return 0
+                cur.executemany(f"UPDATE problem SET {set_sql} WHERE id = %s", restores)
+                p_epochs, c_epochs = _bump_problem_cache_epochs(cur, pids)
+                conn.commit()
+                print(
+                    f"Restored {len(restores)} problem(s) from {backup_path}; "
+                    f"bumped cache_epoch ({p_epochs} problem_display, {c_epochs} contest_problem_proj)."
+                )
+        return 0
+
+    mode = "DRY-RUN" if args.dry_run else "APPLY"
+    explicit_ids = _parse_problem_ids(args.problem_ids)
+    if args.problem_id is not None:
+        where_sql = "id = %s"
+        where_params: tuple[Any, ...] = (args.problem_id,)
+        scope_desc = f"id = {args.problem_id}"
+    elif explicit_ids:
+        where_sql = "id = ANY(%s)"
+        where_params = (explicit_ids,)
+        scope_desc = f"id IN ({', '.join(str(i) for i in explicit_ids)})"
+    elif args.min_id is not None and args.max_id is not None:
+        where_sql = "id >= %s AND id <= %s"
+        where_params = (args.min_id, args.max_id)
+        scope_desc = f"{args.min_id} <= id <= {args.max_id}"
+    elif args.min_id is not None:
+        where_sql = "id >= %s"
+        where_params = (args.min_id,)
+        scope_desc = f"id >= {args.min_id}"
+    else:
+        max_id = 2501 if args.max_id is None else args.max_id
+        where_sql = "id <= %s"
+        where_params = (max_id,)
+        scope_desc = f"id <= {max_id}"
+
+    print(f"=== Rhenium Problem HTML -> Markdown Converter ({mode}) ===")
+    print(f"Scope  : problem WHERE {scope_desc}")
+    print(f"Mode   : {'markdown-safe' if args.markdown_safe else 'legacy-html'}")
+    print(f"Columns: {', '.join(columns)}\n")
 
     total_scanned = 0
     col_changed_counts = {c: 0 for c in columns}
     updates: list[tuple[Any, ...]] = []
+    backup_rows: list[dict[str, Any]] = []
     previews: list[tuple[int, str, str, str]] = []
 
     with psycopg.connect(args.pg_dsn, autocommit=False) as conn:
         with conn.cursor() as cur:
-            if args.problem_id is not None:
-                cur.execute(
-                    f"SELECT id, {col_sql} FROM problem WHERE id = %s ORDER BY id ASC",
-                    (args.problem_id,),
-                )
-            else:
-                cur.execute(
-                    f"SELECT id, {col_sql} FROM problem WHERE id <= %s ORDER BY id ASC",
-                    (args.max_id,),
-                )
+            cur.execute(
+                f"SELECT id, {col_sql} FROM problem WHERE {where_sql} ORDER BY id ASC",
+                where_params,
+            )
 
             for row in cur.fetchall():
                 total_scanned += 1
@@ -572,7 +787,9 @@ def main() -> int:
                 row_changed = False
 
                 for col_name, old_val in zip(columns, values):
-                    new_val, changed = html_to_markdown(old_val)
+                    new_val, changed = html_to_markdown(
+                        old_val, preserve_markdown=args.markdown_safe
+                    )
                     new_values.append(new_val)
                     if changed:
                         row_changed = True
@@ -582,6 +799,15 @@ def main() -> int:
 
                 if row_changed:
                     updates.append((*new_values, pid))
+                    backup_rows.append(
+                        {
+                            "id": pid,
+                            "description": values[0],
+                            "input_desc": values[1],
+                            "output_desc": values[2],
+                            "hint": values[3],
+                        }
+                    )
 
             if previews:
                 print(f"Sample previews (showing {len(previews)} field conversion(s)):")
@@ -606,15 +832,28 @@ def main() -> int:
                 )
             else:
                 if updates:
+                    if args.backup_file:
+                        backup_path = Path(args.backup_file)
+                        backup_path.parent.mkdir(parents=True, exist_ok=True)
+                        backup_path.write_text(
+                            json.dumps({"problems": backup_rows}, ensure_ascii=False, indent=2),
+                            encoding="utf-8",
+                        )
+                        print(f"Saved backup of {len(backup_rows)} problem(s) to {backup_path}")
                     cur.executemany(
                         f"UPDATE problem SET {set_sql} WHERE id = %s",
                         updates,
                     )
-                conn.commit()
-                print(
-                    f"Scanned {total_scanned} problem(s); "
-                    f"committed updates for {len(updates)} row(s)."
-                )
+                    pids = [int(item[-1]) for item in updates]
+                    p_epochs, c_epochs = _bump_problem_cache_epochs(cur, pids)
+                    conn.commit()
+                    print(
+                        f"Scanned {total_scanned} problem(s); committed updates for {len(updates)} row(s); "
+                        f"bumped cache_epoch ({p_epochs} problem_display, {c_epochs} contest_problem_proj)."
+                    )
+                else:
+                    conn.rollback()
+                    print(f"Scanned {total_scanned} problem(s); no rows needed conversion.")
 
     return 0
 
