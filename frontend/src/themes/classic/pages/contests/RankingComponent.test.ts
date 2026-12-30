@@ -1,6 +1,6 @@
 import ToastService from 'primevue/toastservice';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { createApp, type App } from 'vue';
+import { createApp, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PrimeVue from 'primevue/config';
 import { utils, writeFileXLSX, type WorkBook } from 'xlsx';
@@ -553,4 +553,163 @@ it('switches total penalty display between minutes and HH:MM and supports drag-t
   window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   problemLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   expect(linkClickSpy).toHaveBeenCalledTimes(1);
+});
+
+it('debounces search input by 150ms, clears immediately, cancels pending debounce on locate, and coalesces high-frequency drag moves via rAF', async () => {
+  vi.useFakeTimers();
+  const rafQueue: FrameRequestCallback[] = [];
+  const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  });
+  const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+  try {
+    const page = await mountRanking(true, rank, {
+      selfUser: { id: 31, username: 'user-22', nickname: '姓名 22' },
+    });
+
+    // Manager problem cells use native target="_blank" links with resolved hrefs
+    const waLink = page.querySelector<HTMLAnchorElement>(
+      'tbody td.rank-problem-col a[target="_blank"][rel="noopener"]',
+    );
+    expect(waLink?.getAttribute('href')).toBe('/contests/1/submissions?user_id=11&problem_id=1');
+
+    // Typing search query does not filter before 150ms debounce elapses
+    const searchInput = page.querySelector<HTMLInputElement>(
+      'input[aria-label="搜索用户名或姓名"]',
+    );
+    if (!searchInput) throw new Error('Missing search input');
+    searchInput.value = 'user-2';
+    searchInput.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(page.querySelectorAll('tbody tr')).toHaveLength(20);
+
+    // After 150ms debounce, table filters cleanly
+    await vi.advanceTimersByTimeAsync(50);
+    expect(page.querySelectorAll('tbody tr')).toHaveLength(4);
+
+    // Clearing input back to empty applies immediately without waiting 150ms
+    searchInput.value = '';
+    searchInput.dispatchEvent(new Event('input'));
+    await Promise.resolve();
+    await vi.waitFor(() => expect(page.querySelectorAll('tbody tr')).toHaveLength(20));
+
+    // Typing a query that hides self and clicking "定位到我" before 150ms cancels pending debounce
+    searchInput.value = 'user-1';
+    searchInput.dispatchEvent(new Event('input'));
+    await nextTick();
+    findButton(page, '定位到我')?.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(searchInput.value).toBe('');
+    expect(page.querySelector('tbody tr.self-user-row.current-user-row')?.textContent).toContain(
+      '姓名 22',
+    );
+
+    // High-frequency drag mousemove events within one frame coalesce into a single rAF write
+    const scrollContainer = page.querySelector<HTMLElement>('.p-datatable-table-container');
+    const problemCell = page.querySelector<HTMLElement>('tbody td.rank-problem-col');
+    if (!scrollContainer || !problemCell) throw new Error('Missing scroll elements');
+    scrollContainer.scrollLeft = 0;
+
+    problemCell.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 300 }),
+    );
+    // Leading edge writes immediately and arms 1 rAF
+    window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 250 }));
+    expect(scrollContainer.scrollLeft).toBe(50);
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+
+    // Subsequent moves within same frame are buffered without writing scrollLeft
+    window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 220 }));
+    window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 180 }));
+    expect(scrollContainer.scrollLeft).toBe(50);
+
+    // Flushing rAF applies the latest buffered scrollLeft once and re-arms
+    rafQueue.shift()?.(16);
+    expect(scrollContainer.scrollLeft).toBe(120);
+
+    // Move again and release mouseup mid-frame -> final scrollLeft flushed and rAF cancelled
+    window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 150 }));
+    expect(scrollContainer.scrollLeft).toBe(120);
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(scrollContainer.scrollLeft).toBe(150);
+    expect(cancelRafSpy).toHaveBeenCalled();
+  } finally {
+    rafSpy.mockRestore();
+    cancelRafSpy.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it('reuses prepared table snapshot on quiet refresh while still updating timestamp and applying real score changes', async () => {
+  const initial: Rank = {
+    cached_at: '2026-01-03T12:00:00Z',
+    server_time: '2026-01-03T12:00:00Z',
+    cache_expires_at: '2026-01-03T12:00:00Z',
+    problems: [{ display_seq: 0, problem_id: 1, title: 'First' }],
+    rows: [
+      {
+        user_id: 10,
+        username: 'user-1',
+        nickname: '选手一',
+        solved_count: 1,
+        total_penalty_mins: 15,
+        problems: [
+          {
+            is_solved: true,
+            is_first_blood: true,
+            wrong_tries: 0,
+            solved_time_mins: 15,
+            solved_submission_id: 777,
+          },
+        ],
+      },
+    ],
+  };
+
+  const page = await mountRanking(true, initial);
+  const solvedLink = page.querySelector<HTMLAnchorElement>(
+    'tbody td.rank-problem-col a[target="_blank"][rel="noopener"]',
+  );
+  expect(solvedLink?.getAttribute('href')).toBe('/submissions/777');
+
+  // Switch to manual refresh mode so we can trigger deterministic reloads
+  page.querySelector<HTMLInputElement>('#contest-rank-auto-refresh')?.click();
+  await vi.waitFor(() => expect(findButton(page, '刷新')).toBeDefined());
+
+  const initialRowEl = page.querySelector('tbody tr');
+  const quietNext: Rank = {
+    ...initial,
+    cached_at: '2026-01-03T12:00:05Z',
+    server_time: '2026-01-03T12:00:05Z',
+    cache_expires_at: '2026-01-03T12:00:05Z',
+    rows: initial.rows.map((r) => ({ ...r, problems: r.problems.map((c) => ({ ...c })) })),
+  };
+  fetchResponse.mockResolvedValueOnce(
+    Response.json({ code: 'OK', message: 'success', trace_id: 'test', data: quietNext }),
+  );
+  findButton(page, '刷新')?.click();
+  await vi.waitFor(() => {
+    expect(fetchResponse).toHaveBeenCalledTimes(2);
+    expect(page.querySelector('[title="缓存时间：2026-01-03T12:00:05Z"]')).not.toBeNull();
+  });
+  expect(page.querySelector('tbody tr')).toBe(initialRowEl);
+
+  // When a score actually changes, table reflects it immediately
+  const updatedNext: Rank = {
+    ...quietNext,
+    cached_at: '2026-01-03T12:00:10Z',
+    rows: [
+      {
+        ...initial.rows[0]!,
+        nickname: '选手一-更新',
+      },
+    ],
+  };
+  fetchResponse.mockResolvedValueOnce(
+    Response.json({ code: 'OK', message: 'success', trace_id: 'test', data: updatedNext }),
+  );
+  findButton(page, '刷新')?.click();
+  await vi.waitFor(() => expect(page.textContent).toContain('选手一-更新'));
 });

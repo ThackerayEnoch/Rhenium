@@ -8,6 +8,7 @@ import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
 import { createAuthSession } from '@/features/auth/session';
 import type { Contest } from '@/features/contests/api';
+import ContestScheduleBanner from './ContestScheduleBanner.vue';
 import HomeworkDetail from './homeworkDetail.vue';
 import ProblemsComponent from './ProblemsComponent.vue';
 import RankingComponent from './RankingComponent.vue';
@@ -458,4 +459,183 @@ it('shows the formatted last update of the contest in the overview', async () =>
     (element) => element.textContent === '最近更新',
   );
   expect(label?.nextElementSibling?.textContent).toBe('2026-12-20 12:34:56');
+});
+
+it('stops the contest banner clock immediately for ended contests and emits phaseBoundary once when a running contest ends', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-19T09:59:58Z') });
+  const endedContest: Contest = {
+    id: 1,
+    title: '已结束比赛',
+    creator_id: 5,
+    creator_username: 'alice',
+    creator_nickname: 'Alice',
+    access_mode: 'public',
+    phase: 'ended',
+    start_time: '2026-12-19T08:00:00Z',
+    end_time: '2026-12-19T10:00:00Z',
+    server_time: '2026-12-21T12:00:00Z',
+    updated_at: '2026-12-20T12:34:56Z',
+    can_edit_core: false,
+    can_manage: false,
+    can_join: false,
+    is_registered: true,
+    is_visible: true,
+    has_password: false,
+    participant_count: 1,
+    problem_count: 1,
+    solved_count: 1,
+    code_share: false,
+    open_case_result: false,
+    languages: [],
+  };
+
+  const endedPage = await mountContest('/contests/1/rank', () =>
+    h(ContestScheduleBanner, { contest: endedContest, phase: 'ended' }),
+  );
+  expect(endedPage.textContent).toContain('已结束比赛');
+  expect(vi.getTimerCount()).toBe(0);
+  unmount();
+
+  const onPhaseBoundary = vi.fn();
+  const runningContest: Contest = {
+    ...endedContest,
+    title: '即将结束比赛',
+    phase: 'running',
+    server_time: '2026-12-19T09:59:58Z',
+  };
+  const runningPage = await mountContest('/contests/1/rank', () =>
+    h(ContestScheduleBanner, {
+      contest: runningContest,
+      phase: 'running',
+      onPhaseBoundary,
+    }),
+  );
+  expect(runningPage.textContent).toContain('即将结束比赛');
+  expect(vi.getTimerCount()).toBe(1);
+
+  await vi.advanceTimersByTimeAsync(2000);
+  await nextTick();
+  expect(onPhaseBoundary).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('tracks changing cooldown windows on consecutive same-contest refreshes without reading stale timestamps while reusing table rows', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-20T10:00:00.000Z') });
+  const makeSameRowsRank = (
+    serverTime: string,
+    cacheExpiresAt: string,
+    cachedAt: string,
+  ): components['schemas']['ContestRankDto'] => ({
+    cached_at: cachedAt,
+    server_time: serverTime,
+    cache_expires_at: cacheExpiresAt,
+    problems: [{ display_seq: 0, problem_id: 1, title: 'A+B' }],
+    rows: [
+      {
+        user_id: 5,
+        username: 'alice',
+        nickname: 'Alice',
+        problems: [{ is_solved: true, is_first_blood: true, wrong_tries: 0, solved_time_mins: 10 }],
+        solved_count: 1,
+        total_penalty_mins: 10,
+      },
+    ],
+  });
+
+  fetchResponse
+    // 1) Initial 2s cooldown
+    .mockResolvedValueOnce(
+      response(
+        makeSameRowsRank(
+          '2026-12-20T10:00:00.000Z',
+          '2026-12-20T10:00:02.000Z',
+          '2026-12-20T10:00:00.000Z',
+        ),
+      ),
+    )
+    // 2) Auto-refresh receives 5s cooldown with identical scoreboard rows
+    .mockResolvedValueOnce(
+      response(
+        makeSameRowsRank(
+          '2026-12-20T10:00:02.000Z',
+          '2026-12-20T10:00:07.000Z',
+          '2026-12-20T10:00:02.000Z',
+        ),
+      ),
+    )
+    // 3) Auto-refresh receives 0s cooldown (expired)
+    .mockResolvedValueOnce(
+      response(
+        makeSameRowsRank(
+          '2026-12-20T10:00:07.000Z',
+          '2026-12-20T10:00:07.000Z',
+          '2026-12-20T10:00:07.000Z',
+        ),
+      ),
+    )
+    // 4) Manual refresh recovers 3s positive cooldown
+    .mockResolvedValueOnce(
+      response(
+        makeSameRowsRank(
+          '2026-12-20T10:00:12.000Z',
+          '2026-12-20T10:00:15.000Z',
+          '2026-12-20T10:00:12.000Z',
+        ),
+      ),
+    )
+    // 5) Re-enabled auto-refresh fires on 3s expiry and receives invalid timestamp
+    .mockResolvedValueOnce(
+      response(makeSameRowsRank('2026-12-20T10:00:15.000Z', 'invalid', '2026-12-20T10:00:15.000Z')),
+    );
+
+  const page = await mountContest('/contests/1/rank', () =>
+    h(RankingComponent, { contestId: 1, canManage: false }),
+  );
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 2秒'));
+  const initialRowEl = page.querySelector('tbody tr');
+  expect(initialRowEl).not.toBeNull();
+  expect(fetchResponse).toHaveBeenCalledTimes(1);
+
+  // 2s expires -> receives 5s cooldown; must show 5秒 (not stale 2秒) and preserve table DOM node
+  await vi.advanceTimersByTimeAsync(2000);
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 5秒'));
+  expect(fetchResponse).toHaveBeenCalledTimes(2);
+  expect(page.querySelector('tbody tr')).toBe(initialRowEl);
+  expect(page.querySelector('[title="缓存时间：2026-12-20T10:00:02.000Z"]')).not.toBeNull();
+
+  // Advancing 2s into the 5s window MUST NOT fire early
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(fetchResponse).toHaveBeenCalledTimes(2);
+  expect(page.textContent).toContain('数据更新倒计时: 3秒');
+
+  // Remaining 3s expires -> fires exactly once and receives 0s cooldown (0 timers, no loop)
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(page.textContent).toContain('可获取最新数据'));
+  expect(fetchResponse).toHaveBeenCalledTimes(3);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(page.querySelector('tbody tr')).toBe(initialRowEl);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetchResponse).toHaveBeenCalledTimes(3);
+
+  // Turn off auto-refresh, manually refresh to recover a 3s positive cooldown
+  autoRefreshToggle(page).click();
+  await nextTick();
+  expect(refreshButton(page).disabled).toBe(false);
+  refreshButton(page).click();
+  await vi.waitFor(() => expect(page.textContent).toContain('数据更新倒计时: 3秒'));
+  expect(fetchResponse).toHaveBeenCalledTimes(4);
+  expect(refreshButton(page).disabled).toBe(true);
+  expect(page.querySelector('tbody tr')).toBe(initialRowEl);
+
+  // Re-enable auto-refresh -> hides manual button and continues auto-refresh on expiry
+  autoRefreshToggle(page).click();
+  await nextTick();
+  expect(maybeRefreshButton(page)).toBeUndefined();
+  expect(fetchResponse).toHaveBeenCalledTimes(4);
+
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(5));
+  await vi.waitFor(() => expect(page.textContent).toContain('可获取最新数据'));
+  expect(vi.getTimerCount()).toBe(0);
+  expect(page.querySelector('tbody tr')).toBe(initialRowEl);
 });

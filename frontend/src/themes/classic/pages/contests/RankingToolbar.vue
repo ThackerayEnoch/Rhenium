@@ -5,12 +5,12 @@ import InputIcon from 'primevue/inputicon';
 import InputText from 'primevue/inputtext';
 import ToggleSwitch from 'primevue/toggleswitch';
 import type { RankExportKind } from './rankExport';
-import type { PenaltyUnit, RankFilterCounts, RowFilter } from './rankingModel';
+import type { PenaltyUnit, RankFilterCounts, RankRefreshSnapshot, RowFilter } from './rankingModel';
+import RankingRefreshControls from './RankingRefreshControls.vue';
 
 defineProps<{
-  remainingSeconds: number;
-  updatedAtLabel: string;
-  cachedAt?: string;
+  contestId: number;
+  refreshSnapshot?: RankRefreshSnapshot;
   loading: boolean;
   hasSelfRank: boolean;
   canManage: boolean;
@@ -19,7 +19,6 @@ defineProps<{
 
 const searchQuery = defineModel<string>('searchQuery', { required: true });
 const rowFilter = defineModel<RowFilter>('rowFilter', { required: true });
-const autoRefresh = defineModel<boolean>('autoRefresh', { required: true });
 const showUsername = defineModel<boolean>('showUsername', { required: true });
 const penaltyUnit = defineModel<PenaltyUnit>('penaltyUnit', { required: true });
 
@@ -35,43 +34,12 @@ const emit = defineEmits<{
     <div class="flex flex-wrap items-center justify-between gap-2.5">
       <div class="flex flex-wrap items-center gap-2.5">
         <span class="text-lg font-bold text-color">排行榜</span>
-        <span
-          v-if="remainingSeconds > 0"
-          class="inline-flex min-w-[9.5rem] items-center justify-center rounded-full border border-surface-200 bg-surface-100 px-3 py-1 text-center text-xs font-medium text-muted-color tabular-nums dark:border-surface-700 dark:bg-surface-800"
-        >
-          数据更新倒计时: {{ remainingSeconds }}秒
-        </span>
-        <span
-          v-else
-          class="inline-flex min-w-[9.5rem] items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-center text-xs font-medium text-emerald-700 tabular-nums dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-        >
-          可获取最新数据
-        </span>
-        <span
-          v-if="updatedAtLabel"
-          class="text-xs text-muted-color"
-          :title="cachedAt ? `缓存时间：${cachedAt}` : undefined"
-        >
-          上次更新: {{ updatedAtLabel }}
-        </span>
-        <Button
-          v-if="!autoRefresh"
-          label="刷新"
-          icon="pi pi-refresh"
-          size="small"
-          :disabled="loading || remainingSeconds > 0"
-          severity="secondary"
-          outlined
-          @click="emit('reload')"
+        <RankingRefreshControls
+          :contest-id="contestId"
+          :refresh-snapshot="refreshSnapshot"
+          :loading="loading"
+          @reload="emit('reload')"
         />
-        <label
-          for="contest-rank-auto-refresh"
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-surface-200 bg-surface-50 px-2 py-0.5 text-xs text-color dark:border-surface-700 dark:bg-surface-800/70"
-          title="默认开启：倒计时归零后自动刷新，关闭后显示手动刷新按钮"
-        >
-          <ToggleSwitch v-model="autoRefresh" input-id="contest-rank-auto-refresh" />
-          <span>自动刷新</span>
-        </label>
         <label
           for="contest-rank-show-username"
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-surface-200 bg-surface-50 px-2 py-0.5 text-xs text-color dark:border-surface-700 dark:bg-surface-800/70"
