@@ -64,10 +64,12 @@ export default defineConfig({
   },
 
   lint: {
+    ignorePatterns: ['node_modules/**', 'dist/**', '.vite/**', 'coverage/**'],
     rules: {},
   },
 
   fmt: {
+    ignorePatterns: ['node_modules/**', 'dist/**', '.vite/**', 'coverage/**'],
     singleQuote: true,
     semi: true,
     printWidth: 100,
