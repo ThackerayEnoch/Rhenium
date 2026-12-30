@@ -44,6 +44,13 @@ run_case() {
 
 # 1. Default (unset APP_BASE_PATH -> /app)
 RHENIUM_HTML_TEMPLATE_DIR=$template RHENIUM_HTML_TARGET_DIR=$target env -u APP_BASE_PATH "$entrypoint"
+dir_mode=$(stat -c '%a' "$target")
+[ "$dir_mode" = "755" ] || fail "expected target dir mode 755 for non-root nginx workers, got $dir_mode"
+file_mode=$(stat -c '%a' "$target/index.html")
+case "$file_mode" in
+    *4|*5|*6|*7) ;;
+    *) fail "expected world-readable index.html for nginx workers, got $file_mode" ;;
+esac
 grep -qF 'src="/app/assets/index.js"' "$target/index.html" || fail 'default /app index.html mismatch'
 grep -qF 'const BASE="/app/";' "$target/assets/index.js" || fail 'default /app js BASE mismatch'
 grep -qF 'const PREFIX="/app";' "$target/assets/index.js" || fail 'default /app js PREFIX mismatch'

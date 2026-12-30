@@ -92,6 +92,10 @@ find "$stage" -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' \) | wh
     fi
 done
 
+# mktemp -d creates 0700 directories; ensure the non-root nginx worker user can traverse and read.
+chmod 0755 "$stage"
+chmod -R a+rX "$stage"
+
 if [ -e "$target_dir" ]; then
     backup="${target_dir%/}.old.$$"
     rm -rf "$backup"
