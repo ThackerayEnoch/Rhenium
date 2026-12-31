@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 122);
+    assert_eq!(operation_counts.values().sum::<usize>(), 123);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -111,8 +111,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 101);
-    assert_eq!(operation_count, 122);
+    assert_eq!(paths.len(), 102);
+    assert_eq!(operation_count, 123);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");
@@ -122,6 +122,15 @@ fn security_schemes_and_operation_requirements_are_declared() {
     let batch = &paths["/api/admin/users/import"]["post"]["responses"];
     assert!(batch["201"]["headers"]["Cache-Control"].is_object());
     assert!(batch["400"].is_object() && batch["403"].is_object() && batch["409"].is_object());
+    let preflight = &paths["/api/admin/users/import/check"]["post"];
+    assert_eq!(preflight["operationId"], "check_import_users");
+    assert_eq!(
+        preflight["responses"]["200"]["headers"]["Cache-Control"]["description"],
+        "no-store"
+    );
+    for status in ["400", "401", "403"] {
+        assert!(preflight["responses"][status].is_object());
+    }
     let reveal = &paths["/api/admin/users/default-password"]["get"];
     assert_eq!(reveal["operationId"], "get_default_password");
     let reveal_responses = &reveal["responses"];
@@ -136,6 +145,14 @@ fn security_schemes_and_operation_requirements_are_declared() {
     assert!(first_change["200"]["headers"]["Set-Cookie"].is_object());
     assert!(paths["/api/users/me"]["get"]["responses"]["403"].is_object());
     let schemas = &document["components"]["schemas"];
+    let request = &schemas["BatchImportConflictCheckRequest"];
+    assert_eq!(request["additionalProperties"], false);
+    assert_eq!(request["properties"]["items"]["minItems"], 1);
+    assert_eq!(request["properties"]["items"]["maxItems"], 2000);
+    let item = &schemas["BatchImportConflictCheckItem"];
+    assert_eq!(item["additionalProperties"], false);
+    assert_eq!(item["required"], serde_json::json!(["username"]));
+    assert_eq!(item["properties"].as_object().unwrap().len(), 3);
     assert_eq!(
         schemas["AdminDefaultPasswordDto"]["properties"]["password"]["type"],
         "string"

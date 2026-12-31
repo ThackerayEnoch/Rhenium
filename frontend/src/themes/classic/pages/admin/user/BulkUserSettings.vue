@@ -16,7 +16,12 @@ import {
   type BulkMode,
 } from '@/features/admin/bulkUserSettings';
 
-const props = defineProps<{ entry: BulkEntry; unavailable: boolean; busy: boolean }>();
+const props = defineProps<{
+  entry: BulkEntry;
+  unavailable: boolean;
+  busy: boolean;
+  customFieldKey?: number;
+}>();
 const mode = defineModel<BulkMode>('mode', { required: true });
 const custom = defineModel<string>('custom', { required: true });
 const firstChange = defineModel<boolean>('firstChange', { required: true });
@@ -128,9 +133,16 @@ watch(
 </script>
 
 <template>
-  <fieldset :disabled="busy" class="flex min-w-0 flex-wrap items-center gap-3 border-0 p-0">
+  <fieldset
+    :disabled="busy"
+    class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-surface-200 bg-surface-50/70 px-4 py-3 dark:border-surface-700 dark:bg-surface-800/40"
+  >
     <div v-if="entry === 'import'" class="flex min-w-0 flex-wrap items-center gap-2">
-      <span id="import-user-mode-label">初始化方式</span>
+      <span
+        id="import-user-mode-label"
+        class="text-sm font-medium text-surface-700 dark:text-surface-200"
+        >初始化方式</span
+      >
       <Select
         v-model="mode"
         inputId="import-user-mode"
@@ -139,6 +151,7 @@ watch(
         optionLabel="label"
         optionValue="value"
         optionDisabled="disabled"
+        size="small"
         :disabled="busy"
       />
     </div>
@@ -146,18 +159,28 @@ watch(
       v-if="entry === 'import' && mode === 'CUSTOM_UNIFORM'"
       class="flex min-w-0 flex-wrap items-center gap-2"
     >
-      <label for="import-uniform-password">统一初始密码</label>
+      <label
+        for="import-uniform-password"
+        class="text-sm font-medium text-surface-700 dark:text-surface-200"
+        >统一初始密码</label
+      >
       <InputText
+        :key="customFieldKey ?? 0"
         id="import-uniform-password"
         v-model="custom"
         type="password"
         autocomplete="new-password"
+        size="small"
         :disabled="busy"
         class="min-w-0"
       />
     </div>
     <div ref="pickerField" class="flex min-w-0 flex-wrap items-center gap-2">
-      <label for="bulk-user-expiry">过期时间</label>
+      <label
+        for="bulk-user-expiry"
+        class="text-sm font-medium text-surface-700 dark:text-surface-200"
+        >过期时间</label
+      >
       <DatePicker
         inputId="bulk-user-expiry"
         name="bulk-expiry"
@@ -169,6 +192,7 @@ watch(
         :showOnFocus="false"
         :showTime="entry === 'generate'"
         hourFormat="24"
+        size="small"
         :disabled="busy"
         :invalid="expiryInvalid"
         class="min-w-0 max-w-full"
@@ -189,27 +213,44 @@ watch(
         @clear-click="clearExpiry"
       />
     </div>
-    <Button type="button" label="恢复默认到期" severity="secondary" text @click="resetExpiry" />
+    <Button
+      type="button"
+      label="恢复默认到期"
+      severity="secondary"
+      size="small"
+      text
+      @click="resetExpiry"
+    />
     <div v-if="entry === 'generate'" class="flex flex-wrap items-center gap-2">
-      <span>首次登录需要修改密码</span>
+      <span class="text-sm font-medium text-surface-700 dark:text-surface-200"
+        >首次登录需要修改密码</span
+      >
       <ToggleButton
         :modelValue="mode === 'OWNER_DEFAULT' || firstChange"
         onLabel="是"
         offLabel="否"
         onIcon="pi pi-check"
         offIcon="pi pi-times"
+        size="small"
         aria-label="首次登录需要修改密码"
         :disabled="busy || mode === 'OWNER_DEFAULT'"
         @update:modelValue="firstChange = $event"
       />
     </div>
-    <p v-if="adjusted" class="w-full text-sm text-muted-color" role="status">
+    <p
+      v-if="entry === 'import' && mode === 'OWNER_DEFAULT'"
+      role="note"
+      class="w-full text-xs text-muted-color"
+    >
+      提示：固定初始密码由服务端受限配置生效并强制首次登录改密，本页不展示或导出默认密码。
+    </p>
+    <p v-if="adjusted" class="w-full text-xs text-muted-color" role="status">
       已顺延至首个有效分钟
     </p>
     <p
       v-if="expiryInvalid"
       id="bulk-user-expiry-error"
-      class="w-full text-sm text-red-700 dark:text-red-300"
+      class="w-full text-xs text-red-700 dark:text-red-300"
       role="status"
     >
       此本地时间无效，请重新选择。

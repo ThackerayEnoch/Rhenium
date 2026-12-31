@@ -1,4 +1,5 @@
 use crate::shared::{RoleBadgeDto, UserProfileFields};
+use rhenium_auth::ts_rs::TS;
 use rhenium_core::{UserId, UtcDateTime};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -105,6 +106,34 @@ pub struct BatchImportedUserItemDto {
 pub struct BatchImportUsersResponse {
     pub created_count: usize,
     pub items: Vec<BatchImportedUserItemDto>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(crate = "rhenium_auth::ts_rs")]
+pub struct BatchImportConflictCheckRequest {
+    #[schema(min_items = 1, max_items = 2000)]
+    pub items: Vec<BatchImportConflictCheckItem>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(crate = "rhenium_auth::ts_rs")]
+pub struct BatchImportConflictCheckItem {
+    pub username: String,
+    #[ts(optional = nullable)]
+    pub email: Option<String>,
+    #[ts(optional = nullable)]
+    pub student_no: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(crate = "rhenium_auth::ts_rs")]
+pub struct BatchImportConflictCheckResponse {
+    pub existing_usernames: Vec<String>,
+    pub existing_emails: Vec<String>,
+    pub existing_student_nos: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

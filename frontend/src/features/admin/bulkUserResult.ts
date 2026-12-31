@@ -6,7 +6,7 @@ import { hasAdminPermission } from './access';
 import type { AdminUser, importUsers } from './api';
 
 type ImportResponse = Awaited<ReturnType<typeof importUsers>>;
-type Account = Pick<AdminUser, 'id' | 'username' | 'nickname'> & {
+export type ConfirmedAccount = Pick<AdminUser, 'id' | 'username' | 'nickname'> & {
   expire_at: string | null;
   need_change_password: boolean;
 };
@@ -16,7 +16,7 @@ export const randomResultLifetime = 5 * 60 * 1000;
 export function bulkResultAccounts(
   usernames: readonly string[],
   response: ImportResponse,
-): Account[] | null {
+): ConfirmedAccount[] | null {
   if (
     !usernames.length ||
     response.created_count !== usernames.length ||
@@ -26,7 +26,7 @@ export function bulkResultAccounts(
     return null;
   const expected = new Set(usernames);
   const ids = new Set<number>();
-  const accounts = new Map<string, Account>();
+  const accounts = new Map<string, ConfirmedAccount>();
   for (const row of response.items) {
     const user = row?.user;
     if (
@@ -58,7 +58,7 @@ export function excelAccountText(value: string) {
   return /^(?:\s*[=+@-]|[\t\r\n])/.test(value) ? `'${value}` : value;
 }
 
-function downloadExcel(bytes: ArrayBuffer, name: string) {
+export function downloadExcel(bytes: ArrayBuffer, name: string) {
   const url = URL.createObjectURL(
     new Blob([bytes], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -76,11 +76,17 @@ function downloadExcel(bytes: ArrayBuffer, name: string) {
   }
 }
 
+export interface BulkUserResultHooks {
+  onSensitiveCleared?: () => void;
+  onAuthInvalidated?: () => void;
+}
+
 export function useBulkUserResult(
   currentActor: () => AuthUser | null,
   client: ApiClient = apiClient,
+  hooks?: BulkUserResultHooks,
 ) {
-  const accounts = shallowRef<Account[]>();
+  const accounts = shallowRef<ConfirmedAccount[]>();
   const randomAvailable = ref(false);
   const busy = ref(false);
   const message = ref('');
@@ -91,21 +97,127 @@ export function useBulkUserResult(
   let expiresAt = 0;
   let elapsedDeadline = 0;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  let runRandomMode = false;
+  let confirmedIds = new Set<number>();
+  let confirmedNames = new Set<string>();
 
-  function discardRandom() {
+  function discardRandom(notifyHook = true) {
+    const hadRandom = random.size > 0 || randomAvailable.value;
     random.clear();
     randomAvailable.value = false;
+    runRandomMode = false;
+    expiresAt = 0;
+    elapsedDeadline = 0;
     if (expiryTimer !== undefined) clearTimeout(expiryTimer);
     expiryTimer = undefined;
+    if (notifyHook && hadRandom) hooks?.onSensitiveCleared?.();
   }
 
   function clear() {
     revision += 1;
     actor = null;
     accounts.value = undefined;
+    confirmedIds = new Set();
+    confirmedNames = new Set();
     message.value = '';
     error.value = '';
-    discardRandom();
+    discardRandom(false);
+  }
+
+  function dismiss() {
+    const hadResult = Boolean(accounts.value?.length || randomAvailable.value || random.size > 0);
+    clear();
+    if (hadResult) hooks?.onSensitiveCleared?.();
+  }
+
+  function failAuthInvalidation(errText: string) {
+    clear();
+    hooks?.onAuthInvalidated?.();
+    error.value = errText;
+  }
+
+  function invalidateOnDraftChange() {
+    if (!accounts.value?.length && !randomAvailable.value && !busy.value) return;
+    revision += 1;
+    actor = null;
+    accounts.value = undefined;
+    confirmedIds = new Set();
+    confirmedNames = new Set();
+    message.value = '';
+    error.value = '';
+    discardRandom(false);
+  }
+
+  function startRandomExpiryTimer() {
+    if (expiryTimer !== undefined) clearTimeout(expiryTimer);
+    expiresAt = Date.now() + randomResultLifetime;
+    elapsedDeadline = performance.now() + randomResultLifetime;
+    randomAvailable.value = true;
+    expiryTimer = setTimeout(discardRandom, randomResultLifetime);
+  }
+
+  function beginRun(actorSnapshot: AuthUser | null, isRandomMode: boolean) {
+    clear();
+    if (!hasAdminPermission(actorSnapshot, 'user:create')) return false;
+    actor = actorSnapshot;
+    runRandomMode = isRandomMode;
+    return true;
+  }
+
+  function appendChunk(
+    names: readonly string[],
+    response: ImportResponse,
+    chunkPasswords?: ReadonlyMap<string, string>,
+  ): ConfirmedAccount[] | null {
+    const confirmed = bulkResultAccounts(names, response);
+    if (
+      !confirmed ||
+      !actor ||
+      currentActor() !== actor ||
+      !hasAdminPermission(actor, 'user:create')
+    )
+      return null;
+    for (const item of confirmed) {
+      if (confirmedIds.has(item.id) || confirmedNames.has(item.username)) return null;
+    }
+    for (const item of confirmed) {
+      confirmedIds.add(item.id);
+      confirmedNames.add(item.username);
+    }
+    accounts.value = [...(accounts.value ?? []), ...confirmed];
+    if (runRandomMode) {
+      if (chunkPasswords && confirmed.every((item) => chunkPasswords.has(item.username))) {
+        for (const item of confirmed) {
+          const password = chunkPasswords.get(item.username);
+          if (password) random.set(item.username, password);
+        }
+      } else {
+        discardRandom();
+      }
+    }
+    return confirmed;
+  }
+
+  function finalizeRun() {
+    const confirmed = accounts.value;
+    if (
+      !confirmed?.length ||
+      !actor ||
+      currentActor() !== actor ||
+      !hasAdminPermission(actor, 'user:create')
+    ) {
+      clear();
+      return;
+    }
+    if (
+      runRandomMode &&
+      random.size === confirmed.length &&
+      confirmed.every((item) => random.has(item.username))
+    ) {
+      startRandomExpiryTimer();
+    } else {
+      discardRandom();
+    }
   }
 
   function complete(names: readonly string[], response: ImportResponse) {
@@ -115,12 +227,12 @@ export function useBulkUserResult(
       clear();
       return false;
     }
+    confirmedIds = new Set(confirmed.map((item) => item.id));
+    confirmedNames = new Set(confirmed.map((item) => item.username));
     accounts.value = confirmed;
     if (random.size === names.length && names.every((name) => random.has(name))) {
-      expiresAt = Date.now() + randomResultLifetime;
-      elapsedDeadline = performance.now() + randomResultLifetime;
-      randomAvailable.value = true;
-      expiryTimer = setTimeout(discardRandom, randomResultLifetime);
+      runRandomMode = true;
+      startRandomExpiryTimer();
     } else {
       discardRandom();
     }
@@ -128,14 +240,13 @@ export function useBulkUserResult(
   }
 
   function valid(attempt: number, sensitive: boolean) {
-    if (attempt !== revision || !accounts.value) return false;
+    if (attempt !== revision || !accounts.value?.length) return false;
     if (currentActor() !== actor || !hasAdminPermission(actor, 'user:create')) {
-      clear();
-      error.value = '当前会话没有权限交付此批次。';
+      failAuthInvalidation('当前会话没有权限交付此批次。');
       return false;
     }
     if (sensitive && (Date.now() >= expiresAt || performance.now() >= elapsedDeadline)) {
-      discardRandom();
+      discardRandom(true);
       error.value = '随机初始值已过期。';
     }
     return !sensitive || randomAvailable.value;
@@ -154,12 +265,11 @@ export function useBulkUserResult(
       const account = unwrap(await client.GET('/api/users/me', { cache: 'no-store' }));
       if (!valid(attempt, sensitive)) return;
       if (!account || account.id !== actor?.id || !hasAdminPermission(account, 'user:create')) {
-        clear();
-        error.value = '当前会话没有权限交付此批次。';
+        failAuthInvalidation('当前会话没有权限交付此批次。');
         return;
       }
       const confirmed = accounts.value;
-      if (!confirmed) return;
+      if (!confirmed?.length) return;
       if (!xlsx) {
         await navigator.clipboard.writeText(JSON.stringify(confirmed, null, 2));
         if (valid(attempt, false)) message.value = '已复制账号 JSON。';
@@ -167,22 +277,28 @@ export function useBulkUserResult(
       }
       const rows: string[][] = [];
       if (sensitive) {
-        rows.push(['用户名', '随机初始值']);
-        for (const { username } of confirmed) {
-          const value = random.get(username);
+        rows.push(['用户名', '昵称', '随机初始密码', '到期时间', '首次改密']);
+        for (const item of confirmed) {
+          const value = random.get(item.username);
           if (!value) {
             discardRandom();
             error.value = '无法核对本批随机初始值。';
             return;
           }
-          rows.push([username, value]);
+          rows.push([
+            excelAccountText(item.username),
+            excelAccountText(item.nickname),
+            excelAccountText(value),
+            item.expire_at ?? '',
+            item.need_change_password ? '需要' : '无需',
+          ]);
         }
       } else {
         rows.push(
           ['用户 ID', '用户名', '昵称', '到期时间', '首次改密'],
           ...confirmed.map((row) => [
             String(row.id),
-            row.username,
+            excelAccountText(row.username),
             excelAccountText(row.nickname),
             row.expire_at ?? '',
             row.need_change_password ? '需要' : '无需',
@@ -190,16 +306,18 @@ export function useBulkUserResult(
         );
       }
       const workbook = xlsx.utils.book_new();
-      xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(rows), '账号');
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(rows), '已创建账号');
       const bytes: ArrayBuffer = xlsx.write(workbook, { bookType: 'xlsx', type: 'array' });
       if (!valid(attempt, sensitive)) return;
-      downloadExcel(bytes, sensitive ? '本批随机初始值.xlsx' : '本批账号.xlsx');
+      downloadExcel(bytes, sensitive ? '已创建账号随机初始值.xlsx' : '已创建账号.xlsx');
       if (sensitive) discardRandom();
     } catch (reason) {
-      if (isAuthHandled(reason)) return;
+      if (isAuthHandled(reason)) {
+        if (attempt === revision) hooks?.onAuthInvalidated?.();
+        return;
+      }
       if (attempt === revision) {
-        clear();
-        error.value = '未能确认当前授权或完成交付。请核对本批账号。';
+        failAuthInvalidation('未能确认当前授权或完成交付。请核对本批账号。');
       }
     } finally {
       busy.value = false;
@@ -214,8 +332,13 @@ export function useBulkUserResult(
     error,
     rememberRandom: (username: string, password: string) => random.set(username, password),
     discardRandom,
+    beginRun,
+    appendChunk,
+    finalizeRun,
     complete,
     clear,
+    dismiss,
+    invalidateOnDraftChange,
     deliver,
   };
 }

@@ -1,11 +1,11 @@
-use crate::shared::{gated_permission, EmptyResponse};
+use crate::shared::{gated_permission, validation_error, EmptyResponse};
 mod batch;
 pub mod dto;
 pub mod import;
 mod service;
 
 use self::dto::AdminUserListQuery;
-use axum::extract::{FromRef, Path, Query, State};
+use axum::extract::{rejection::JsonRejection, FromRef, Path, Query, State};
 use axum::http::{header::CACHE_CONTROL, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -28,11 +28,10 @@ where
         perm::USER_VIEW_ALL,
     )
     .merge(gated_permission(
-        Router::new().route("/users", post(create_user)),
-        perm::USER_CREATE,
-    ))
-    .merge(gated_permission(
-        Router::new().route("/users/import", post(import_users)),
+        Router::new()
+            .route("/users", post(create_user))
+            .route("/users/import", post(import_users))
+            .route("/users/import/check", post(check_import_users)),
         perm::USER_CREATE,
     ))
     .merge(gated_permission(
@@ -102,6 +101,29 @@ pub async fn import_users(
                 fixed.map(|Extension(value)| value).unwrap_or_default(),
             )
             .await?,
+        )),
+    )
+        .into_response())
+}
+
+#[utoipa::path(post, path = "/api/admin/users/import/check", tag = "admin", security(("bearer_auth" = []), ("cookie_auth" = [])), request_body = dto::BatchImportConflictCheckRequest,
+    responses(
+        (status = 200, body = ApiResponse<dto::BatchImportConflictCheckResponse>, headers(("Cache-Control" = String, description = "no-store"))),
+        (status = 400, body = EmptyResponse, description = "Invalid batch identifiers or item count"),
+        (status = 401, body = EmptyResponse, description = "Authentication required"),
+        (status = 403, body = EmptyResponse, description = "Requires user:create and unrestricted session")
+    ))]
+pub async fn check_import_users(
+    State(pool): State<PgPool>,
+    CurrentUser(actor): CurrentUser,
+    request: Result<Json<dto::BatchImportConflictCheckRequest>, JsonRejection>,
+) -> AppResult<Response> {
+    PolicyGuard::require_permission(&actor, perm::USER_CREATE)?;
+    let Json(request) = request.map_err(|_| validation_error("导入冲突检查请求格式无效"))?;
+    Ok((
+        [(CACHE_CONTROL, "no-store")],
+        Json(ApiResponse::ok(
+            batch::check_import_users(&pool, request).await?,
         )),
     )
         .into_response())

@@ -4,10 +4,144 @@ use super::{
 };
 use crate::audit::{record_operation_log, OperationLog};
 use crate::auth::{map_user_write_error, normalize_and_validate_username};
-use crate::shared::{normalize_email, normalize_student_no, validate_nickname};
-use rhenium_auth::{authz::tx_check, perm, role, AuthSession, PasswordPolicyConfig, PolicyGuard};
+use crate::shared::{normalize_email, normalize_student_no, validate_nickname, validation_error};
+use rhenium_auth::{
+    authz::tx_check, password::hash_password_with_failure_flag, perm, role, AuthSession,
+    PasswordPolicyConfig, PolicyGuard,
+};
 use rhenium_core::{AppError, AppResult, ErrorCode, RequestContext, UtcDateTime};
 use rhenium_infra::db::{bump_cache_epoch, in_transaction, PgPool};
+use std::collections::HashSet;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, OnceLock,
+};
+use std::{future::Future, ops::AsyncFnOnce};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    task::JoinSet,
+};
+
+static BATCH_HASH_SEMAPHORE: OnceLock<Arc<Semaphore>> = OnceLock::new();
+
+fn batch_hash_parallelism() -> usize {
+    std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(4)
+        .clamp(1, 8)
+}
+
+pub(super) async fn check_import_users(
+    pool: &PgPool,
+    request: dto::BatchImportConflictCheckRequest,
+) -> AppResult<dto::BatchImportConflictCheckResponse> {
+    if !(1..=2000).contains(&request.items.len()) {
+        return Err(validation_error("导入冲突检查条数必须为 1 至 2000"));
+    }
+
+    let mut usernames = HashSet::new();
+    let mut emails = HashSet::new();
+    let mut student_nos = HashSet::new();
+    for item in request.items {
+        usernames.insert(normalize_and_validate_username(&item.username)?);
+        emails.extend(optional_identifier(item.email.as_deref(), normalize_email)?);
+        student_nos.extend(optional_identifier(
+            item.student_no.as_deref(),
+            normalize_student_no,
+        )?);
+    }
+
+    find_identifier_conflicts(
+        pool,
+        &usernames.into_iter().collect::<Vec<_>>(),
+        &emails.into_iter().collect::<Vec<_>>(),
+        &student_nos.into_iter().collect::<Vec<_>>(),
+    )
+    .await
+}
+
+fn optional_identifier(
+    raw: Option<&str>,
+    normalize: impl FnOnce(&str) -> AppResult<Option<String>>,
+) -> AppResult<Option<String>> {
+    Ok(raw.map(normalize).transpose()?.flatten())
+}
+
+async fn find_identifier_conflicts(
+    pool: &PgPool,
+    usernames: &[String],
+    emails: &[String],
+    student_nos: &[String],
+) -> AppResult<dto::BatchImportConflictCheckResponse> {
+    let (mut existing_usernames, mut existing_emails, mut existing_student_nos): (
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+    ) = sqlx::query_as(
+        "SELECT
+            ARRAY(SELECT username FROM user_account WHERE username = ANY($1)),
+            ARRAY(SELECT email FROM user_account WHERE email IS NOT NULL AND email = ANY($2)),
+            ARRAY(SELECT student_no FROM user_account
+                  WHERE student_no IS NOT NULL AND student_no = ANY($3))",
+    )
+    .bind(usernames)
+    .bind(emails)
+    .bind(student_nos)
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::internal)?;
+    // Each column has a unique index. Sort independently of the database collation.
+    existing_usernames.sort_unstable();
+    existing_emails.sort_unstable();
+    existing_student_nos.sort_unstable();
+    Ok(dto::BatchImportConflictCheckResponse {
+        existing_usernames,
+        existing_emails,
+        existing_student_nos,
+    })
+}
+
+async fn hash_batch_passwords<F>(
+    passwords: Vec<String>,
+    semaphore: &Arc<Semaphore>,
+    hash: impl Fn(String, OwnedSemaphorePermit, Arc<AtomicBool>) -> F,
+) -> AppResult<Vec<String>>
+where
+    F: Future<Output = AppResult<String>> + Send + 'static,
+{
+    let mut hashes = vec![String::new(); passwords.len()];
+    let mut jobs = JoinSet::new();
+    let failed = Arc::new(AtomicBool::new(false));
+    for (index, password) in passwords.into_iter().enumerate() {
+        if failed.load(Ordering::Acquire) {
+            break;
+        }
+        // Keep our place in the semaphore queue while processing completed jobs.
+        let acquire = Arc::clone(semaphore).acquire_owned();
+        tokio::pin!(acquire);
+        let permit = loop {
+            tokio::select! {
+                biased;
+                Some(result) = jobs.join_next() => {
+                    let (row, hash) = result.map_err(AppError::internal)??;
+                    hashes[row] = hash;
+                }
+                permit = &mut acquire => break permit.map_err(AppError::internal)?,
+            }
+        };
+        // A worker can fail and return its permit while the lease is pending.
+        if failed.load(Ordering::Acquire) {
+            break;
+        }
+        let job = hash(password, permit, Arc::clone(&failed));
+        jobs.spawn(async move { Ok::<_, AppError>((index, job.await?)) });
+    }
+    while let Some(result) = jobs.join_next().await {
+        let (row, hash) = result.map_err(AppError::internal)??;
+        hashes[row] = hash;
+    }
+    Ok(hashes)
+}
 
 struct PreparedImportUser {
     username: String,
@@ -29,6 +163,23 @@ pub(super) async fn import_users(
     request: dto::BatchImportUsersRequest,
     fixed: import::FixedInitialPassword,
 ) -> AppResult<dto::BatchImportUsersResponse> {
+    import_users_with_hasher(pool, policy, actor, context, request, fixed, |passwords| {
+        let semaphore =
+            BATCH_HASH_SEMAPHORE.get_or_init(|| Arc::new(Semaphore::new(batch_hash_parallelism())));
+        hash_batch_passwords(passwords, semaphore, hash_password_with_failure_flag)
+    })
+    .await
+}
+
+async fn import_users_with_hasher(
+    pool: PgPool,
+    policy: PasswordPolicyConfig,
+    actor: AuthSession,
+    context: RequestContext,
+    request: dto::BatchImportUsersRequest,
+    fixed: import::FixedInitialPassword,
+    hash_passwords: impl AsyncFnOnce(Vec<String>) -> AppResult<Vec<String>>,
+) -> AppResult<dto::BatchImportUsersResponse> {
     if !(1..=500).contains(&request.items.len()) {
         return Err(crate::shared::validation_error("导入条数必须为 1 至 500"));
     }
@@ -37,8 +188,8 @@ pub(super) async fn import_users(
     let restricted = passwords.restricted();
     let mut prepared = Vec::with_capacity(request.items.len());
     let mut usernames = Vec::with_capacity(request.items.len());
-    let mut emails = std::collections::HashSet::new();
-    let mut student_numbers = std::collections::HashSet::new();
+    let mut emails = HashSet::new();
+    let mut student_numbers = HashSet::new();
     for item in request.items {
         let username = normalize_and_validate_username(&item.username)?;
         let nickname = item
@@ -49,18 +200,8 @@ pub(super) async fn import_users(
             .map(validate_nickname)
             .transpose()?
             .unwrap_or_else(|| username.clone());
-        let email = item
-            .email
-            .as_deref()
-            .map(normalize_email)
-            .transpose()?
-            .flatten();
-        let student_no = item
-            .student_no
-            .as_deref()
-            .map(normalize_student_no)
-            .transpose()?
-            .flatten();
+        let email = optional_identifier(item.email.as_deref(), normalize_email)?;
+        let student_no = optional_identifier(item.student_no.as_deref(), normalize_student_no)?;
         if email
             .as_ref()
             .is_some_and(|value| !emails.insert(value.clone()))
@@ -102,20 +243,29 @@ pub(super) async fn import_users(
         ));
     }
 
-    let existing: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_account WHERE username=ANY($1))")
-            .bind(&usernames)
-            .fetch_one(&pool)
-            .await
-            .map_err(AppError::internal)?;
-    if existing {
-        return Err(AppError::biz(ErrorCode::UserAlreadyExists, "用户名已存在"));
+    let existing = find_identifier_conflicts(
+        &pool,
+        &usernames,
+        &emails.into_iter().collect::<Vec<_>>(),
+        &student_numbers.into_iter().collect::<Vec<_>>(),
+    )
+    .await?;
+    if !existing.existing_usernames.is_empty()
+        || !existing.existing_emails.is_empty()
+        || !existing.existing_student_nos.is_empty()
+    {
+        return Err(AppError::biz(
+            ErrorCode::UserAlreadyExists,
+            "用户名、邮箱或学号已存在",
+        ));
     }
-    let mut password_hashes = Vec::with_capacity(prepared.len());
-    for item in &mut prepared {
-        password_hashes
-            .push(rhenium_auth::hash_password(std::mem::take(&mut item.password)).await?);
-    }
+    let password_hashes = hash_passwords(
+        prepared
+            .iter_mut()
+            .map(|item| std::mem::take(&mut item.password))
+            .collect(),
+    )
+    .await?;
     let creator = actor.user_id;
     let ip = context.client_ip.map(|value| value.to_string());
     let generated_passwords = prepared
@@ -185,3 +335,7 @@ pub(super) async fn import_users(
         items,
     })
 }
+
+#[cfg(test)]
+#[path = "batch_tests.rs"]
+mod tests;

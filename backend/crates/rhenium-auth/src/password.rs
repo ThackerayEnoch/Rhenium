@@ -8,7 +8,12 @@ use rand::rngs::OsRng;
 use rhenium_core::{AppError, AppResult, ErrorCode};
 use rhenium_infra::config::PasswordPolicyConfig;
 use sha1::Sha1;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use subtle::ConstantTimeEq;
+use tokio::{sync::OwnedSemaphorePermit, task::JoinHandle};
 
 pub const ARGON2_MEMORY_KIB: u32 = 19_456;
 pub const ARGON2_TIME_COST: u32 = 2;
@@ -75,6 +80,64 @@ pub async fn hash_password(password: String) -> AppResult<String> {
     tokio::task::spawn_blocking(move || hash_password_sync(&password))
         .await
         .map_err(AppError::internal)?
+}
+
+pub async fn hash_password_with_permit(
+    password: String,
+    permit: OwnedSemaphorePermit,
+) -> AppResult<String> {
+    spawn_password_hash(permit, move || hash_password_sync(&password))
+        .await
+        .map_err(AppError::internal)?
+}
+
+/// Signal a batch failure before the blocking job releases its permit.
+pub async fn hash_password_with_failure_flag(
+    password: String,
+    permit: OwnedSemaphorePermit,
+    failed: Arc<AtomicBool>,
+) -> AppResult<String> {
+    spawn_password_hash(permit, move || {
+        // Drop before the permit, including if the worker unwinds.
+        let mut failure = HashJobFailure {
+            failed: &failed,
+            succeeded: false,
+        };
+        let result = hash_password_sync(&password);
+        failure.succeeded = result.is_ok();
+        result
+    })
+    .await
+    .map_err(AppError::internal)?
+}
+
+struct HashJobFailure<'a> {
+    failed: &'a AtomicBool,
+    succeeded: bool,
+}
+
+impl Drop for HashJobFailure<'_> {
+    fn drop(&mut self) {
+        if !self.succeeded {
+            self.failed.store(true, Ordering::Release);
+        }
+    }
+}
+
+#[cfg(feature = "test-batch-hashing")]
+#[doc(hidden)]
+pub fn hash_password_sync_for_test(password: &str) -> AppResult<String> {
+    hash_password_sync(password)
+}
+
+fn spawn_password_hash(
+    permit: OwnedSemaphorePermit,
+    hash: impl FnOnce() -> AppResult<String> + Send + 'static,
+) -> JoinHandle<AppResult<String>> {
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash()
+    })
 }
 
 fn verify_password_sync(password: &str, stored: &str) -> VerifyOutcome {

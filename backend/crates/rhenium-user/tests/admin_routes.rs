@@ -415,3 +415,85 @@ async fn default_password_requires_update_permission_and_valid_configuration(
     assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn import_conflict_check_requires_unrestricted_create_permission(
+) -> Result<(), Box<dyn std::error::Error>> {
+    const PATH: &str = "/api/admin/users/import/check";
+    let state = state().await;
+    let router = Router::new()
+        .nest("/api/admin", rhenium_user::admin_routes())
+        .route_layer(middleware::from_fn_with_state(
+            state.sessions.clone(),
+            rhenium_auth::require_auth_middleware,
+        ))
+        .with_state(state.clone());
+    assert_eq!(
+        call(router.clone(), request(Method::POST, PATH, None))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    for (session, restricted, code) in [
+        (
+            actor(Some(perm::USER_VIEW_ALL), false),
+            false,
+            ErrorCode::PermForbidden,
+        ),
+        (
+            actor(Some(perm::USER_CREATE), true),
+            true,
+            ErrorCode::AuthFirstPasswordRequired,
+        ),
+    ] {
+        let issued = state.sessions.issue_session(&session).await?;
+        if restricted {
+            state
+                .sessions
+                .require_first_password_for_test(&issued.token)?;
+        }
+        let mut req = request(Method::POST, PATH, None);
+        req.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {}", issued.token).parse()?,
+        );
+        let response = call(router.clone(), req).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await?)?;
+        assert_eq!(body["code"], json!(code));
+    }
+    assert_eq!(state.pool_extractions.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn import_conflict_check_rejects_invalid_counts_identifiers_and_fields(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let state = state().await;
+    let router = Router::new()
+        .nest("/api/admin", rhenium_user::admin_routes())
+        .with_state(state);
+    for payload in [
+        json!({"items": []}),
+        json!({"items": vec![json!({"username": "candidate"}); 2001]}),
+        json!({"items": [{"username": "bad!"}]}),
+        json!({"items": [{"username": "candidate", "email": "invalid@example"}]}),
+        json!({"items": [{"username": "candidate", "student_no": "NO/123"}]}),
+        json!({"items": [{"username": "candidate", "password": "fixture"}]}),
+        json!({"items": [{"username": "candidate", "profile": {}}]}),
+        json!({"items": [{"username": "candidate", "nickname": "fixture"}]}),
+        json!({"items": [{"username": "candidate", "unknown": true}]}),
+        json!({"items": [{"username": "candidate"}], "unknown": true}),
+    ] {
+        let req = Request::post("/api/admin/users/import/check")
+            .header(header::CONTENT_TYPE, "application/json")
+            .extension(actor(Some(perm::USER_CREATE), false))
+            .body(Body::from(payload.to_string()))?;
+        let response = call(router.clone(), req).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await?)?;
+        assert_eq!(body["code"], json!(ErrorCode::ValidationFailed));
+        assert!(body["data"].is_null());
+    }
+    Ok(())
+}

@@ -8,7 +8,9 @@ publish = false
 workspace = true
 
 [features]
+test-batch-hashing = []
 test-session-logout = []
+test-restricted-session = []
 
 [dependencies]
 rhenium-core.workspace = true

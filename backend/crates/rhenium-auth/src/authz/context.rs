@@ -23,7 +23,7 @@ tokio::task_local! {
 pub struct AuthzContext {
     actor: Arc<AuthSession>,
     backend: AuthzBackend,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-restricted-session"))]
     restricted_for_test: bool,
 }
 
@@ -57,12 +57,12 @@ impl AuthzContext {
         Self {
             actor: Arc::new(actor),
             backend: AuthzBackend::SessionOnly,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-restricted-session"))]
             restricted_for_test: false,
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-restricted-session"))]
     pub(crate) fn require_first_password_for_test(&mut self) {
         self.restricted_for_test = true;
     }
@@ -76,7 +76,7 @@ impl AuthzContext {
     }
 
     pub(crate) fn first_password_required(&self) -> bool {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-restricted-session"))]
         if self.restricted_for_test {
             return true;
         }
@@ -146,7 +146,7 @@ impl AuthzContext {
         }
         Ok(Ok(Self {
             actor: Arc::new(actor),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-restricted-session"))]
             restricted_for_test: false,
             backend: AuthzBackend::Authoritative(Arc::new(Authority {
                 pool: pool.clone(),

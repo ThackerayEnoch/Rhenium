@@ -3605,6 +3605,82 @@
         ]
       }
     },
+    "/api/admin/users/import/check": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "check_import_users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchImportConflictCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchImportConflictCheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid batch identifiers or item count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires user:create and unrestricted session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/users/{id}": {
       "put": {
         "tags": [
@@ -7358,6 +7434,54 @@
                 "type": "string"
               }
             }
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponse_BatchImportConflictCheckResponse": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "existing_usernames",
+              "existing_emails",
+              "existing_student_nos"
+            ],
+            "properties": {
+              "existing_emails": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "existing_student_nos": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "existing_usernames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
           },
           "message": {
             "type": "string"
@@ -12331,6 +12455,76 @@
               "string",
               "null"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchImportConflictCheckItem": {
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "student_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchImportConflictCheckRequest": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchImportConflictCheckItem"
+            },
+            "maxItems": 2000,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchImportConflictCheckResponse": {
+        "type": "object",
+        "required": [
+          "existing_usernames",
+          "existing_emails",
+          "existing_student_nos"
+        ],
+        "properties": {
+          "existing_emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "existing_student_nos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "existing_usernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false

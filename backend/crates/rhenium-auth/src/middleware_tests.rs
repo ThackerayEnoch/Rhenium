@@ -98,7 +98,9 @@ async fn restricted_first_valid_cookie_never_renews_or_switches_identity() {
         let store = SessionStore::in_memory_at(100);
         let restricted = store.issue_session(&session(11)).await.unwrap();
         let normal = store.issue_session(&session(12)).await.unwrap();
-        store.require_first_password_for_test(&restricted.token);
+        store
+            .require_first_password_for_test(&restricted.token)
+            .unwrap();
         store.set_test_now(restricted.expires_at_unix - 1);
         let response = auth_app(store.clone(), required)
             .oneshot(

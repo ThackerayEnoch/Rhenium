@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+#[doc(hidden)]
+pub use ts_rs;
+
 pub mod authz;
 mod cookie;
 pub mod login_guard;
@@ -19,8 +22,8 @@ pub use middleware::{
     AuthenticatedUserId, CurrentUser, OptionalUser,
 };
 pub use password::{
-    hash_password, validate_strong_password, validate_strong_password_with_policy, verify_password,
-    VerifyOutcome,
+    hash_password, hash_password_with_permit, validate_strong_password,
+    validate_strong_password_with_policy, verify_password, VerifyOutcome,
 };
 pub use rbac::{
     perm, require_permission_middleware, require_permission_prefix_middleware, role, PolicyGuard,

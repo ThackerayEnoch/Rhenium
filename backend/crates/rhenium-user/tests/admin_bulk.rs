@@ -1,16 +1,20 @@
 use axum::{
     body::{to_bytes, Body},
-    extract::FromRef,
-    http::{Request, StatusCode},
-    response::Response,
-    Extension, Router, ServiceExt,
+    extract::{FromRef, State as AxumState},
+    http::{HeaderMap, Request, StatusCode},
+    response::{IntoResponse, Response},
+    Extension, Json, Router, ServiceExt,
 };
-use rhenium_auth::{perm, AuthSession, PasswordPolicyConfig, SessionStore};
+use rhenium_auth::{
+    perm, AuthSession, LoginGuard, LoginGuardConfig, PasswordPolicyConfig, SessionStore,
+};
 use rhenium_core::{InternalErrorDiagnostic, RequestContext, UserId};
 use rhenium_infra::cache::CacheClient;
 use rhenium_user::admin::{self, dto::BatchImportUsersRequest, import::FixedInitialPassword};
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use std::collections::HashSet;
+use std::time::Duration;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -138,6 +142,258 @@ where
 
 fn random_fixture() -> String {
     ["AbCdEfGh", "23"].concat()
+}
+
+async fn check(router: Router, actor: &AuthSession, items: Value) -> TestResult<Value> {
+    let response = call(
+        router,
+        Request::post("/api/admin/users/import/check")
+            .header("content-type", "application/json")
+            .extension(actor.clone())
+            .body(Body::from(json!({"items": items}).to_string()))?,
+    )
+    .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await?)?;
+    Ok(body["data"].clone())
+}
+
+async fn effects(pool: &PgPool) -> TestResult<(i64, i64, i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM user_account),
+                (SELECT count(*) FROM user_statistics),
+                (SELECT count(*) FROM user_role),
+                (SELECT count(*) FROM operation_log),
+                (SELECT version FROM cache_epoch WHERE scope='user_create' AND entity_id=0)",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn conflict_check_returns_sorted_candidate_subsets_without_writes(
+    pool: PgPool,
+) -> TestResult {
+    let (router, actor) = fixture(pool.clone(), FixedInitialPassword::default()).await?;
+    sqlx::query(
+        "INSERT INTO user_account (username, nickname, password_hash, email, student_no)
+         VALUES ('stored_z', 'Hidden', 'unused', 'z@example.org', 'Z-10'),
+                ('stored_a', 'Hidden', 'unused', 'a@example.org', 'A-10'),
+                ('unrelated', 'Hidden', 'unused', 'hidden@example.org', 'C-10'),
+                ('case_exact', 'Hidden', 'unused', 'case@example.org', 'CASE-10')",
+    )
+    .execute(&pool)
+    .await?;
+    let before = effects(&pool).await?;
+    let mut items = vec![
+        json!({"username":" STORED_Z ", "email":" Z@EXAMPLE.ORG ", "student_no":" Z-10 "}),
+        json!({"username":"stored_a", "email":" A@EXAMPLE.ORG ", "student_no":" A-10 "}),
+        json!({"username":" STORED_A ", "email":"z@example.org", "student_no":"Z-10"}),
+        json!({"username":"new_user", "email":"", "student_no":"case-10"}),
+        json!({"username":"new_user", "email":" \t ", "student_no":" \t "}),
+        json!({"username":"new_user", "email":null, "student_no":null}),
+    ];
+    items.extend((items.len()..2000).map(|index| json!({"username":format!("candidate_{index}")})));
+    assert_eq!(
+        check(router.clone(), &actor, json!(items)).await?,
+        json!({
+            "existing_usernames": ["stored_a", "stored_z"],
+            "existing_emails": ["a@example.org", "z@example.org"],
+            "existing_student_nos": ["A-10", "Z-10"],
+        })
+    );
+    assert_eq!(
+        check(
+            router,
+            &actor,
+            json!([{"username":"new_user", "student_no":"case-10"}])
+        )
+        .await?,
+        json!({"existing_usernames": [], "existing_emails": [], "existing_student_nos": []})
+    );
+    assert_eq!(effects(&pool).await?, before);
+    Ok(())
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn parallel_import_hashes_have_distinct_salts_and_authenticate_each_row(
+    pool: PgPool,
+) -> TestResult {
+    let fixed =
+        FixedInitialPassword::configured(Some(random_fixture()), PasswordPolicyConfig::default());
+    let (router, actor) = fixture(pool.clone(), fixed).await?;
+    let mut logins = Vec::new();
+    for mode in ["OWNER_DEFAULT", "CUSTOM_UNIFORM", "MANUAL_PER_ROW"] {
+        let rows: Vec<_> = (0..4)
+            .map(|index| {
+                let username = format!("{}_{}", mode.to_ascii_lowercase(), index);
+                let password = if mode == "MANUAL_PER_ROW" {
+                    format!("ManualPass{index}")
+                } else {
+                    random_fixture()
+                };
+                logins.push((username.clone(), password.clone(), mode == "OWNER_DEFAULT"));
+                if mode == "MANUAL_PER_ROW" {
+                    json!({"username": username, "password": password})
+                } else {
+                    json!({"username": username})
+                }
+            })
+            .collect();
+        let mut data = json!({"initial_password_mode": mode, "items":rows});
+        if mode == "CUSTOM_UNIFORM" {
+            data["initial_password"] = json!(random_fixture());
+        }
+        let (status, result) = submit(router.clone(), &actor, data).await?;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(result["data"]["created_count"], 4);
+        for (row, item) in rows.iter().zip(
+            result["data"]["items"]
+                .as_array()
+                .ok_or("missing result rows")?,
+        ) {
+            assert_eq!(item["user"]["username"], row["username"]);
+            assert!(item["generated_password"].is_null());
+        }
+    }
+    let hashes: Vec<String> =
+        sqlx::query_scalar("SELECT password_hash FROM user_account WHERE id <> $1")
+            .bind(actor.user_id)
+            .fetch_all(&pool)
+            .await?;
+    let mut salts = HashSet::new();
+    assert_eq!(hashes.len(), logins.len());
+    for hash in &hashes {
+        assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+        assert!(salts.insert(hash.split('$').nth(4).ok_or("missing salt")?));
+    }
+
+    let sessions = SessionStore::in_memory().with_epoch_pool(pool.clone());
+    let guard = LoginGuard::in_memory(LoginGuardConfig {
+        ip_rate_limit: 100,
+        ..Default::default()
+    })?;
+    for (username, password, restricted) in logins {
+        let response = rhenium_user::auth::login(
+            AxumState(pool.clone()),
+            AxumState(sessions.clone()),
+            AxumState(guard.clone()),
+            RequestContext {
+                trace_id: "fixture-login".into(),
+                client_ip: Some([192, 0, 2, 10].into()),
+            },
+            None,
+            HeaderMap::new(),
+            Json(rhenium_user::auth::dto::LoginRequest {
+                username: username.clone(),
+                password,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK, "{username}");
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await?)?;
+        assert_eq!(body["data"]["username"], username);
+        assert_eq!(
+            body["data"]["first_password_required"]
+                .as_bool()
+                .unwrap_or(false),
+            restricted
+        );
+    }
+    Ok(())
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn concurrent_unique_conflicts_roll_back_the_entire_import(pool: PgPool) -> TestResult {
+    let (router, actor) = fixture(pool.clone(), FixedInitialPassword::default()).await?;
+    for (field, identifier) in [
+        ("username", "race_username"),
+        ("email", "race@example.org"),
+        ("student_no", "RACE-1"),
+    ] {
+        let username = if field == "username" {
+            identifier.to_owned()
+        } else {
+            format!("race_{field}")
+        };
+        let email = (field == "email").then_some(identifier);
+        let student_no = (field == "student_no").then_some(identifier);
+        let mut row = json!({"username":username, "email":email, "student_no":student_no});
+        assert_eq!(
+            check(router.clone(), &actor, json!([row])).await?,
+            json!({"existing_usernames": [], "existing_emails": [], "existing_student_nos": []})
+        );
+        let before = effects(&pool).await?;
+        let mut competitor = pool.begin().await?;
+        let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *competitor)
+            .await?;
+        let existing_username = if field == "username" {
+            username
+        } else {
+            format!("winner_{field}")
+        };
+        sqlx::query(
+            "INSERT INTO user_account (username, nickname, password_hash, email, student_no)
+             VALUES ($1, 'concurrent winner', 'winner hash', $2, $3)",
+        )
+        .bind(&existing_username)
+        .bind(email)
+        .bind(student_no)
+        .execute(&mut *competitor)
+        .await?;
+        row["password"] = json!(random_fixture());
+        let request =
+            json!({"items":[{"username":"fixture_sibling", "password":random_fixture()}, row]});
+        let router = router.clone();
+        let actor = actor.clone();
+        let import = tokio::spawn(async move {
+            submit(router, &actor, request)
+                .await
+                .map_err(|error| error.to_string())
+        });
+
+        // The competitor is invisible to preflight. Wait until the import
+        // reaches the unique index and blocks on the competing transaction.
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                     WHERE $1 = ANY(pg_blocking_pids(pid))
+                       AND query LIKE 'WITH input AS%INSERT INTO user_account%')",
+                )
+                .bind(blocker)
+                .fetch_one(&pool)
+                .await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await??;
+        competitor.commit().await?;
+
+        let (status, body) = import.await??;
+        assert_eq!(status, StatusCode::CONFLICT, "{field}");
+        assert_eq!(body["code"], "USER_ALREADY_EXISTS", "{field}");
+        assert_eq!(
+            effects(&pool).await?,
+            (before.0 + 1, before.1, before.2, before.3, before.4)
+        );
+        let stored: String =
+            sqlx::query_scalar("SELECT password_hash FROM user_account WHERE username=$1")
+                .bind(existing_username)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(stored, "winner hash");
+    }
+    Ok(())
 }
 
 #[sqlx::test(migrations = "../../../db/migrations")]

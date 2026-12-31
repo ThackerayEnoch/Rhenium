@@ -16,12 +16,19 @@ The classic administration entry MUST link to an implemented page available to t
 - **AND** a signed-in user without the required read or creation permission sees the forbidden surface
 
 ### Requirement: Administrative account actions respect existing authorization and credentials
-The interface MUST allow authorized listing, creation, lifecycle changes, and role actions with confirmation for sensitive actions. The reset dialog MUST offer a separate on-demand reveal action. Spreadsheet import MUST provide a PrimeVue `DatePicker` and workbook modes (`RANDOM`, `OWNER_DEFAULT`, `CUSTOM_UNIFORM`) in the upload card. The account generator MUST retain its legacy three-column, three-mode layout, notice for default mode, and confirmed-only export.
+The interface MUST support authorized listing, creation, lifecycle/role actions with confirmation, and on-demand reset default password reveal. Spreadsheet import and the redesigned generator MUST use PrimeVue `DatePicker`, support up to 2,000 rows with full-batch internal duplicate and DB preflight checks, submit execution-bound 100-item chunks, preview random passwords with draft/confirmed Excel export in `RANDOM_ALPHANUMERIC_10`, and keep `OWNER_DEFAULT` credential-free.
+
+#### Scenario: Account generator offers rule-based and paste-lines entry with a full-width live preview table
+- **WHEN** an operator with `user:create` opens `/admin/users/import?mode=generate`
+- **THEN** the page provides a theme-aligned PrimeVue + TailwindCSS workspace without the legacy half-screen raw JSON `<pre>` dump, offering a switch between rule-based batch generation (prefix, start index, count 1–2,000, zero-pad width, optional nickname prefix) and paste-lines entry (usernames and optional nicknames, adding a per-row password textarea only in `MANUAL_PER_ROW` mode)
+- **AND** the generator exposes strictly `随机生成` (`RANDOM_ALPHANUMERIC_10`, default) / `默认密码` (`OWNER_DEFAULT`) / `手动输入` (`MANUAL_PER_ROW`), showing an unambiguous non-secret notice in `默认密码` mode
 
 #### Scenario: Bulk creation generates a random initial value for each row
-- **WHEN** a permitted operator selects random mode and confirms a valid spreadsheet or account preview
-- **THEN** the browser uses its secure random source to generate each initial value for submission, without exposing values in preview
-- **AND** the successful response confirms the created identities for matching within the current result
+- **WHEN** a permitted operator enters rows in the account generator or parses one or more Excel workbooks (up to 2,000 merged rows) in `RANDOM_ALPHANUMERIC_10` mode
+- **THEN** the browser immediately generates a 10-character cryptographic random password (`crypto.getRandomValues`, excluding `0/O/o/1/I/l`, containing at least one letter and one digit) bound in memory to each row and displays username, nickname, and initial password in the paginated preview table with visibility toggle, single-row regeneration, and batch regeneration
+- **AND** before submission, the operator may run a clearly labeled draft (uncreated) Excel export after confirming that accounts are not yet created and the file resides outside the app; download executes only after live `cache: 'no-store'` `/api/users/me` recheck and post-await validation of actor, permission, and draft revision, with formula-like values neutralized
+- **AND** editing nicknames or adding/removing rows preserves existing rows' bound passwords; modifying ANY exported field (username, nickname, email, student_no, row set, password, expiry, or first-change flag) marks a prior draft export stale and prompts re-export; submitting sends the exact bound passwords without re-rolling
+- **AND** transient plaintext passwords remain strictly in memory (never persisted to storage, URL, or console) and are cleared from state and DOM on mode switch, route leave, session/actor change, permission revocation, or `pagehide`, suppressing late async responses
 
 #### Scenario: A user can view the permission catalog
 - **WHEN** an authorized reader opens the permission catalog
@@ -29,14 +36,12 @@ The interface MUST allow authorized listing, creation, lifecycle changes, and ro
 
 #### Scenario: The bulk workflow prepares a uniform value
 - **WHEN** a permitted operator chooses `CUSTOM_UNIFORM` or `OWNER_DEFAULT` on spreadsheet import, or `OWNER_DEFAULT` on the account generator
-- **THEN** spreadsheet `CUSTOM_UNIFORM` masks the shared input, and `OWNER_DEFAULT` on BOTH spreadsheet import and generator submits only the fixed mode selection with forced first change and zero browser secret
-- **AND** the generator exposes strictly `随机生成` / `默认密码` / `手动输入` (omitting `统一自定义`, clearing any prior uniform value on entry) and shows an empty disabled password box with an unambiguous non-secret notice in `默认密码` mode so operators never mistake notice text for the password
-- **AND** the preview exposes mode, expiry and first-change status without credential text
+- **THEN** spreadsheet `CUSTOM_UNIFORM` masks the shared input, and `OWNER_DEFAULT` on both spreadsheet import and generator submits only the fixed mode selection with forced first change and never displays or exports the server default password
+- **AND** the preview exposes mode, expiry, and first-change status without any server default credential text
 
 #### Scenario: Per-row manual password mode validates rows without exposing credentials in preview
-- **WHEN** a permitted operator chooses manual per-row mode in the 3-column batch generator (never exposed on spreadsheet import)
-- **THEN** the parser pairs all columns strictly by original 1-based line number (handling CRLF, trailing newline, and middle blank lines while rejecting orphan/missing passwords and >500 rows with zero requests), stores passwords in an isolated transient map outside preview objects, forbids username renaming in manual preview, and clears credentials on submit, failure, unknown outcome, cancel, mode switch, route leave, or session change
-- **AND** copy JSON and export Excel actions remain disabled until batch creation is confirmed and export only non-secret confirmed metadata isolated from random-mode credential export
+- **WHEN** a permitted operator chooses `MANUAL_PER_ROW` in the batch generator (never exposed on spreadsheet import)
+- **THEN** the parser pairs columns strictly by original 1-based line number (handling CRLF, trailing newline, and middle blank lines while rejecting orphan/missing passwords and >2,000 rows with zero requests), stores manual passwords in an isolated transient map outside non-secret metadata exports, masks manual password cells in preview, forbids username renaming while bound to manual rows, and clears credentials on submit completion, mode switch, route leave, session change, or `pagehide`
 
 #### Scenario: Admin selects server fixed initial password for confirmation during password reset
 - **WHEN** an authorized admin clicks「设置为初始密码」in the reset-password dialog
@@ -102,25 +107,32 @@ Spreadsheet import and account generation MUST use PrimeVue `DatePicker` without
 
 ### Requirement: Bulk results are transient and distinguish known outcomes
 
-Ordinary Excel and JSON copy MUST contain only account metadata from confirmed successes. The authorized operator MUST explicitly confirm a separate Excel export of matched success rows from the current random batch. The interface MUST clear credentials when the short result window expires, after successful export, or upon leaving, replacing or losing the authorized result.
+Before creation, the client MUST flag full-batch internal duplicates (`username`, `email`, `student_no`) separately from `POST /api/admin/users/import/check` DB conflicts. Up to 2,000 valid rows MUST run in locked, session-bound 100-item chunks, separating confirmed, failed, unsubmitted, and unknown outcomes without blind retry. Post-import metadata and random exports MUST cover confirmed rows only, clearing credentials on download, TTL, or exit.
+
+#### Scenario: Full-batch internal duplicates and database conflicts block creation before any account is written
+- **WHEN** a merged batch (including rows across workbooks or spanning chunk boundaries such as row 1 and row 101) contains duplicate normalized usernames, lowercased emails, or trimmed case-sensitive student numbers (ignoring empty optional values), or `POST /api/admin/users/import/check` reports existing database identifiers
+- **THEN** the interface marks all participating internal-duplicate rows distinctly from database-existing conflict rows, blocks submission with zero `POST /api/admin/users/import` calls, and allows fixing or removing conflicts before retrying preflight
+- **AND** `POST /api/admin/users/import/check` transmits only whitelisted identifier fields without passwords or profile fields
+
+#### Scenario: Large valid batch submits sequentially in execution-bound 100-item chunks with live progress
+- **WHEN** an operator confirms import of up to 2,000 valid non-conflicting rows (e.g., 250 rows across 100/100/50 chunks)
+- **THEN** the client locks editing, regeneration, mode switching, and duplicate submission against an immutable run snapshot bound to actor, run revision, draft revision, and policy, re-validating session and `user:create` after preflight and before/after each chunk
+- **AND** only identity-matched 201 responses promote chunk rows to confirmed created status with live progress updates
 
 #### Scenario: A submission fails or the browser loses its response
-
-- **WHEN** the server rejects the batch or the client cannot establish whether a submission committed
-- **THEN** no success result, Excel download or copied JSON is available for that submission
-- **AND** an ambiguous outcome is identified as unknown and the interface does not automatically submit again or infer that no account was created
+- **WHEN** chunk `k` fails with a definite error (409/400/403), an ambiguous error (5xx/408/network/mismatched 201), or the session is revoked, switched, or unloaded mid-flight
+- **THEN** the client halts remaining chunks `k+1..M`, suppresses late responses on session invalidation or unload without claiming an in-flight chunk rolled back, and explicitly distinguishes confirmed rows (`1..k-1`), failed or unknown chunk `k`, and unsubmitted rows (`k+1..M`)
+- **AND** retry selects only definite failed and unsubmitted rows with a fresh full preflight check, never resending confirmed or unknown-outcome rows and never inferring ownership from preflight
 
 #### Scenario: The operator copies or downloads a successful result
-
-- **WHEN** the operator invokes Excel or JSON output from the current success panel
-- **THEN** only the created account metadata is exported, formula-like data is written as text in Excel, and the result is unavailable after clearing the panel or losing the session
+- **WHEN** the operator invokes metadata Excel or JSON output from the confirmed result
+- **THEN** only confirmed created account metadata is exported (excluding plaintext passwords), formula-like data is written as text in Excel, and the result is unavailable after clearing the panel or losing the session
 
 #### Scenario: An authorized operator exports the successful random rows
-
-- **WHEN** the operator confirms sensitive Excel export a second time after a successful random batch
-- **THEN** after checking current authority and matching confirmed account identities, the file contains only the successful usernames and their associated random initial values
-- **AND** the confirmation explains that the file remains outside the application and the current plaintext result is cleared after download is initiated
-- **AND** uniform credentials and preview, failed, unverifiable, expired or unknown results cannot be exported
+- **WHEN** an authorized operator confirms sensitive Excel export from a completed or partially halted `RANDOM_ALPHANUMERIC_10` result
+- **THEN** after a separate second confirmation explaining the file lives outside the app, a live `cache: 'no-store'` `/api/users/me` recheck verifying exact actor identity and `user:create`, and post-await validation of revision and the 5-minute TTL (starting at full completion or partial halt), the downloaded file contains only confirmed created rows matched to their submitted random passwords
+- **AND** initiating confirmed sensitive download immediately clears transient plaintext credentials so they cannot be exported again, while revocation, actor switch, `pagehide`, draft edit, or TTL expiry blocks download and clears all plaintext from memory and DOM
+- **AND** uniform/default/manual credentials and failed, unverified, unsubmitted, expired, or unknown-outcome rows are never exported as confirmed random credentials
 
 ### Requirement: Classic notice administration requires notice management permission
 

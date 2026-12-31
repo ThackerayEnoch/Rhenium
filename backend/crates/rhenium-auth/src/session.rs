@@ -40,13 +40,14 @@ pub struct SessionStore {
     epoch_pool: Option<PgPool>,
     #[cfg(test)]
     test_now: Option<Arc<std::sync::atomic::AtomicI64>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-restricted-session"))]
     test_lookups: Arc<Mutex<HashMap<String, TestLookup>>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-restricted-session"))]
 #[derive(Clone, Copy)]
 enum TestLookup {
+    #[cfg(test)]
     Error(fn() -> AppError),
     FirstPasswordRequired,
 }
@@ -80,7 +81,7 @@ impl SessionStore {
             epoch_pool: None,
             #[cfg(test)]
             test_now: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-restricted-session"))]
             test_lookups: Default::default(),
         }
     }
@@ -92,7 +93,7 @@ impl SessionStore {
             epoch_pool: None,
             #[cfg(test)]
             test_now: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-restricted-session"))]
             test_lookups: Default::default(),
         }
     }
@@ -105,7 +106,7 @@ impl SessionStore {
             epoch_pool: None,
             #[cfg(test)]
             test_now: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-restricted-session"))]
             test_lookups: Default::default(),
         })
     }
@@ -118,7 +119,7 @@ impl SessionStore {
             epoch_pool: None,
             #[cfg(test)]
             test_now: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-restricted-session"))]
             test_lookups: Default::default(),
         })
     }
@@ -150,12 +151,19 @@ impl SessionStore {
             .insert(token.to_owned(), TestLookup::Error(error));
     }
 
-    #[cfg(test)]
-    pub(crate) fn require_first_password_for_test(&self, token: &str) {
+    #[cfg(any(test, feature = "test-restricted-session"))]
+    #[doc(hidden)]
+    pub fn require_first_password_for_test(&self, token: &str) -> AppResult<()> {
+        if !matches!(self.backend, Backend::InMemory(_)) {
+            return Err(AppError::internal(
+                "restriction injection requires an in-memory session store",
+            ));
+        }
         self.test_lookups
             .lock()
-            .unwrap()
+            .map_err(AppError::internal)?
             .insert(token.to_owned(), TestLookup::FirstPasswordRequired);
+        Ok(())
     }
 
     #[cfg(feature = "test-session-logout")]
@@ -372,7 +380,7 @@ impl SessionStore {
         &self,
         token: &str,
     ) -> AppResult<Option<AuthzContext>> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-restricted-session"))]
         let test_lookup = self
             .test_lookups
             .lock()
@@ -397,7 +405,7 @@ impl SessionStore {
             Backend::Redis(cache) => self.authorize_session(cache, token, stored).await.map(Some),
             Backend::InMemory(_) => {
                 let context = AuthzContext::session_only(stored.session);
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-restricted-session"))]
                 let context = {
                     let mut context = context;
                     if matches!(test_lookup, Some(TestLookup::FirstPasswordRequired)) {

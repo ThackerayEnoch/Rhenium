@@ -5,6 +5,36 @@ use super::{
 use rhenium_core::{AppError, ErrorCode};
 use rhenium_infra::config::PasswordPolicyConfig;
 
+#[tokio::test]
+async fn cancelling_hash_waiter_keeps_permit_until_blocking_job_exits() {
+    use std::{sync::Arc, time::Duration};
+    use tokio::sync::{oneshot, Semaphore};
+
+    let permits = Arc::new(Semaphore::new(1));
+    let permit = permits.clone().acquire_owned().await.unwrap();
+    let (started_tx, started_rx) = oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let waiter = tokio::spawn(async move {
+        super::spawn_password_hash(permit, move || {
+            let _ = started_tx.send(());
+            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            hash_password_sync("Test1234")
+        })
+        .await
+    });
+    started_rx.await.unwrap();
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
+    assert_eq!(permits.available_permits(), 0);
+    release_tx.send(()).unwrap();
+    let permit = tokio::time::timeout(Duration::from_secs(10), permits.clone().acquire_owned())
+        .await
+        .unwrap()
+        .unwrap();
+    drop(permit);
+    assert_eq!(permits.available_permits(), 1);
+}
+
 #[test]
 fn argon_hashes_are_phc_random_and_verify() {
     let first = hash_password_sync("Test1234").expect("hash succeeds");

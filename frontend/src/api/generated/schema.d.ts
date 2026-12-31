@@ -901,6 +901,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/users/import/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['check_import_users'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/users/{id}': {
     parameters: {
       query?: never;
@@ -1833,6 +1849,16 @@ export interface components {
         student_no?: string | null;
         updated_at: components['schemas']['UtcDateTime'];
         username: string;
+      };
+      message: string;
+      trace_id: string;
+    };
+    ApiResponse_BatchImportConflictCheckResponse: {
+      code: components['schemas']['ErrorCode'];
+      data?: {
+        existing_emails: string[];
+        existing_student_nos: string[];
+        existing_usernames: string[];
       };
       message: string;
       trace_id: string;
@@ -3104,6 +3130,19 @@ export interface components {
       image_url: string;
       link_url?: string | null;
       title?: string | null;
+    };
+    BatchImportConflictCheckItem: {
+      email?: string | null;
+      student_no?: string | null;
+      username: string;
+    };
+    BatchImportConflictCheckRequest: {
+      items: components['schemas']['BatchImportConflictCheckItem'][];
+    };
+    BatchImportConflictCheckResponse: {
+      existing_emails: string[];
+      existing_student_nos: string[];
+      existing_usernames: string[];
     };
     BatchImportUserItem: {
       email?: string | null;
@@ -6616,6 +6655,58 @@ export interface operations {
       };
       /** @description Duplicate account identifiers */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+    };
+  };
+  check_import_users: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BatchImportConflictCheckRequest'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          /** @description no-store */
+          'Cache-Control'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiResponse_BatchImportConflictCheckResponse'];
+        };
+      };
+      /** @description Invalid batch identifiers or item count */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EmptyResponse'];
+        };
+      };
+      /** @description Requires user:create and unrestricted session */
+      403: {
         headers: {
           [name: string]: unknown;
         };

@@ -1,6 +1,15 @@
 import { expect, it } from 'vite-plus/test';
 import { utils, write } from 'xlsx';
-import { parseUserWorkbook, spreadsheetLimit, parseGeneratorLines } from './userImport';
+import {
+  findInternalDuplicates,
+  generateRuleUsers,
+  isValidUsername,
+  maxBatchUsers,
+  normalizeUsername,
+  parseGeneratorLines,
+  parseUserWorkbook,
+  spreadsheetLimit,
+} from './userImport';
 
 for (const bookType of ['xls', 'xlsx'] as const) {
   it(`reads the legacy ${bookType} user columns and preserves leading zeros`, async () => {
@@ -79,15 +88,16 @@ it('accepts a workbook of exactly 5 MiB and rejects a valid workbook one byte la
   await expect(parseUserWorkbook(oversized)).rejects.toThrow('请选择不超过 5 MB');
 });
 
-it('imports all 500 data rows and rejects a workbook with a 501st row', async () => {
+it('imports all 2000 data rows and rejects a workbook with a 2001st row', async () => {
   const file = (count: number) => {
     const bytes: ArrayBuffer = write(workbookWithRows(count), { bookType: 'xlsx', type: 'array' });
     return new File([bytes], 'rows.xlsx');
   };
-  const users = await parseUserWorkbook(file(500));
-  expect(users).toHaveLength(500);
-  expect(users[499]?.student_no).toBe('s1499');
-  await expect(parseUserWorkbook(file(501))).rejects.toThrow('单个工作表最多导入 500 行');
+  expect(maxBatchUsers).toBe(2000);
+  const users = await parseUserWorkbook(file(2000));
+  expect(users).toHaveLength(2000);
+  expect(users[1999]?.student_no).toBe('s2999');
+  await expect(parseUserWorkbook(file(2001))).rejects.toThrow('单个工作表最多导入 2000 行');
 });
 
 it.each([
@@ -97,10 +107,10 @@ it.each([
   ['alice\nbravo', '', 'Row-A7!', '第 2 行缺少密码'],
   ['', '', '', '第 1 行缺少用户名'],
   [
-    Array.from({ length: 501 }, (_, index) => `user${index}`).join('\n'),
+    Array.from({ length: 2001 }, (_, index) => `user${index}`).join('\n'),
     '',
     undefined,
-    '第 501 行超过',
+    '第 2001 行超过',
   ],
 ])(
   'rejects invalid generator alignment at the original line (%#)',
@@ -118,4 +128,57 @@ it('rejects a workbook row with a missing student number or name at its original
   );
   const file = new File([write(book, { bookType: 'xlsx', type: 'array' })], 'missing.xlsx');
   await expect(parseUserWorkbook(file)).rejects.toThrow('第 7 行需要学号和姓名');
+});
+
+it('generates rule-based user batches up to 2000 rows and rejects out-of-range configs', () => {
+  const rows = generateRuleUsers(
+    { prefix: 'stu2026_', start: 1, count: 3, padWidth: 3, nicknamePrefix: '队员' },
+    10,
+  );
+  expect(rows).toEqual([
+    { id: 10, username: 'stu2026_001', nickname: '队员001' },
+    { id: 11, username: 'stu2026_002', nickname: '队员002' },
+    { id: 12, username: 'stu2026_003', nickname: '队员003' },
+  ]);
+  expect(generateRuleUsers({ prefix: 'u_', start: 1, count: 2000, padWidth: 4 }).length).toBe(2000);
+  expect(() => generateRuleUsers({ prefix: 'u_', start: 1, count: 2001, padWidth: 4 })).toThrow(
+    '1 至 2000',
+  );
+  expect(() => generateRuleUsers({ prefix: 'a', start: 1, count: 1, padWidth: 0 })).toThrow(
+    '4 至 20 位',
+  );
+});
+
+it('detects full-batch internal duplicates across chunk boundaries using backend-aligned normalization', () => {
+  const rows = [
+    { id: 1, username: 'Alice_01', email: 'Team@Example.com', student_no: 'S001' },
+    ...Array.from({ length: 99 }, (_, index) => ({
+      id: index + 2,
+      username: `user_${index + 2}`,
+      email: '   ',
+      student_no: '',
+    })),
+    // Row 101 crosses the 100-item chunk boundary
+    { id: 101, username: ' alice_01 ', email: 'other@example.com', student_no: 's001' },
+    { id: 102, username: 'user_102', email: 'team@example.com', student_no: ' S001 ' },
+  ];
+
+  const dupes = findInternalDuplicates(rows);
+  // Row 1 collides on username (with 101), email (with 102), and case-sensitive student_no (with 102)
+  expect(dupes.get(1)).toEqual(['username', 'email', 'student_no']);
+  // Row 101 collides ONLY on username (its student_no 's001' differs in case from 'S001')
+  expect(dupes.get(101)).toEqual(['username']);
+  // Row 102 collides on email (case-insensitive) and student_no (trimmed case-sensitive)
+  expect(dupes.get(102)).toEqual(['email', 'student_no']);
+  // Blank/whitespace optional email & student_no on rows 2..100 must NEVER collide
+  expect(dupes.size).toBe(3);
+});
+
+it('validates usernames strictly as ASCII before lowercasing (matching backend shared.rs)', () => {
+  expect(isValidUsername('Alice_01')).toBe(true);
+  expect(normalizeUsername(' Alice_01 ')).toBe('alice_01');
+  // Unicode Kelvin sign U+212A folds to 'k' under JS toLowerCase(), but must be rejected as non-ASCII
+  expect(isValidUsername('\u212aabc')).toBe(false);
+  expect(normalizeUsername('\u212aabc')).toBe('\u212aabc');
+  expect(isValidUsername('İabc')).toBe(false);
 });

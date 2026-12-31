@@ -15,6 +15,7 @@ const fetchResponse = vi.hoisted(() => {
 afterEach(() => {
   fetchResponse.mockReset();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 afterAll(() => vi.unstubAllGlobals());
 
@@ -113,4 +114,74 @@ it('rechecks authorizations on ordinary delivery and clears both kinds of result
   expect(result.accounts.value).toBeUndefined();
   expect(result.randomAvailable.value).toBe(false);
   expect(result.error.value).toBe('当前会话没有权限交付此批次。');
+});
+
+it('accumulates confirmed chunks, starts 5-minute TTL on partial halt, and clears random credentials on single download', async () => {
+  vi.useFakeTimers();
+  const createObjectURL = vi.fn(() => 'blob:confirmed');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  const result = useBulkUserResult(() => actor);
+  expect(result.beginRun(actor, true)).toBe(true);
+  const chunk1 = result.appendChunk(
+    [user.username],
+    { created_count: 1, items: [{ user }] },
+    new Map([[user.username, 'Synthetic2A']]),
+  );
+  expect(chunk1).toHaveLength(1);
+  // Random download stays unavailable until finalizeRun() marks full completion or partial halt
+  expect(result.randomAvailable.value).toBe(false);
+
+  // Duplicate ID on a later chunk is rejected without wiping chunk 1
+  expect(
+    result.appendChunk(
+      [second.username],
+      { created_count: 1, items: [{ user: { ...second, id: user.id } }] },
+      new Map([[second.username, 'Synthetic3B']]),
+    ),
+  ).toBeNull();
+
+  // Partial halt starts the 5-minute TTL
+  result.finalizeRun();
+  expect(result.randomAvailable.value).toBe(true);
+  expect(result.accounts.value).toHaveLength(1);
+
+  fetchResponse.mockResolvedValueOnce(Response.json({ code: 'OK', data: actor }));
+  await result.deliver('random');
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+  // Sensitive credentials cleared immediately upon download start (single-use)
+  expect(result.randomAvailable.value).toBe(false);
+  expect(result.accounts.value).toHaveLength(1);
+});
+
+it('blocks confirmed sensitive download if actor switches or TTL expires during async /api/users/me wait', async () => {
+  vi.useFakeTimers();
+  let current = actor;
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  const result = useBulkUserResult(() => current);
+  result.rememberRandom(user.username, 'Synthetic2A');
+  result.rememberRandom(second.username, 'Synthetic3B');
+  expect(result.complete(usernames, payload)).toBe(true);
+
+  let resolveMe!: (response: Response) => void;
+  fetchResponse.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveMe = resolve;
+      }),
+  );
+
+  const pending = result.deliver('random');
+  await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(1));
+  // Actor switches while /api/users/me is in flight
+  current = { ...actor, id: 99, username: 'other_admin' };
+  resolveMe(Response.json({ code: 'OK', data: actor }));
+  await pending;
+
+  expect(clickSpy).not.toHaveBeenCalled();
+  expect(result.accounts.value).toBeUndefined();
+  expect(result.randomAvailable.value).toBe(false);
 });

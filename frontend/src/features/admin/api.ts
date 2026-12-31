@@ -7,6 +7,8 @@ export type AdminUser = Schemas['AdminUserDto'];
 export type NewUser = Schemas['AdminCreateUserRequest'];
 export type UserUpdate = Schemas['AdminUpdateUserRequest'];
 export type UserImport = Schemas['BatchImportUsersRequest'];
+export type UserImportConflictCheck = Schemas['BatchImportConflictCheckRequest'];
+export type UserImportConflictCheckResponse = Schemas['BatchImportConflictCheckResponse'];
 export type Role = Schemas['RoleDto'];
 export type Permission = Schemas['PermissionDto'];
 export type IpStrategy = Schemas['IpStrategyDto'];
@@ -55,6 +57,23 @@ export async function updateUser(id: number, body: UserUpdate, client: ApiClient
 
 export async function importUsers(body: UserImport, client: ApiClient = apiClient) {
   return required(unwrap(await client.POST('/api/admin/users/import', { body })));
+}
+
+export async function importUsersWithStatus(body: UserImport, client: ApiClient = apiClient) {
+  const result = await client.POST('/api/admin/users/import', { body });
+  return {
+    status: result.response.status,
+    data: required(unwrap(result)),
+  };
+}
+
+export async function checkImportUsers(
+  body: UserImportConflictCheck,
+  client: ApiClient = apiClient,
+): Promise<UserImportConflictCheckResponse> {
+  return required(
+    unwrap(await client.POST('/api/admin/users/import/check', { body, cache: 'no-store' })),
+  );
 }
 
 export async function getDefaultPassword(client: ApiClient = apiClient) {
