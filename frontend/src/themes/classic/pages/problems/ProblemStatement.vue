@@ -117,27 +117,27 @@ async function copySample(value: string) {
 </script>
 
 <template>
-  <div class="w-full h-full flex flex-col items-start">
+  <div
+    class="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_22.5rem]"
+  >
     <div
-      class="w-[70%] p-4 shadow-lg bg-white dark:bg-gray-800"
-      :class="{ 'max-[767px]:w-full': contestId === undefined }"
+      class="min-w-0 w-full rounded-none border border-surface-200 bg-surface-0 p-5 shadow-sm dark:border-surface-700 dark:bg-surface-900 lg:p-7"
     >
-      <h1 class="text-3xl font-bold mb-4">{{ problem.title }}</h1>
-      <div
-        class="mb-4 flex items-center"
-        :class="{ 'max-[767px]:flex-wrap': contestId === undefined }"
-      >
-        <Tag class="mr-2" severity="info">题目ID: {{ problem.display_id ?? problem.id }}</Tag>
-        <Tag class="mr-2" severity="success">时间限制: {{ formatTime(problem.time_limit_ms) }}</Tag>
-        <Tag class="mr-2" severity="danger">空间限制: {{ problem.memory_limit_mb }}MiB</Tag>
-        <Tag v-if="problem.judge_mode" class="mr-2" severity="info">
+      <h1 class="mb-4 text-2xl font-bold text-surface-900 dark:text-surface-0 lg:text-3xl">
+        {{ problem.title }}
+      </h1>
+      <div class="mb-6 flex flex-wrap items-center gap-2">
+        <Tag severity="info">题目ID: {{ problem.display_id ?? problem.id }}</Tag>
+        <Tag severity="success">时间限制: {{ formatTime(problem.time_limit_ms) }}</Tag>
+        <Tag severity="danger">空间限制: {{ problem.memory_limit_mb }}MiB</Tag>
+        <Tag v-if="problem.judge_mode" severity="info">
           判题模式: {{ judgeModeLabel(problem.judge_mode) }}
         </Tag>
-        <Tag class="mr-2" severity="warn">类型: ACM</Tag>
+        <Tag severity="warn">类型: ACM</Tag>
       </div>
-      <div class="mb-4">
-        <h2 class="text-xl font-semibold mb-2 text-blue-500">题目描述</h2>
-        <div>
+      <div class="mb-6">
+        <h2 class="mb-2 text-xl font-semibold text-blue-500">题目描述</h2>
+        <div class="min-w-0 overflow-x-auto">
           <MdPreview
             :id="previewIds.description"
             :theme="layoutConfig.darkTheme ? 'dark' : 'light'"
@@ -148,9 +148,9 @@ async function copySample(value: string) {
           />
         </div>
       </div>
-      <div class="mb-4">
-        <h2 class="text-xl font-semibold mb-2 text-blue-500">输入格式</h2>
-        <div>
+      <div class="mb-6">
+        <h2 class="mb-2 text-xl font-semibold text-blue-500">输入格式</h2>
+        <div class="min-w-0 overflow-x-auto">
           <MdPreview
             :id="previewIds.input"
             :theme="layoutConfig.darkTheme ? 'dark' : 'light'"
@@ -161,9 +161,9 @@ async function copySample(value: string) {
           />
         </div>
       </div>
-      <div class="mb-4">
-        <h2 class="text-xl font-semibold mb-2 text-blue-500">输出格式</h2>
-        <div>
+      <div class="mb-6">
+        <h2 class="mb-2 text-xl font-semibold text-blue-500">输出格式</h2>
+        <div class="min-w-0 overflow-x-auto">
           <MdPreview
             :id="previewIds.output"
             :theme="layoutConfig.darkTheme ? 'dark' : 'light'"
@@ -174,20 +174,19 @@ async function copySample(value: string) {
           />
         </div>
       </div>
-      <div class="mb-4">
+      <div class="mb-6">
         <!-- 输入输出样例 标题 -->
-        <h2 class="text-xl font-semibold mb-2 text-blue-500">输入输出样例</h2>
+        <h2 class="mb-3 text-xl font-semibold text-blue-500">输入输出样例</h2>
 
         <div
           v-for="(example, index) in problem.examples"
           :key="index"
-          class="flex items-start p-4 pb-0 pt-0 rounded"
-          :class="{ 'max-[767px]:flex-col max-[767px]:gap-4': contestId === undefined }"
+          class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2"
         >
           <!-- 输入样例 -->
-          <div class="flex-1" :class="{ 'min-w-0 max-[767px]:w-full': contestId === undefined }">
-            <div class="flex items-center justify-between mb-1">
-              <span class="text-sm text-gray-500 font-bold">输入样例 #{{ index + 1 }}</span>
+          <div class="min-w-0">
+            <div class="mb-1 flex items-center justify-between">
+              <span class="text-sm font-bold text-muted-color">输入样例 #{{ index + 1 }}</span>
               <Button
                 icon="pi pi-copy"
                 class="p-button-text"
@@ -196,18 +195,14 @@ async function copySample(value: string) {
               />
             </div>
             <pre
-              class="p-3 bg-gray-100 dark:bg-black rounded-md border"
-              :class="{ 'overflow-x-auto': contestId === undefined }"
+              class="overflow-x-auto rounded-none border border-surface-200 bg-surface-50 p-3 font-mono text-sm dark:border-surface-700 dark:bg-surface-950"
               >{{ example.input }}</pre>
           </div>
 
           <!-- 输出样例 -->
-          <div
-            class="flex-1 ml-4"
-            :class="{ 'min-w-0 max-[767px]:ml-0 max-[767px]:w-full': contestId === undefined }"
-          >
-            <div class="flex items-center justify-between mb-1">
-              <span class="text-sm text-gray-500 font-bold">输出样例 #{{ index + 1 }}</span>
+          <div class="min-w-0">
+            <div class="mb-1 flex items-center justify-between">
+              <span class="text-sm font-bold text-muted-color">输出样例 #{{ index + 1 }}</span>
               <Button
                 icon="pi pi-copy"
                 class="p-button-text"
@@ -216,53 +211,54 @@ async function copySample(value: string) {
               />
             </div>
             <pre
-              class="p-3 bg-gray-100 dark:bg-black rounded-md border"
-              :class="{ 'overflow-x-auto': contestId === undefined }"
+              class="overflow-x-auto rounded-none border border-surface-200 bg-surface-50 p-3 font-mono text-sm dark:border-surface-700 dark:bg-surface-950"
               >{{ example.output }}</pre>
           </div>
         </div>
-        <p v-if="!problem.examples.length" class="text-gray-500">暂无样例。</p>
+        <p v-if="!problem.examples.length" class="text-muted-color">暂无样例。</p>
       </div>
-      <div v-if="problem.hint" class="mb-4">
-        <h2 class="text-xl font-semibold mb-2 text-blue-500">提示</h2>
-        <MdPreview
-          :id="previewIds.hint"
-          :theme="layoutConfig.darkTheme ? 'dark' : 'light'"
-          :model-value="problem.hint ?? ''"
-          no-mermaid
-          no-katex
-          no-highlight
-        />
+      <div v-if="problem.hint" class="mb-2">
+        <h2 class="mb-2 text-xl font-semibold text-blue-500">提示</h2>
+        <div class="min-w-0 overflow-x-auto">
+          <MdPreview
+            :id="previewIds.hint"
+            :theme="layoutConfig.darkTheme ? 'dark' : 'light'"
+            :model-value="problem.hint ?? ''"
+            no-mermaid
+            no-katex
+            no-highlight
+          />
+        </div>
       </div>
     </div>
-    <div
-      class="fixed top-22 right-10 w-[25%] max-h-[calc(100vh-5.5rem)] overflow-y-auto"
-      :class="{
-        'max-[767px]:static max-[767px]:w-full max-[767px]:max-h-none max-[767px]:mt-4':
-          contestId === undefined,
-      }"
+    <aside
+      class="min-w-0 w-full space-y-4 lg:sticky lg:top-22 max-h-[calc(100vh-5.5rem)] max-lg:max-h-none lg:overflow-y-auto"
     >
-      <div class="p-4 bg-white dark:bg-gray-800 shadow-lg">
-        <dl class="flex justify-between items-center gap-2 mb-4">
-          <dt class="shrink-0 text-gray-600 dark:text-gray-300 font-semibold">出题人</dt>
-          <dd class="min-w-0 break-words text-right text-gray-800 dark:text-gray-100">
+      <div
+        class="rounded-none border border-surface-200 bg-surface-0 p-4 shadow-sm dark:border-surface-700 dark:bg-surface-900"
+      >
+        <dl class="mb-3 flex items-center justify-between gap-2">
+          <dt class="shrink-0 font-semibold text-muted-color">出题人</dt>
+          <dd class="min-w-0 break-words text-right text-surface-900 dark:text-surface-0">
             {{ problem.creator_nickname?.trim() || problem.creator_username?.trim() || '—' }}
           </dd>
         </dl>
         <!-- 统计信息组 -->
-        <div class="flex justify-between items-center mb-4">
-          <span class="text-gray-600 font-semibold font-medium">提交总数</span>
-          <span class="text-gray-800 font-semibold">{{ problem.submission_count }}</span>
+        <div class="mb-3 flex items-center justify-between">
+          <span class="font-semibold text-muted-color">提交总数</span>
+          <span class="font-semibold text-surface-900 tabular-nums dark:text-surface-0">{{
+            problem.submission_count
+          }}</span>
         </div>
-        <div class="flex justify-between items-center mb-4">
-          <span class="text-gray-600 font-semibold font-medium">正确提交</span>
-          <span class="text-green-500 font-semibold">{{ problem.ac_count }}</span>
+        <div class="mb-3 flex items-center justify-between">
+          <span class="font-semibold text-muted-color">正确提交</span>
+          <span class="font-semibold text-green-500 tabular-nums">{{ problem.ac_count }}</span>
         </div>
-        <div class="flex justify-between items-center mb-4">
-          <span class="text-gray-600 font-semibold font-medium">通过率</span>
+        <div class="mb-3 flex items-center justify-between">
+          <span class="font-semibold text-muted-color">通过率</span>
           <span
             v-if="problem.submission_count != null && problem.ac_count != null"
-            class="text-blue-500 font-semibold"
+            class="font-semibold text-blue-500 tabular-nums"
           >
             {{
               (problem.submission_count > 0
@@ -272,9 +268,9 @@ async function copySample(value: string) {
             }}%
           </span>
         </div>
-        <div class="flex justify-between items-center mb-6">
-          <span class="text-gray-600 font-semibold font-medium">是否AC</span>
-          <span class="text-green-500 font-semibold" aria-label="当前用户是否AC">{{
+        <div class="mb-5 flex items-center justify-between">
+          <span class="font-semibold text-muted-color">是否AC</span>
+          <span class="font-semibold text-green-500" aria-label="当前用户是否AC">{{
             isSolved() ? '✓' : ''
           }}</span>
         </div>
@@ -289,14 +285,16 @@ async function copySample(value: string) {
       <!-- 题目标签区域 -->
       <div
         v-if="problem.tags?.length"
-        class="card mt-4 mb-4 p-4 bg-white dark:bg-gray-800 shadow-md rounded-none"
+        class="rounded-none border border-surface-200 bg-surface-0 p-4 shadow-sm dark:border-surface-700 dark:bg-surface-900"
       >
-        <h3 class="text-lg font-semibold mb-3 text-gray-700 dark:text-gray-200">当前题目标签</h3>
+        <h3 class="mb-3 text-base font-semibold text-surface-900 dark:text-surface-0">
+          当前题目标签
+        </h3>
         <div class="flex flex-wrap gap-2">
           <template v-for="tag in problem.tags" :key="tag.id">
             <span
               :style="{ backgroundColor: tagColor(tag) }"
-              class="inline-flex items-center text-sm font-bold rounded px-3 py-1 text-white shadow-sm max-w-full truncate"
+              class="inline-flex max-w-full items-center truncate rounded px-3 py-1 text-sm font-bold text-white shadow-sm"
             >
               {{ tag.name }}
             </span>
@@ -306,7 +304,7 @@ async function copySample(value: string) {
       <VerdictStatisticsCard
         v-if="statisticsVisible"
         ref="statisticsCard"
-        class="my-4"
+        class="!rounded-none border border-surface-200 !bg-surface-0 !shadow-sm dark:border-surface-700 dark:!bg-surface-900"
         :statistics="statistics"
         closable
         @close="setStatisticsVisible(false)"
@@ -314,13 +312,12 @@ async function copySample(value: string) {
       <Button
         v-else
         ref="showStatisticsButton"
-        class="my-4"
         icon="pi pi-chart-bar"
         label="显示提交统计"
         size="small"
         severity="secondary"
         @click="setStatisticsVisible(true)"
       />
-    </div>
+    </aside>
   </div>
 </template>

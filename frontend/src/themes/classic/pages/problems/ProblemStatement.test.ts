@@ -112,6 +112,12 @@ it('preserves ordered tag colors, renders the creator, and shows six bars withou
   const card = page.querySelector('section[aria-label="提交统计"]');
   expect(card?.textContent).not.toContain(problem.title);
   expect(card?.parentElement?.classList.contains('max-h-[calc(100vh-5.5rem)]')).toBe(true);
+  expect(card?.parentElement?.classList.contains('lg:sticky')).toBe(true);
+  expect(card?.parentElement?.classList.contains('fixed')).toBe(false);
+  expect(page.firstElementChild?.classList.contains('max-w-[1440px]')).toBe(true);
+  expect(page.firstElementChild?.classList.contains('mx-auto')).toBe(true);
+  expect(page.firstElementChild?.firstElementChild?.classList.contains('rounded-none')).toBe(true);
+  expect(card?.classList.contains('!rounded-none')).toBe(true);
   await vi.waitFor(() => {
     expect(
       [...page.querySelectorAll('[role="progressbar"]')].map((bar) =>
