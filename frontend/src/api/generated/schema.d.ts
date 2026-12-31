@@ -2978,6 +2978,8 @@ export interface components {
     ApiResponse_Vec_ContestUserDto: {
       code: components['schemas']['ErrorCode'];
       data?: {
+        is_disabled: boolean;
+        is_expired: boolean;
         nickname: string;
         student_no?: string | null;
         user_id: components['schemas']['UserId'];
@@ -3476,6 +3478,8 @@ export interface components {
       submission_count: number;
     };
     ContestUserDto: {
+      is_disabled: boolean;
+      is_expired: boolean;
       nickname: string;
       student_no?: string | null;
       user_id: components['schemas']['UserId'];

@@ -11848,9 +11848,17 @@
               "required": [
                 "user_id",
                 "username",
-                "nickname"
+                "nickname",
+                "is_disabled",
+                "is_expired"
               ],
               "properties": {
+                "is_disabled": {
+                  "type": "boolean"
+                },
+                "is_expired": {
+                  "type": "boolean"
+                },
                 "nickname": {
                   "type": "string"
                 },
@@ -13854,9 +13862,17 @@
         "required": [
           "user_id",
           "username",
-          "nickname"
+          "nickname",
+          "is_disabled",
+          "is_expired"
         ],
         "properties": {
+          "is_disabled": {
+            "type": "boolean"
+          },
+          "is_expired": {
+            "type": "boolean"
+          },
           "nickname": {
             "type": "string"
           },
