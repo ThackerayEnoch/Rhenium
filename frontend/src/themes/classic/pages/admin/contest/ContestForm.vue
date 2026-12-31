@@ -232,6 +232,7 @@
               :options="collaboratorOptions"
               optionLabel="nickname"
               optionValue="user_id"
+              :optionDisabled="isInactiveCollaborator"
               placeholder="选择协助用户..."
               class="w-full max-w-sm mt-2"
               aria-label="协助用户"
@@ -257,11 +258,19 @@
                 </div>
               </template>
               <template #option="{ option }">
-                <div class="flex items-center">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-medium">{{ option.nickname || option.username }}</span>
-                  <span v-if="option.student_no" class="ml-2 text-gray-500 text-sm"
+                  <span class="font-mono text-xs text-muted-color">({{ option.username }})</span>
+                  <span v-if="option.student_no" class="text-xs text-muted-color"
                     >#{{ option.student_no }}</span
                   >
+                  <Tag
+                    v-if="option.is_disabled"
+                    severity="danger"
+                    value="已禁用"
+                    class="!text-xs"
+                  />
+                  <Tag v-if="option.is_expired" severity="warn" value="已过期" class="!text-xs" />
                 </div>
               </template>
             </MultiSelect>
@@ -305,27 +314,71 @@
                 @click="resetParticipants"
               />
             </div>
-            <div class="flex-1 bg-gray-50 rounded-lg p-4 overflow-y-auto">
-              <div
-                v-if="participantOptions.length === 0"
-                class="text-gray-400 h-full flex items-center justify-center"
-              >
-                <i class="pi pi-info-circle mr-2" /><span>等待解析结果...</span>
+            <div
+              class="flex flex-1 min-w-0 flex-col rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40"
+            >
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-medium text-muted-color tabular-nums">
+                  已选 {{ participantIds.length }} / 共 {{ participantOptions.length }} 人
+                </span>
+                <InputText
+                  v-if="participantOptions.length > 0"
+                  v-model="participantFilter"
+                  size="small"
+                  placeholder="筛选用户名 / 学号 / 昵称…"
+                  aria-label="筛选学生名单"
+                  class="w-48 max-w-full"
+                />
               </div>
-              <div v-else class="space-y-2">
-                <label
-                  v-for="user in participantOptions"
-                  :key="user.user_id"
-                  class="flex items-center p-3 bg-white rounded shadow-sm gap-3"
+              <div class="min-h-0 flex-1 overflow-y-auto">
+                <div
+                  v-if="participantOptions.length === 0"
+                  class="flex h-full items-center justify-center text-sm text-muted-color"
                 >
-                  <Checkbox v-model="participantIds" :value="user.user_id" />
-                  <Avatar icon="pi pi-user" class="!bg-primary-100 !text-primary-600" />
-                  <span
-                    ><strong>{{ user.student_no || user.username }}</strong><br /><small>{{
-                      user.nickname || '未设置昵称'
-                    }}</small></span
+                  <i class="pi pi-info-circle mr-2" /><span>等待解析结果...</span>
+                </div>
+                <div
+                  v-else-if="filteredParticipants.length === 0"
+                  class="flex h-full items-center justify-center text-sm text-muted-color"
+                >
+                  <span>没有匹配的参赛用户</span>
+                </div>
+                <div v-else class="space-y-2">
+                  <label
+                    v-for="user in filteredParticipants"
+                    :key="user.user_id"
+                    class="flex items-center gap-3 rounded border border-surface-200 bg-surface-0 p-2.5 shadow-xs dark:border-surface-700 dark:bg-surface-900"
                   >
-                </label>
+                    <Checkbox v-model="participantIds" :value="user.user_id" />
+                    <Avatar icon="pi pi-user" class="shrink-0 !bg-primary-100 !text-primary-600" />
+                    <span class="min-w-0 flex-1">
+                      <span class="flex flex-wrap items-center gap-1.5">
+                        <strong
+                          class="font-mono text-sm text-surface-900 dark:text-surface-0 break-all"
+                          >{{ user.username }}</strong
+                        >
+                        <Tag
+                          v-if="user.is_disabled"
+                          severity="danger"
+                          value="已禁用"
+                          class="!text-xs"
+                        />
+                        <Tag
+                          v-if="user.is_expired"
+                          severity="warn"
+                          value="已过期"
+                          class="!text-xs"
+                        />
+                      </span>
+                      <small class="block truncate text-xs text-muted-color">
+                        {{ user.nickname || '未设置昵称'
+                        }}<template v-if="user.student_no && user.student_no !== user.username">
+                          · 学号 {{ user.student_no }}</template
+                        >
+                      </small>
+                    </span>
+                  </label>
+                </div>
               </div>
             </div>
           </div>
@@ -364,10 +417,12 @@ import InputText from 'primevue/inputtext';
 import MultiSelect from 'primevue/multiselect';
 import Panel from 'primevue/panel';
 import Select from 'primevue/select';
+import Tag from 'primevue/tag';
 import Textarea from 'primevue/textarea';
 import ToggleSwitch from 'primevue/toggleswitch';
 import vTooltip from 'primevue/tooltip';
 import CustomToggleButton from '../user/CustomToggleButton.vue';
+import type { ContestRosterUser } from '@/features/admin/contestApi';
 import { useAdminContestForm } from '@/features/admin/contestForm';
 import ContestLineupDialog from './ContestLineupDialog.vue';
 import { renderContestMarkdown } from '@/features/contests/markdown';
@@ -408,6 +463,8 @@ const {
   resolveCollaborators,
   participantOptions,
   participantIds,
+  participantFilter,
+  filteredParticipants,
   rosterLoaded,
   resetParticipants,
   participantInput,
@@ -433,6 +490,10 @@ const advancedExpanded = ref(false);
 const advancedId = useId();
 const editorId = `admin-contest-description-${useId()}`;
 onScopeDispose(registerMarkdownPreview(editorId, renderContestMarkdown));
+
+function isInactiveCollaborator(option: ContestRosterUser) {
+  return option.is_disabled || option.is_expired;
+}
 
 function onDateInput(field: 'start' | 'end', event: Event) {
   if (event.target instanceof HTMLInputElement) changeDateText(field, event.target.value);

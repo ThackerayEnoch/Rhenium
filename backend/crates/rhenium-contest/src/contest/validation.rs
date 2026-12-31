@@ -167,3 +167,28 @@ pub(super) async fn active_users(
     }
     Ok(ids)
 }
+
+pub(super) async fn existing_users(
+    conn: &mut PgConnection,
+    ids: &[UserId],
+    min: usize,
+    max: usize,
+    excluded: Option<UserId>,
+) -> AppResult<Vec<UserId>> {
+    if !(min..=max).contains(&ids.len()) || excluded.is_some_and(|id| ids.contains(&id)) {
+        return Err(validation_error("用户数量或协作者无效"));
+    }
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    let found: Vec<UserId> =
+        sqlx::query_scalar("SELECT id FROM user_account WHERE id = ANY($1) ORDER BY id FOR SHARE")
+            .bind(&ids)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(AppError::internal)?;
+    if found != ids {
+        return Err(validation_error("用户不存在"));
+    }
+    Ok(ids)
+}

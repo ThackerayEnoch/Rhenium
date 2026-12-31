@@ -344,3 +344,230 @@ it('hides password input behind change-password button when editing a protected 
     expect(dialog?.textContent).toContain('A');
   });
 });
+
+it('displays username, distinct student_no, inactive badges, roster count/filter, and enforces active-only collaborators without false warnings', async () => {
+  const resolveCalls: unknown[] = [];
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/languages') {
+      return Response.json({ code: 'OK', data: [optimized] });
+    }
+    if (pathname === '/api/admin/contests/4' && request.method === 'GET') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          id: 4,
+          title: '名单测试赛',
+          start_time: '2026-12-22T12:00:00Z',
+          end_time: '2026-12-22T14:00:00Z',
+          access_mode: 'private',
+          has_password: false,
+          is_visible: true,
+          hide_admin_in_rank: true,
+          open_case_result: false,
+          code_share: false,
+          language_ids: [17],
+          problems: [{ problem_id: 101, display_seq: 0 }],
+          collaborators: [],
+          can_edit_core: true,
+          can_manage: true,
+        },
+      });
+    }
+    if (pathname === '/api/contests/4/problems') {
+      return Response.json({
+        code: 'OK',
+        data: [{ problem_id: 101, display_seq: 0, title: 'A+B' }],
+      });
+    }
+    if (pathname === '/api/admin/contests/4/participants' && request.method === 'GET') {
+      return Response.json({
+        code: 'OK',
+        data: [
+          {
+            user_id: 11,
+            username: 'alice_01',
+            nickname: '爱丽丝',
+            student_no: '20220001',
+            is_disabled: false,
+            is_expired: false,
+          },
+          {
+            user_id: 12,
+            username: '202231222023',
+            nickname: '已过期同学',
+            student_no: '202231222023',
+            is_disabled: false,
+            is_expired: true,
+          },
+        ],
+      });
+    }
+    if (pathname === '/api/admin/contests/users/resolve' && request.method === 'POST') {
+      const body = (await request.json()) as { usernames?: string[]; student_nos?: string[] };
+      resolveCalls.push(body);
+      if (body.usernames?.includes('disabled_stu')) {
+        return Response.json({
+          code: 'OK',
+          data: {
+            matched: [
+              {
+                user_id: 13,
+                username: 'disabled_stu',
+                nickname: '停用学生',
+                student_no: null,
+                is_disabled: true,
+                is_expired: false,
+              },
+            ],
+            unmatched_usernames: [],
+            unmatched_student_nos: [],
+          },
+        });
+      }
+      if (body.usernames?.includes('active_helper')) {
+        return Response.json({
+          code: 'OK',
+          data: {
+            matched: [
+              {
+                user_id: 21,
+                username: 'active_helper',
+                nickname: '有效助教',
+                student_no: null,
+                is_disabled: false,
+                is_expired: false,
+              },
+            ],
+            unmatched_usernames: [],
+            unmatched_student_nos: ['active_helper'],
+          },
+        });
+      }
+      if (body.usernames?.includes('expired_helper')) {
+        return Response.json({
+          code: 'OK',
+          data: {
+            matched: [
+              {
+                user_id: 22,
+                username: 'expired_helper',
+                nickname: '过期助教',
+                student_no: null,
+                is_disabled: false,
+                is_expired: true,
+              },
+            ],
+            unmatched_usernames: [],
+            unmatched_student_nos: ['expired_helper'],
+          },
+        });
+      }
+      return Response.json({
+        code: 'OK',
+        data: {
+          matched: [],
+          unmatched_usernames: body.usernames ?? [],
+          unmatched_student_nos: body.student_nos ?? [],
+        },
+      });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:contestId?', component: ContestForm }],
+  });
+  await router.push('/4');
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 8,
+    username: 'editor',
+    nickname: 'Editor',
+    password_initialized: true,
+    roles: [],
+    perms: ['contest:update:all'],
+  };
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp(ContestForm)
+    .use(router)
+    .use(ToastService)
+    .use(PrimeVue)
+    .provide(authSessionKey, auth);
+  const notice = vi.spyOn(app.config.globalProperties.$toast, 'add');
+  app.mount(container);
+
+  await vi.waitFor(() => expect(container.textContent).toContain('已选 2 / 共 2 人'));
+  // Active user with distinct student_no displays BOTH username and student_no, with NO inactive badge
+  expect(container.textContent).toContain('alice_01');
+  expect(container.textContent).toContain('学号 20220001');
+  // Expired user displays 已过期 badge; active user card has no badge
+  const labels = [...container.querySelectorAll('label')].filter((el) =>
+    el.querySelector('input[type="checkbox"]'),
+  );
+  const aliceCard = labels.find((el) => el.textContent?.includes('alice_01'));
+  const expiredCard = labels.find((el) => el.textContent?.includes('202231222023'));
+  expect(aliceCard?.textContent).not.toContain('已禁用');
+  expect(aliceCard?.textContent).not.toContain('已过期');
+  expect(expiredCard?.textContent).toContain('已过期');
+  expect(expiredCard?.textContent).not.toContain('已禁用');
+
+  // Resolve a disabled participant -> appended and marked 已禁用
+  const rosterInput = container.querySelector<HTMLTextAreaElement>('#contest-roster');
+  if (!rosterInput) throw new Error('Missing roster textarea');
+  rosterInput.value = 'disabled_stu';
+  rosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('已选 3 / 共 3 人'));
+  expect(container.textContent).toContain('disabled_stu');
+  expect(container.textContent).toContain('已禁用');
+
+  // Filter roster by username
+  const filterInput = container.querySelector<HTMLInputElement>('input[aria-label="筛选学生名单"]');
+  if (!filterInput) throw new Error('Missing roster filter input');
+  filterInput.value = 'alice_01';
+  filterInput.dispatchEvent(new Event('input'));
+  await vi.waitFor(() => expect(container.textContent).not.toContain('disabled_stu'));
+  expect(container.textContent).toContain('alice_01');
+
+  // Expand advanced settings & test collaborator lookup:
+  // 1) active_helper matched by username only (with unmatched_student_nos: ['active_helper']) must NOT emit unmatched toast
+  const advBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+    b.textContent?.includes('高级设置'),
+  );
+  advBtn?.click();
+  const multiSelect = container.querySelector<HTMLElement>('.p-multiselect');
+  multiSelect?.click();
+  const collabInput = await vi.waitFor(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      'input[placeholder="输入完整用户名或学号..."]',
+    );
+    if (!input) throw new Error('Missing collaborator search input');
+    return input;
+  });
+  notice.mockClear();
+  collabInput.value = 'active_helper';
+  collabInput.dispatchEvent(new Event('input'));
+  document.querySelector<HTMLButtonElement>('button[aria-label="搜索协助用户"]')?.click();
+  await vi.waitFor(() => expect(document.body.textContent).toContain('active_helper'));
+  expect(notice).not.toHaveBeenCalled();
+
+  // 2) expired_helper must be rejected from collaborator selection with a clear warning toast
+  collabInput.value = 'expired_helper';
+  collabInput.dispatchEvent(new Event('input'));
+  document.querySelector<HTMLButtonElement>('button[aria-label="搜索协助用户"]')?.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'warn',
+        summary: expect.stringContaining('已禁用或已过期账号不能设为协助用户'),
+      }),
+    ),
+  );
+  expect(document.body.textContent).not.toContain('过期助教');
+  expect(resolveCalls.length).toBeGreaterThanOrEqual(3);
+});

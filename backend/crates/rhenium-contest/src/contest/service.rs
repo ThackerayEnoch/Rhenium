@@ -150,7 +150,7 @@ pub(super) async fn create(
     )
     .await?;
     let participants =
-        validation::active_users(&mut tx, &request.participant_ids, 0, 1000, None).await?;
+        validation::existing_users(&mut tx, &request.participant_ids, 0, 1000, None).await?;
     let id: ContestId = sqlx::query_scalar(
         "INSERT INTO contest (creator_id, title, description, access_mode, password_hash, is_visible,
           hide_admin_in_rank, open_case_result, code_share, start_time, end_time)

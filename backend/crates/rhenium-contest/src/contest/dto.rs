@@ -154,6 +154,8 @@ pub struct ContestUserDto {
     pub username: String,
     pub nickname: String,
     pub student_no: Option<String>,
+    pub is_disabled: bool,
+    pub is_expired: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

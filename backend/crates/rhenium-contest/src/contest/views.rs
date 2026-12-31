@@ -254,7 +254,9 @@ pub(super) async fn admin_detail(
     .await
     .map_err(AppError::internal)?;
     let collaborators = sqlx::query_as(
-        "SELECT u.id AS user_id, u.username, u.nickname, u.student_no FROM contest_collaborator cc
+        "SELECT u.id AS user_id, u.username, u.nickname, u.student_no, u.is_disabled,
+                (u.expire_at IS NOT NULL AND u.expire_at <= NOW()) AS is_expired
+         FROM contest_collaborator cc
          JOIN user_account u ON u.id = cc.user_id WHERE cc.contest_id = $1 ORDER BY u.id",
     )
     .bind(id)

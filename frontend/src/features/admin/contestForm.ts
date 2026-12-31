@@ -129,6 +129,17 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   const resolvingCollaborators = useAdminAction();
   const participantOptions = ref<ContestRosterUser[]>([]);
   const participantIds = ref<number[]>([]);
+  const participantFilter = ref('');
+  const filteredParticipants = computed(() => {
+    const keyword = participantFilter.value.trim().toLowerCase();
+    if (!keyword) return participantOptions.value;
+    return participantOptions.value.filter(
+      (user) =>
+        user.username.toLowerCase().includes(keyword) ||
+        user.nickname.toLowerCase().includes(keyword) ||
+        (user.student_no?.toLowerCase().includes(keyword) ?? false),
+    );
+  });
   const rosterLoaded = ref(false);
   const saved = ref('');
   const createdId = ref<number>();
@@ -154,6 +165,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     participantOptions.value = [...participants.value];
     participantIds.value = participants.value.map((user) => user.user_id);
     participantInput.value = '';
+    participantFilter.value = '';
     unmatched.value = [];
   }
 
@@ -246,8 +258,9 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
       participantIds.value = [
         ...new Set([...participantIds.value, ...matches.map((user) => user.user_id)]),
       ];
-      unmatched.value = missed;
-      if (missed.length) notify.warn(`未匹配到参赛用户：${missed.join('、')}。`);
+      const uniqueMissed = [...new Set(missed)];
+      unmatched.value = uniqueMissed;
+      if (uniqueMissed.length) notify.warn(`未匹配到参赛用户：${uniqueMissed.join('、')}。`);
     });
   }
 
@@ -262,24 +275,26 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         },
         client,
       );
-      let matches = result.matched;
-      let unmatched = [...result.unmatched_usernames, ...result.unmatched_student_nos];
-      if (!matches.length && unmatched.length) {
-        const fallback = await resolveContestUsers(
-          {
-            usernames: unmatched.filter((value) => /^\d+$/.test(value)),
-            student_nos: unmatched.filter((value) => !/^\d+$/.test(value)),
-          },
-          client,
-        );
-        matches = fallback.matched;
-        unmatched = [...fallback.unmatched_usernames, ...fallback.unmatched_student_nos];
-      }
+      const activeMatches = result.matched.filter((user) => !user.is_disabled && !user.is_expired);
+      const inactiveMatches = result.matched.filter((user) => user.is_disabled || user.is_expired);
       const options = new Map(collaboratorOptions.value.map((user) => [user.user_id, user]));
-      for (const user of matches) options.set(user.user_id, user);
+      for (const user of activeMatches) options.set(user.user_id, user);
       collaboratorOptions.value = [...options.values()];
-      collaboratorUnmatched.value = unmatched;
-      if (unmatched.length) notify.warn(`未匹配到协助用户：${unmatched.join('、')}。`);
+      if (result.matched.length === 0) {
+        collaboratorUnmatched.value = [identifier];
+        notify.warn(`未匹配到协助用户：${identifier}。`);
+      } else {
+        collaboratorUnmatched.value = [];
+        if (inactiveMatches.length > 0 && activeMatches.length === 0) {
+          const labels = inactiveMatches.map((user) => {
+            const reasons: string[] = [];
+            if (user.is_disabled) reasons.push('已禁用');
+            if (user.is_expired) reasons.push('已过期');
+            return `${user.username}（${reasons.join('、')}）`;
+          });
+          notify.warn(`已禁用或已过期账号不能设为协助用户：${labels.join('、')}。`);
+        }
+      }
     });
   }
 
@@ -496,6 +511,8 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     resolveCollaborators,
     participantOptions,
     participantIds,
+    participantFilter,
+    filteredParticipants,
     rosterLoaded,
     resetParticipants,
     saved,
