@@ -16,18 +16,18 @@ The classic administration entry MUST link to an implemented page available to t
 - **AND** a signed-in user without the required read or creation permission sees the forbidden surface
 
 ### Requirement: Administrative account actions respect existing authorization and credentials
-The interface MUST support authorized listing, creation, lifecycle/role actions with confirmation, and on-demand reset default password reveal. Spreadsheet import and the generator MUST use PrimeVue `DatePicker`, support up to 2,000 rows with full-batch internal duplicate and DB preflight checks, submit execution-bound 100-item chunks, preview random passwords with draft/confirmed Excel export in `RANDOM_ALPHANUMERIC_10`, and keep `OWNER_DEFAULT` credential-free.
+The interface MUST support authorized listing, creation, lifecycle/role actions with confirmation, and on-demand reset default password reveal. Spreadsheet import and the generator MUST use PrimeVue `DatePicker`, support up to 2,000 rows with full-batch internal duplicate and DB preflight checks, submit execution-bound 100-item chunks, preview random passwords with concise draft/confirmed Excel export confirmations in `RANDOM_ALPHANUMERIC_10`, and keep `OWNER_DEFAULT` credential-free.
 
 #### Scenario: Account generator offers rule-based and paste-lines entry with a full-width live preview table
 - **WHEN** an operator with `user:create` opens `/admin/users/import?mode=generate` or `/admin/users/import`
-- **THEN** `/admin/users/import?mode=generate` opens directly into a streamlined theme-aligned PrimeVue + TailwindCSS workspace (no rule-based batch generation tab/form and no legacy half-screen raw JSON `<pre>` dump) with a top `账号策略设置` card co-locating `密码方式`, `过期时间`, and `首次登录需要修改密码` above the `逐行粘贴账号` card (usernames and optional nicknames, adding a per-row password textarea only in `MANUAL_PER_ROW` mode) and full-width live preview table
+- **THEN** `/admin/users/import?mode=generate` opens directly into a streamlined theme-aligned PrimeVue + TailwindCSS workspace (no rule-based batch generation tab/form and no legacy half-screen raw JSON `<pre>` dump) with a top `账号策略设置` card co-locating `密码方式`, `过期时间`, and `首次登录需要修改密码` (defaulting to off/`false` in `RANDOM_ALPHANUMERIC_10` and `MANUAL_PER_ROW`, including on route switch into generate mode and after returning from `OWNER_DEFAULT`, while `/admin/users/import` keeps first-login password change enabled by default) above the `逐行粘贴账号` card and full-width live preview table
 - **AND** `/admin/users/import` separates bulk policy settings (`BulkUserSettings`) into a dedicated card outside PrimeVue `FileUpload`'s `#header` toolbar so file controls and queue cards remain uncluttered across light, dark, and narrow viewports
 - **AND** the generator exposes strictly `随机生成` (`RANDOM_ALPHANUMERIC_10`, default) / `默认密码` (`OWNER_DEFAULT`) / `手动输入` (`MANUAL_PER_ROW`), showing an unambiguous non-secret notice in `默认密码` mode
 
 #### Scenario: Bulk creation generates a random initial value for each row
 - **WHEN** a permitted operator enters rows in the account generator or parses one or more Excel workbooks (up to 2,000 merged rows) in `RANDOM_ALPHANUMERIC_10` mode
 - **THEN** the browser immediately generates a 10-character cryptographic random password (`crypto.getRandomValues`, excluding `0/O/o/1/I/l`, containing at least one letter and one digit) bound in memory to each row and displays username, nickname, and initial password in the paginated preview table with visibility toggle, single-row regeneration, and batch regeneration
-- **AND** before submission, the operator may run a clearly labeled draft (uncreated) Excel export after confirming that accounts are not yet created and the file resides outside the app; download executes only after live `cache: 'no-store'` `/api/users/me` recheck and post-await validation of actor, permission, and draft revision, with formula-like values neutralized
+- **AND** before submission, the operator may run a clearly labeled draft (uncreated) Excel export after a concise confirmation stating that the accounts are not yet imported, contain plaintext passwords, and are saved locally outside the app; download executes only after live `cache: 'no-store'` `/api/users/me` recheck and post-await validation of actor, permission, and draft revision, with formula-like values neutralized
 - **AND** editing nicknames or adding/removing rows preserves existing rows' bound passwords; modifying ANY exported field (username, nickname, email, student_no, row set, password, expiry, or first-change flag) marks a prior draft export stale and prompts re-export; submitting sends the exact bound passwords without re-rolling
 - **AND** transient plaintext passwords remain strictly in memory (never persisted to storage, URL, or console) and are cleared from state and DOM on mode switch, route leave, session/actor change, permission revocation, or `pagehide`, suppressing late async responses
 
@@ -108,7 +108,7 @@ Spreadsheet import and account generation MUST use PrimeVue `DatePicker` without
 
 ### Requirement: Bulk results are transient and distinguish known outcomes
 
-Before creation, the client MUST flag full-batch internal duplicates (`username`, `email`, `student_no`) separately from `POST /api/admin/users/import/check` DB conflicts. Up to 2,000 valid rows MUST run in locked, session-bound 100-item chunks, separating confirmed, failed, unsubmitted, and unknown outcomes without blind retry. Post-import metadata and random exports MUST cover confirmed rows only, clearing credentials on download, TTL, or exit.
+Before creation, the client MUST flag full-batch internal duplicates (`username`, `email`, `student_no`) separately from `POST /api/admin/users/import/check` DB conflicts without an idle multi-chunk disclaimer. Up to 2,000 valid rows MUST run in locked 100-item chunks, separating confirmed, failed, unsubmitted, and unknown outcomes. Post-import exports MUST cover confirmed rows only, clearing credentials on download, TTL, or exit.
 
 #### Scenario: Full-batch internal duplicates and database conflicts block creation before any account is written
 - **WHEN** a merged batch (including rows across workbooks or spanning chunk boundaries such as row 1 and row 101) contains duplicate normalized usernames, lowercased emails, or trimmed case-sensitive student numbers (ignoring empty optional values), or `POST /api/admin/users/import/check` reports existing database identifiers
@@ -117,7 +117,7 @@ Before creation, the client MUST flag full-batch internal duplicates (`username`
 
 #### Scenario: Large valid batch submits sequentially in execution-bound 100-item chunks with live progress
 - **WHEN** an operator confirms import of up to 2,000 valid non-conflicting rows (e.g., 250 rows across 100/100/50 chunks)
-- **THEN** the client locks editing, regeneration, mode switching, and duplicate submission against an immutable run snapshot bound to actor, run revision, draft revision, and policy, re-validating session and `user:create` after preflight and before/after each chunk
+- **THEN** the idle preview omits the verbose pre-submit multi-chunk disclaimer paragraph while the client locks editing, regeneration, mode switching, and duplicate submission against an immutable run snapshot bound to actor, run revision, draft revision, and policy, re-validating session and `user:create` after preflight and before/after each chunk
 - **AND** only identity-matched 201 responses promote chunk rows to confirmed created status with live progress updates
 
 #### Scenario: A submission fails or the browser loses its response
@@ -131,7 +131,7 @@ Before creation, the client MUST flag full-batch internal duplicates (`username`
 
 #### Scenario: An authorized operator exports the successful random rows
 - **WHEN** an authorized operator confirms sensitive Excel export from a completed or partially halted `RANDOM_ALPHANUMERIC_10` result
-- **THEN** after a separate second confirmation explaining the file lives outside the app, a live `cache: 'no-store'` `/api/users/me` recheck verifying exact actor identity and `user:create`, and post-await validation of revision and the 5-minute TTL (starting at full completion or partial halt), the downloaded file contains only confirmed created rows matched to their submitted random passwords
+- **THEN** after a separate concise confirmation stating that only created accounts' plaintext passwords are included, the file is saved locally outside the app, and page records are cleared immediately upon download, a live `cache: 'no-store'` `/api/users/me` recheck verifying exact actor identity and `user:create`, and post-await validation of revision and the 5-minute TTL (starting at full completion or partial halt), the downloaded file contains only confirmed created rows matched to their submitted random passwords
 - **AND** initiating confirmed sensitive download immediately clears transient plaintext credentials so they cannot be exported again, while revocation, actor switch, `pagehide`, draft edit, or TTL expiry blocks download and clears all plaintext from memory and DOM
 - **AND** uniform/default/manual credentials and failed, unverified, unsubmitted, expired, or unknown-outcome rows are never exported as confirmed random credentials
 

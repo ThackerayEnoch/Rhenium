@@ -66,7 +66,7 @@ const entry = computed(() => (generating.value ? 'generate' : 'import'));
 const mode = ref<BulkMode>('RANDOM_ALPHANUMERIC_10');
 const custom = ref('');
 const customFieldKey = ref(0);
-const firstChange = ref(true);
+const firstChange = ref(!generating.value);
 const expiry = ref<Date | null>(null);
 const expiryInvalid = ref(false);
 const selectingFiles = ref(false);
@@ -107,7 +107,7 @@ watch(
     clear();
     mode.value = 'RANDOM_ALPHANUMERIC_10';
     clearCustomInput();
-    firstChange.value = true;
+    firstChange.value = !generating.value;
   },
   { flush: 'sync' },
 );
@@ -120,10 +120,9 @@ watch(
 );
 watch(
   mode,
-  (value) => {
+  () => {
     clear();
     clearCustomInput();
-    if (value === 'OWNER_DEFAULT') firstChange.value = true;
   },
   { flush: 'sync' },
 );

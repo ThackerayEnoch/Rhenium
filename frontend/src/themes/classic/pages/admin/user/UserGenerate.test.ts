@@ -140,6 +140,11 @@ it('opens directly into paste-lines entry with no rule generator or raw JSON pre
   expect(policySection?.querySelector('.p-datepicker #bulk-user-expiry')).toBeTruthy();
   expect(page.querySelector('h1')?.parentElement?.querySelector('#generate-user-mode')).toBeNull();
 
+  const initialToggle = button('首次登录需要修改密码');
+  expect(initialToggle.disabled).toBe(false);
+  expect(initialToggle.getAttribute('aria-pressed')).toBe('false');
+  expect(page.textContent).toContain('首次改密：无需');
+
   page.querySelector<HTMLElement>('#generate-user-mode')?.click();
   await vi.waitFor(() => {
     expect(
@@ -153,18 +158,28 @@ it('opens directly into paste-lines entry with no rule generator or raw JSON pre
     const toggle = button('首次登录需要修改密码');
     expect(toggle.disabled).toBe(true);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(page.textContent).toContain('首次改密：需要');
     expect(page.querySelector('[role="note"]')?.textContent).toContain('并非实际密码');
     expect(page.querySelector(passwordField)).toBeNull();
   });
 
   await chooseMode('手动输入');
-  await vi.waitFor(() =>
-    expect(page.querySelector<HTMLTextAreaElement>(passwordField)).toBeTruthy(),
-  );
+  await vi.waitFor(() => {
+    expect(page.querySelector<HTMLTextAreaElement>(passwordField)).toBeTruthy();
+    const toggle = button('首次登录需要修改密码');
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(page.textContent).toContain('首次改密：无需');
+  });
   fill(passwordField, 'Fixture-Edit8!');
 
   await chooseMode('随机生成');
-  await vi.waitFor(() => expect(page.querySelector(passwordField)).toBeNull());
+  await vi.waitFor(() => {
+    expect(page.querySelector(passwordField)).toBeNull();
+    const toggle = button('首次登录需要修改密码');
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  });
 
   await chooseMode('手动输入');
   await vi.waitFor(() =>
@@ -242,6 +257,7 @@ it.each([201, 400, 503])(
     expect(bodies).toHaveLength(1);
     expect(bodies[0]?.initial_password_mode).toBe('MANUAL_PER_ROW');
     expect(bodies[0]?.initial_password).toBeUndefined();
+    expect(bodies[0]?.need_change_password).toBe(false);
     expect(bodies[0]?.items).toEqual([
       { username: 'second', nickname: '=1+1', password: 'Fixture-B8!' },
     ]);
@@ -333,9 +349,10 @@ it('binds random passwords by stable normalized username across insert-top, dele
   expect(finalMap.charlie_03).not.toBe(beforeSwap.alice_01);
   expect(finalMap.charlie_03).not.toBe(finalMap.alice_01);
 
-  // Submit and verify per-user password parity
+  // Submit and verify per-user password parity and default need_change_password = false
   button('确认导入', page).click();
   await vi.waitFor(() => expect(submitted).toHaveLength(1));
+  expect(submitted[0]?.need_change_password).toBe(false);
   expect(submitted[0]?.items.map((item) => [item.username, item.password])).toEqual([
     ['bobby_02', finalMap.bobby_02],
     ['alice_01', finalMap.alice_01],
@@ -411,14 +428,17 @@ it('generates visible random passwords, preserves passwords on nickname edit, tr
     initialPasswords,
   );
 
-  // Draft pre-import Excel export requires explicit uncreated confirmation + live /api/users/me
+  // Draft pre-import Excel export requires concise uncreated confirmation + live /api/users/me
   button('导出待导入草稿 Excel', page).click();
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain('尚未导入系统（未创建草稿）'));
-  button('确认导出草稿 Excel').click();
+  await vi.waitFor(() => {
+    expect(dialog()?.textContent).toContain('尚未导入系统');
+    expect(dialog()?.textContent).toContain('含明文密码并保存在本地');
+  });
+  button('确认导出').click();
   await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1));
   expect(page.textContent).toContain('已导出当前草稿（未创建）');
 
-  // Changing first-change flag marks prior draft export stale
+  // Changing first-change flag from default false -> true marks prior draft export stale
   button('首次登录需要修改密码', page).click();
   await vi.waitFor(() => expect(page.textContent).toContain('上次导出的草稿 Excel 已过期'));
 
@@ -433,19 +453,21 @@ it('generates visible random passwords, preserves passwords on nickname edit, tr
   );
   expect(updatedPasswords[1]).toBe(initialPasswords[1]);
 
-  // Submitting sends the EXACT bound passwords without re-rolling
+  // Submitting sends the EXACT bound passwords without re-rolling and toggled need_change_password = true
   button('确认导入', page).click();
   await vi.waitFor(() => expect(submitted).toHaveLength(1));
   expect(submitted[0]?.initial_password_mode).toBe('RANDOM_ALPHANUMERIC_10');
+  expect(submitted[0]?.need_change_password).toBe(true);
   expect(submitted[0]?.items.map((item) => item.password)).toEqual(updatedPasswords);
 
   // Confirmed random Excel export is single-use and clears immediately on download
   await vi.waitFor(() => expect(button('下载随机初始值 Excel', page)).toBeTruthy());
   button('下载随机初始值 Excel', page).click();
-  await vi.waitFor(() =>
-    expect(dialog()?.textContent).toContain('下载启动后内存中的敏感凭据将立即清除'),
-  );
-  button('确认下载随机初始值').click();
+  await vi.waitFor(() => {
+    expect(dialog()?.textContent).toContain('仅含已创建账号的明文密码');
+    expect(dialog()?.textContent).toContain('下载后将立即清除页面记录');
+  });
+  button('确认下载').click();
   await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(2));
   await vi.waitFor(() =>
     expect(page.querySelector('button[aria-label="下载随机初始值 Excel"]')).toBeNull(),
@@ -468,7 +490,7 @@ it('blocks draft export if permission is revoked or pagehide fires during async 
 
   button('导出待导入草稿 Excel', page).click();
   await vi.waitFor(() => expect(dialog()).toBeTruthy());
-  button('确认导出草稿 Excel').click();
+  button('确认导出').click();
   await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(1));
 
   auth.state.user = { ...actor, perms: [] };
@@ -570,7 +592,7 @@ it('tracks stale draft export on inline table cell edit and blocks download if d
 
   button('导出待导入草稿 Excel', page).click();
   await vi.waitFor(() => expect(dialog()).toBeTruthy());
-  button('确认导出草稿 Excel').click();
+  button('确认导出').click();
   await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1));
   expect(page.textContent).not.toContain('上次导出的草稿 Excel 已过期');
 
@@ -600,7 +622,7 @@ it('tracks stale draft export on inline table cell edit and blocks download if d
   );
   button('重新导出草稿', page).click();
   await vi.waitFor(() => expect(dialog()).toBeTruthy());
-  button('确认导出草稿 Excel').click();
+  button('确认导出').click();
   await vi.waitFor(() => expect(fetchResponse).toHaveBeenCalledTimes(2));
 
   button('全部刷新密码', page).click();
@@ -656,6 +678,8 @@ it('runs 250-row (100/100/50) chunked import, halts on chunk-2 409, syncs TTL/do
   const names = Array.from({ length: 250 }, (_, i) => `stu250_${String(i + 1).padStart(3, '0')}`);
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
+  expect(page.textContent).not.toContain('按每片');
+  expect(page.textContent).not.toContain('跨分片无法整批回滚');
 
   button('确认分片导入（250 人）', page).click();
   await vi.waitFor(() => expect(page.textContent).toContain('仅重试失败与未提交行（150 人）'));
@@ -773,8 +797,8 @@ it.each([200, 202, 503, 'mismatch'] as const)(
 
     // Confirmed export is available for chunk 1 ONLY, and downloading clears BOTH confirmed AND remaining preview passwords
     button('下载随机初始值 Excel', page).click();
-    await vi.waitFor(() => expect(button('确认下载随机初始值')).toBeTruthy());
-    button('确认下载随机初始值').click();
+    await vi.waitFor(() => expect(button('确认下载')).toBeTruthy());
+    button('确认下载').click();
     await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(page.querySelectorAll('tbody code')).toHaveLength(0));
 
@@ -873,8 +897,8 @@ it('blocks in-flight confirmed sensitive download if draft policy changes while 
   expect(page.querySelectorAll('tbody code').length).toBeGreaterThan(0);
 
   button('下载随机初始值 Excel', page).click();
-  await vi.waitFor(() => expect(button('确认下载随机初始值')).toBeTruthy());
-  button('确认下载随机初始值').click();
+  await vi.waitFor(() => expect(button('确认下载')).toBeTruthy());
+  button('确认下载').click();
   await vi.waitFor(() =>
     expect(
       fetchResponse.mock.calls.some(([req]) => new URL(req.url).pathname === '/api/users/me'),
@@ -952,8 +976,8 @@ it.each([
 
     // Local auth.state.user stays unchanged; trigger confirmed download -> /api/users/me rejects
     button('下载随机初始值 Excel', page).click();
-    await vi.waitFor(() => expect(button('确认下载随机初始值')).toBeTruthy());
-    button('确认下载随机初始值').click();
+    await vi.waitFor(() => expect(button('确认下载')).toBeTruthy());
+    button('确认下载').click();
     await vi.waitFor(() =>
       expect(
         fetchResponse.mock.calls.some(([req]) => new URL(req.url).pathname === '/api/users/me'),

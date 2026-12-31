@@ -291,6 +291,7 @@ it('clears CUSTOM_UNIFORM password input from state and DOM on pagehide, submit,
   await vi.waitFor(() =>
     expect(page.querySelector('#generate-user-mode')?.textContent).toContain('随机生成'),
   );
+  expect(button('首次登录需要修改密码', page).getAttribute('aria-pressed')).toBe('false');
   expect(page.querySelector(password)).toBeNull();
 });
 
@@ -369,12 +370,18 @@ it('synchronizes visible random password preview, draft Excel export, stale trac
   button('解析文件', page).click();
 
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
+  expect(page.textContent).not.toContain('按每片');
+  expect(page.textContent).not.toContain('跨分片无法整批回滚');
+  expect(page.textContent).toContain('首次改密：需要');
   const firstRowPwd = page.querySelector('tbody code')?.textContent?.trim();
   expect(firstRowPwd).toMatch(/^[A-HJ-NP-Za-km-np-z2-9]{10}$/);
 
   button('导出待导入草稿 Excel', page).click();
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain('尚未导入系统（未创建草稿）'));
-  button('确认导出草稿 Excel').click();
+  await vi.waitFor(() => {
+    expect(dialog()?.textContent).toContain('尚未导入系统');
+    expect(dialog()?.textContent).toContain('含明文密码并保存在本地');
+  });
+  button('确认导出').click();
   await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1));
 
   fill('#bulk-user-expiry', '');
@@ -383,11 +390,12 @@ it('synchronizes visible random password preview, draft Excel export, stale trac
   button('确认分片导入（250 人）', page).click();
   await vi.waitFor(() => expect(dialog()?.textContent).toContain('已创建 250 名用户。'));
   expect(submitted.map((req) => req.items.length)).toEqual([100, 100, 50]);
+  expect(submitted[0]?.need_change_password).toBe(true);
   expect(submitted[0]?.items[0]?.password).toBe(firstRowPwd);
 
   button('下载随机初始值 Excel').click();
-  await vi.waitFor(() => expect(button('确认下载随机初始值')).toBeTruthy());
-  button('确认下载随机初始值').click();
+  await vi.waitFor(() => expect(button('确认下载')).toBeTruthy());
+  button('确认下载').click();
   await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(2));
   await vi.waitFor(() =>
     expect(document.querySelector('button[aria-label="下载随机初始值 Excel"]')).toBeNull(),

@@ -349,16 +349,6 @@ function submitManualRetry() {
     </div>
 
     <div
-      v-if="users.length > importChunkSize && runState.phase === 'idle'"
-      role="note"
-      class="mt-3 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-200"
-    >
-      当前共 {{ users.length }} 名用户，将按每片 {{ importChunkSize }} 人顺序分
-      {{ totalChunks }} 片提交。提交前会先执行全量冲突预检；自第 101
-      行起跨分片无法整批回滚，若中途失败或超时将立即停止后续分片。
-    </div>
-
-    <div
       v-if="inputError || (batchError && users.length > 0)"
       role="alert"
       class="mt-3 rounded-lg border border-red-200 bg-red-50/80 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200"
@@ -615,18 +605,18 @@ function submitManualRetry() {
   <Dialog
     :visible="confirmDraftDialog && canDraftExport"
     modal
-    header="导出待导入草稿 Excel（未创建）"
-    :style="{ width: 'min(34rem, 94vw)' }"
+    header="导出草稿 Excel（未创建）"
+    :style="{ width: 'min(30rem, 94vw)' }"
     @update:visible="!$event && (confirmDraftDialog = false)"
   >
     <p class="text-sm leading-relaxed text-surface-700 dark:text-surface-200">
-      当前列表中的 {{ users.length }} 个账号<strong>尚未导入系统（未创建草稿）</strong>。导出的
-      Excel
-      文件包含明文随机初始密码且保存在应用之外、无法撤回，请通过受限渠道保管并在后续修改列表或策略后重新导出。
+      当前
+      {{ users.length }}
+      个账号<strong>尚未导入系统</strong>。导出文件含明文密码并保存在本地，请妥善保管。
     </p>
     <template #footer>
-      <Button label="取消导出" text @click="confirmDraftDialog = false" />
-      <Button label="确认导出草稿 Excel" severity="info" @click="confirmDraftExport" />
+      <Button label="取消" text @click="confirmDraftDialog = false" />
+      <Button label="确认导出" severity="info" @click="confirmDraftExport" />
     </template>
   </Dialog>
 </template>

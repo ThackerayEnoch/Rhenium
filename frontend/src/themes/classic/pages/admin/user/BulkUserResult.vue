@@ -120,16 +120,16 @@ watch(
     v-if="inline"
     :visible="confirming && randomAvailable"
     modal
-    header="下载已创建账号随机初始值 Excel"
-    :style="{ width: 'min(34rem, 94vw)' }"
+    header="下载随机密码 Excel"
+    :style="{ width: 'min(30rem, 94vw)' }"
     @update:visible="!$event && (confirming = false)"
   >
     <p class="text-sm leading-relaxed text-surface-700 dark:text-surface-200">
-      下载文件仅包含已确认创建账号的可读取随机初始值。文件保存在应用之外且无法撤回，下载启动后内存中的敏感凭据将立即清除，请通过受限渠道交付并及时清理副本。
+      仅含已创建账号的明文密码。文件保存在本地，下载后将立即清除页面记录，请妥善保管。
     </p>
     <template #footer>
-      <Button label="取消下载" text @click="confirming = false" />
-      <Button label="确认下载随机初始值" severity="danger" @click="confirmDownload" />
+      <Button label="取消" text @click="confirming = false" />
+      <Button label="确认下载" severity="danger" @click="confirmDownload" />
     </template>
   </Dialog>
 
@@ -168,11 +168,11 @@ watch(
       class="mt-3 rounded-lg border border-amber-300 bg-amber-50/70 p-3 dark:border-amber-700 dark:bg-amber-950/30"
     >
       <p class="text-sm leading-relaxed">
-        下载文件含已确认创建账号的可读取随机初始值。文件保存在应用之外且无法撤回，下载启动后将立即清除内存凭据，请通过受限渠道交付并及时清理副本。
+        仅含已创建账号的明文密码。文件保存在本地，下载后将立即清除页面记录，请妥善保管。
       </p>
       <div class="mt-2 flex flex-wrap gap-2">
-        <Button label="取消下载" text @click="confirming = false" />
-        <Button label="确认下载随机初始值" severity="danger" @click="confirmDownload" />
+        <Button label="取消" text @click="confirming = false" />
+        <Button label="确认下载" severity="danger" @click="confirmDownload" />
       </div>
     </div>
     <template #footer>
