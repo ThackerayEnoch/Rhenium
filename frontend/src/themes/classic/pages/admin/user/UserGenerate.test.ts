@@ -85,15 +85,6 @@ function fill(selector: string, text: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-async function switchTab(label: '按规则批量生成' | '逐行粘贴') {
-  const tab = [...document.querySelectorAll<HTMLButtonElement>('.p-togglebutton')].find(
-    (item) => item.textContent?.trim() === label,
-  );
-  if (!tab) throw new Error(`Missing tab ${label}`);
-  tab.click();
-  await nextTick();
-}
-
 async function chooseMode(label: '随机生成' | '默认密码' | '手动输入') {
   const select = document.querySelector<HTMLElement>('#generate-user-mode');
   if (select?.getAttribute('aria-expanded') !== 'true') select?.click();
@@ -133,10 +124,21 @@ async function goToPreviewPage6(page: HTMLElement) {
 const dialog = () => document.querySelector('[role="dialog"]');
 const passwordField = 'textarea[aria-label="逐行密码"]';
 
-it('removes legacy raw JSON pre, offers strictly three modes, shows per-row password only in manual mode, and clears on switch', async () => {
+it('opens directly into paste-lines entry with no rule generator or raw JSON pre, co-locates policy controls, offers strictly three modes, and clears manual password on switch', async () => {
   const { page } = await mountGenerator();
   expect(page.querySelector('pre')).toBeNull();
+  expect(page.querySelector('#rule-prefix')).toBeNull();
+  expect(page.textContent).not.toContain('按规则批量生成');
+  expect(page.querySelector('button[aria-label="生成账号列表"]')).toBeNull();
+  expect(page.querySelector('#generate-usernames')).toBeTruthy();
+  expect(page.querySelector('#generate-nicknames')).toBeTruthy();
   expect(page.querySelector(passwordField)).toBeNull();
+
+  const policySection = page.querySelector<HTMLElement>('section[aria-label="账号策略设置"]');
+  expect(policySection).toBeTruthy();
+  expect(policySection?.querySelector('#generate-user-mode')).toBeTruthy();
+  expect(policySection?.querySelector('.p-datepicker #bulk-user-expiry')).toBeTruthy();
+  expect(page.querySelector('h1')?.parentElement?.querySelector('#generate-user-mode')).toBeNull();
 
   page.querySelector<HTMLElement>('#generate-user-mode')?.click();
   await vi.waitFor(() => {
@@ -278,7 +280,6 @@ it('binds random passwords by stable normalized username across insert-top, dele
   });
 
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
   fill('#generate-usernames', 'alice_01\nbobby_02');
   await vi.waitFor(() =>
     expect(Object.keys(tableRowPasswords(page))).toEqual(['alice_01', 'bobby_02']),
@@ -379,7 +380,6 @@ it('generates visible random passwords, preserves passwords on nickname edit, tr
   });
 
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
   fill('#generate-usernames', 'alice_01\nbravo_02');
   fill('#generate-nicknames', '甲\n乙');
 
@@ -463,7 +463,7 @@ it('blocks draft export if permission is revoked or pagehide fires during async 
   );
 
   const { page, auth } = await mountGenerator();
-  button('生成账号列表', page).click();
+  fill('#generate-usernames', 'revoke_01\nrevoke_02');
   await vi.waitFor(() => expect(page.querySelectorAll('tbody code').length).toBeGreaterThan(0));
 
   button('导出待导入草稿 Excel', page).click();
@@ -483,7 +483,6 @@ it('blocks draft export if permission is revoked or pagehide fires during async 
 it('invalidates old preview on parse errors, blocks draft export/submit on duplicates, invalid date, or known DB conflicts, and resets preflight on identifier edit', async () => {
   const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
 
   // Start with valid list
   fill('#generate-usernames', 'valid_01\nvalid_02');
@@ -564,7 +563,6 @@ it('tracks stale draft export on inline table cell edit and blocks download if d
   fetchResponse.mockResolvedValueOnce(ok(actor));
 
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
   fill('#generate-usernames', 'inline_01');
   fill('#generate-nicknames', '原昵称');
   await vi.waitFor(() => expect(page.querySelectorAll('tbody code')).toHaveLength(1));
@@ -655,7 +653,6 @@ it('runs 250-row (100/100/50) chunked import, halts on chunk-2 409, syncs TTL/do
   });
 
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
   const names = Array.from({ length: 250 }, (_, i) => `stu250_${String(i + 1).padStart(3, '0')}`);
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
@@ -762,7 +759,6 @@ it.each([200, 202, 503, 'mismatch'] as const)(
     });
 
     const { page } = await mountGenerator();
-    await switchTab('逐行粘贴');
     const names = Array.from({ length: 250 }, (_, i) => `unk250_${String(i + 1).padStart(3, '0')}`);
     fill('#generate-usernames', names.join('\n'));
     await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
@@ -810,7 +806,6 @@ it('expires halted preview passwords after 5 minutes even when chunk 1 itself mi
   });
 
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
   const names = Array.from({ length: 150 }, (_, i) => `c1mis_${String(i + 1).padStart(3, '0')}`);
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 150 个'));
@@ -865,7 +860,6 @@ it('blocks in-flight confirmed sensitive download if draft policy changes while 
   });
 
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
   const names = Array.from({ length: 250 }, (_, i) => `race_${String(i + 1).padStart(3, '0')}`);
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
@@ -944,7 +938,6 @@ it.each([
     });
 
     const { page } = await mountGenerator();
-    await switchTab('逐行粘贴');
     const names = Array.from({ length: 250 }, (_, i) => `auth_${String(i + 1).padStart(3, '0')}`);
     fill('#generate-usernames', names.join('\n'));
     await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
@@ -1006,7 +999,6 @@ it('wipes halted row-101 preview plaintext on dismissing confirmed result and re
   });
 
   const { page } = await mountGenerator();
-  await switchTab('逐行粘贴');
   const names = Array.from({ length: 250 }, (_, i) => `dism_${String(i + 1).padStart(3, '0')}`);
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
@@ -1161,7 +1153,6 @@ it('suppresses late chunk-2 response and cancels chunk 3 when permission is revo
   });
 
   const { page, auth } = await mountGenerator();
-  await switchTab('逐行粘贴');
   const names = Array.from({ length: 250 }, (_, i) => `rev250_${String(i + 1).padStart(3, '0')}`);
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
@@ -1212,7 +1203,6 @@ it('blocks invalid or cleared picker input and preserves local calendar & DST se
   expect(page.querySelector<HTMLInputElement>('#bulk-user-expiry')?.value).toBe('2026/03/08 03:00');
   expect(page.textContent).toContain('已顺延至首个有效分钟');
 
-  await switchTab('逐行粘贴');
   fill('#generate-usernames', 'first');
   await vi.waitFor(() => expect(button('确认导入', page).disabled).toBe(false));
 

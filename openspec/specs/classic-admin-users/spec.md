@@ -16,11 +16,12 @@ The classic administration entry MUST link to an implemented page available to t
 - **AND** a signed-in user without the required read or creation permission sees the forbidden surface
 
 ### Requirement: Administrative account actions respect existing authorization and credentials
-The interface MUST support authorized listing, creation, lifecycle/role actions with confirmation, and on-demand reset default password reveal. Spreadsheet import and the redesigned generator MUST use PrimeVue `DatePicker`, support up to 2,000 rows with full-batch internal duplicate and DB preflight checks, submit execution-bound 100-item chunks, preview random passwords with draft/confirmed Excel export in `RANDOM_ALPHANUMERIC_10`, and keep `OWNER_DEFAULT` credential-free.
+The interface MUST support authorized listing, creation, lifecycle/role actions with confirmation, and on-demand reset default password reveal. Spreadsheet import and the generator MUST use PrimeVue `DatePicker`, support up to 2,000 rows with full-batch internal duplicate and DB preflight checks, submit execution-bound 100-item chunks, preview random passwords with draft/confirmed Excel export in `RANDOM_ALPHANUMERIC_10`, and keep `OWNER_DEFAULT` credential-free.
 
 #### Scenario: Account generator offers rule-based and paste-lines entry with a full-width live preview table
-- **WHEN** an operator with `user:create` opens `/admin/users/import?mode=generate`
-- **THEN** the page provides a theme-aligned PrimeVue + TailwindCSS workspace without the legacy half-screen raw JSON `<pre>` dump, offering a switch between rule-based batch generation (prefix, start index, count 1–2,000, zero-pad width, optional nickname prefix) and paste-lines entry (usernames and optional nicknames, adding a per-row password textarea only in `MANUAL_PER_ROW` mode)
+- **WHEN** an operator with `user:create` opens `/admin/users/import?mode=generate` or `/admin/users/import`
+- **THEN** `/admin/users/import?mode=generate` opens directly into a streamlined theme-aligned PrimeVue + TailwindCSS workspace (no rule-based batch generation tab/form and no legacy half-screen raw JSON `<pre>` dump) with a top `账号策略设置` card co-locating `密码方式`, `过期时间`, and `首次登录需要修改密码` above the `逐行粘贴账号` card (usernames and optional nicknames, adding a per-row password textarea only in `MANUAL_PER_ROW` mode) and full-width live preview table
+- **AND** `/admin/users/import` separates bulk policy settings (`BulkUserSettings`) into a dedicated card outside PrimeVue `FileUpload`'s `#header` toolbar so file controls and queue cards remain uncluttered across light, dark, and narrow viewports
 - **AND** the generator exposes strictly `随机生成` (`RANDOM_ALPHANUMERIC_10`, default) / `默认密码` (`OWNER_DEFAULT`) / `手动输入` (`MANUAL_PER_ROW`), showing an unambiguous non-secret notice in `默认密码` mode
 
 #### Scenario: Bulk creation generates a random initial value for each row

@@ -184,14 +184,23 @@ async function expectPreview(page: HTMLElement, usernames: string[]) {
   });
 }
 
-it('places the workbook mode and expiry controls in the upload card with no per-row mode', async () => {
+it('separates policy settings from the FileUpload header with no per-row mode', async () => {
   const { page } = await mountImport();
-  const select = page.querySelector<HTMLElement>('.p-fileupload #import-user-mode');
+  const policySection = page.querySelector<HTMLElement>('section[aria-label="导入策略设置"]');
+  if (!policySection) throw new Error('Missing dedicated policy settings section');
+  const select = policySection.querySelector<HTMLElement>('#import-user-mode');
   if (!select) throw new Error('Missing workbook mode Select');
-  expect(page.querySelector('.p-fileupload .p-datepicker #bulk-user-expiry')).toBeTruthy();
+  expect(policySection.querySelector('.p-datepicker #bulk-user-expiry')).toBeTruthy();
+
+  // Policy controls MUST NOT be crowded inside PrimeVue FileUpload
+  expect(page.querySelector('.p-fileupload #import-user-mode')).toBeNull();
+  expect(page.querySelector('.p-fileupload #bulk-user-expiry')).toBeNull();
+  expect(page.querySelector('.p-fileupload button[aria-label="选择文件"]')).toBeTruthy();
   expect(
     page.querySelector<HTMLButtonElement>('.p-fileupload button[aria-label="解析文件"]')?.disabled,
   ).toBe(true);
+  expect(page.querySelector('.p-fileupload button[aria-label="清空文件"]')).toBeTruthy();
+
   select.click();
   await vi.waitFor(() => {
     expect(

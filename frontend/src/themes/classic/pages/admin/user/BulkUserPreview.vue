@@ -601,8 +601,14 @@ function submitManualRetry() {
       v-else
       class="mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-surface-300 py-8 text-sm text-muted-color dark:border-surface-700"
     >
-      <i class="pi pi-users mb-2 text-2xl opacity-60" />
-      <p>尚未生成或解析待导入账号，请在上方配置规则、粘贴名单或解析 Excel 文件。</p>
+      <i class="pi pi-users mb-2 text-2xl opacity-60" aria-hidden="true" />
+      <p>
+        {{
+          entry === 'generate'
+            ? '尚未录入待导入账号，请在上方逐行粘贴用户名。'
+            : '尚未解析待导入账号，请先选择并解析 Excel 文件。'
+        }}
+      </p>
     </div>
   </section>
 

@@ -6,12 +6,7 @@ import Button from 'primevue/button';
 import FileUpload from 'primevue/fileupload';
 import { expiryLabel, type BulkMode } from '@/features/admin/bulkUserSettings';
 import { useNotify } from '@/shared/notify';
-import {
-  maxBatchUsers,
-  spreadsheetLimit,
-  useUserImport,
-  type RuleGeneratorConfig,
-} from '@/features/admin/userImport';
+import { maxBatchUsers, spreadsheetLimit, useUserImport } from '@/features/admin/userImport';
 import { useAdminActor } from '@/features/admin/requests';
 import BulkUserPreview from './BulkUserPreview.vue';
 import BulkUserResult from './BulkUserResult.vue';
@@ -47,7 +42,6 @@ const {
   runState,
   retryableRows,
   getRowPassword,
-  generateByRule,
   previewGenerator,
   updatePolicy,
   editRowField,
@@ -140,10 +134,6 @@ watch(
   },
   { flush: 'sync', immediate: true },
 );
-
-function handleApplyRule(config: RuleGeneratorConfig) {
-  return !blocked.value && generateByRule(config, currentPolicy());
-}
 
 function handleApplyPaste(
   columns: { names: string; nicknames: string; passwords: string },
@@ -289,7 +279,6 @@ function formatSize(size: number) {
     :blocked="blocked"
     :busy="isloading"
     :unavailable="unavailable"
-    :apply-rule="handleApplyRule"
     :apply-paste="handleApplyPaste"
     :clear-draft="clear"
   >
@@ -354,144 +343,226 @@ function formatSize(size: number) {
     </template>
   </UserGenerate>
 
-  <div v-else class="min-w-0 space-y-5 bg-surface-0 p-4 dark:bg-surface-900 lg:p-6">
+  <div v-else class="w-full min-w-0 space-y-5 bg-surface-0 p-4 dark:bg-surface-900 lg:p-6">
     <div class="space-y-1">
       <h1 class="text-xl font-semibold text-surface-900 dark:text-surface-0 lg:text-2xl">
         导入用户
       </h1>
       <p class="text-sm text-muted-color">
-        支持单文件或多文件合并导入（最多 {{ maxBatchUsers }} 人，每文件不超过 5
-        MB），逐人随机密码模式可在导入前预览与导出草稿 Excel。
+        上传旧模板 XLS/XLSX 表格（支持多文件合并，最多 {{ maxBatchUsers }} 人、单文件 ≤ 5
+        MB），确认策略后解析预览并分片导入。
       </p>
     </div>
 
-    <FileUpload
-      ref="fileUpload"
-      name="inFile"
-      :customUpload="true"
-      @select="handleFileSelect"
-      @uploader="previewFiles"
-      :multiple="true"
-      :maxFileSize="spreadsheetLimit"
-      accept=".xls,.xlsx"
+    <section
+      aria-label="导入策略设置"
+      class="space-y-4 rounded-xl border border-surface-200 bg-surface-0 p-4 shadow-xs dark:border-surface-700 dark:bg-surface-900 lg:p-5"
     >
-      <template #header="{ chooseCallback }">
-        <div class="flex w-full min-w-0 flex-wrap items-center gap-3">
-          <div class="flex flex-wrap gap-2">
-            <Button
-              @click="chooseCallback()"
-              label="选择文件"
-              rounded
-              outlined
-              size="small"
-              :disabled="isUploading || isloading"
-              severity="secondary"
-            />
-            <Button
-              @click="previewFiles"
-              label="解析文件"
-              rounded
-              outlined
-              size="small"
-              severity="success"
-              :disabled="!selectedFiles.length || selectingFiles || isUploading || blocked"
-            />
-            <Button
-              @click="clearAllFiles"
-              label="清空文件"
-              rounded
-              outlined
-              size="small"
-              severity="danger"
-              :disabled="
-                (selectedFiles.length === 0 && uploadedFiles.length === 0 && !users.length) ||
-                isUploading ||
-                isloading
-              "
-            />
-          </div>
-          <BulkUserSettings
-            :key="entry"
-            :entry="entry"
-            class="w-full"
-            :unavailable="unavailable"
-            :busy="isloading || isUploading"
-            :custom-field-key="customFieldKey"
-            v-model:mode="mode"
-            v-model:custom="custom"
-            v-model:first-change="firstChange"
-            v-model:expiry="expiry"
-            v-model:expiry-invalid="expiryInvalid"
-          />
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span
+            class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary tabular-nums"
+            aria-hidden="true"
+            >1</span
+          >
+          <h2 class="text-base font-semibold text-surface-900 dark:text-surface-0">导入策略设置</h2>
         </div>
-      </template>
+        <span class="text-xs text-muted-color">应用于本次解析并导入的全部账号</span>
+      </div>
 
-      <template #content>
-        <div class="flex flex-col gap-6 pt-4">
-          <div v-if="selectedFiles.length > 0">
-            <h5 class="mb-3 text-base font-semibold">待解析文件</h5>
-            <div class="flex flex-wrap gap-3">
-              <div
-                v-for="file of selectedFiles"
-                :key="fileKeys.get(file)"
-                class="flex flex-col items-center gap-2 rounded-lg border border-surface-200 p-3 dark:border-surface-700"
-              >
-                <span
-                  class="max-w-60 overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold"
-                  >{{ file.name }}</span
+      <BulkUserSettings
+        :key="entry"
+        :entry="entry"
+        :unavailable="unavailable"
+        :busy="isloading || isUploading"
+        :custom-field-key="customFieldKey"
+        v-model:mode="mode"
+        v-model:custom="custom"
+        v-model:first-change="firstChange"
+        v-model:expiry="expiry"
+        v-model:expiry-invalid="expiryInvalid"
+      />
+    </section>
+
+    <section
+      aria-label="选择并解析 Excel 文件"
+      class="space-y-4 rounded-xl border border-surface-200 bg-surface-0 p-4 shadow-xs dark:border-surface-700 dark:bg-surface-900 lg:p-5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span
+            class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary tabular-nums"
+            aria-hidden="true"
+            >2</span
+          >
+          <h2 class="text-base font-semibold text-surface-900 dark:text-surface-0">
+            选择并解析 Excel 文件
+          </h2>
+        </div>
+        <span class="text-xs text-muted-color">支持 .xls / .xlsx · 单文件 ≤ 5 MB</span>
+      </div>
+
+      <FileUpload
+        ref="fileUpload"
+        name="inFile"
+        :customUpload="true"
+        @select="handleFileSelect"
+        @uploader="previewFiles"
+        :multiple="true"
+        :maxFileSize="spreadsheetLimit"
+        accept=".xls,.xlsx"
+        :pt="{
+          root: { class: '!border-0 !bg-transparent' },
+          header: { class: '!border-0 !bg-transparent !px-0 !pt-0 !pb-4' },
+          content: { class: '!border-0 !bg-transparent !p-0' },
+        }"
+      >
+        <template #header="{ chooseCallback }">
+          <div
+            class="flex w-full min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-surface-200 bg-surface-50/70 px-3.5 py-2.5 dark:border-surface-700 dark:bg-surface-800/40"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                @click="chooseCallback()"
+                label="选择文件"
+                icon="pi pi-folder-open"
+                outlined
+                size="small"
+                :disabled="isUploading || isloading"
+                severity="secondary"
+              />
+              <Button
+                @click="previewFiles"
+                label="解析文件"
+                icon="pi pi-file-import"
+                size="small"
+                severity="primary"
+                :loading="isUploading"
+                :disabled="!selectedFiles.length || selectingFiles || isUploading || blocked"
+              />
+              <Button
+                @click="clearAllFiles"
+                label="清空文件"
+                icon="pi pi-trash"
+                text
+                size="small"
+                severity="danger"
+                :disabled="
+                  (selectedFiles.length === 0 && uploadedFiles.length === 0 && !users.length) ||
+                  isUploading ||
+                  isloading
+                "
+              />
+            </div>
+
+            <div class="flex items-center gap-2 text-xs text-muted-color tabular-nums">
+              <template v-if="selectedFiles.length > 0 || uploadedFiles.length > 0">
+                <span>待解析 {{ selectedFiles.length }} 个</span>
+                <span aria-hidden="true">·</span>
+                <span>已解析 {{ uploadedFiles.length }} 个</span>
+              </template>
+              <span v-else>尚未选择文件</span>
+            </div>
+          </div>
+        </template>
+
+        <template #content>
+          <div v-if="selectedFiles.length > 0 || uploadedFiles.length > 0" class="space-y-4">
+            <div v-if="selectedFiles.length > 0">
+              <h5 class="mb-2.5 text-sm font-semibold">待解析文件</h5>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div
+                  v-for="file of selectedFiles"
+                  :key="fileKeys.get(file)"
+                  class="flex min-w-0 flex-col gap-2.5 rounded-lg border border-surface-200 bg-surface-50/60 p-3.5 dark:border-surface-700 dark:bg-surface-800/40"
                 >
-                <div class="text-xs text-muted-color">{{ formatSize(file.size) }}</div>
-                <Badge v-if="isUploading" value="解析中" severity="info" />
-                <Badge v-else value="待解析" severity="warn" />
-                <Button
-                  label="移除"
-                  @click="removeSelectedFile(file)"
-                  outlined
-                  rounded
-                  size="small"
-                  severity="danger"
-                  :disabled="isUploading || isloading"
-                />
+                  <span
+                    class="truncate text-sm font-semibold text-surface-900 dark:text-surface-0"
+                    :title="file.name"
+                    >{{ file.name }}</span
+                  >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 items-center gap-2 text-xs text-muted-color">
+                      <i
+                        class="pi pi-file-excel shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-hidden="true"
+                      />
+                      <span class="tabular-nums">{{ formatSize(file.size) }}</span>
+                      <Badge v-if="isUploading" value="解析中" severity="info" />
+                      <Badge v-else value="待解析" severity="warn" />
+                    </div>
+                    <Button
+                      label="移除"
+                      icon="pi pi-times"
+                      @click="removeSelectedFile(file)"
+                      text
+                      size="small"
+                      severity="danger"
+                      :disabled="isUploading || isloading"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="uploadedFiles.length > 0">
+              <h5 class="mb-2.5 text-sm font-semibold">已解析文件</h5>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div
+                  v-for="(file, index) of uploadedFiles"
+                  :key="fileKeys.get(file)"
+                  class="flex min-w-0 flex-col gap-2.5 rounded-lg border border-surface-200 bg-surface-50/60 p-3.5 dark:border-surface-700 dark:bg-surface-800/40"
+                >
+                  <span
+                    class="truncate text-sm font-semibold text-surface-900 dark:text-surface-0"
+                    :title="file.name"
+                    >{{ file.name }}</span
+                  >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 items-center gap-2 text-xs text-muted-color">
+                      <i
+                        class="pi pi-file-excel shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-hidden="true"
+                      />
+                      <span class="tabular-nums">{{ formatSize(file.size) }}</span>
+                      <Badge value="已解析" severity="success" />
+                    </div>
+                    <Button
+                      label="移除"
+                      icon="pi pi-times"
+                      @click="removeUploadedFile(index)"
+                      text
+                      size="small"
+                      severity="danger"
+                      :disabled="isloading"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
+        </template>
 
-          <div v-if="uploadedFiles.length > 0">
-            <h5 class="mb-3 text-base font-semibold">已解析文件</h5>
-            <div class="flex flex-wrap gap-3">
-              <div
-                v-for="(file, index) of uploadedFiles"
-                :key="fileKeys.get(file)"
-                class="flex flex-col items-center gap-2 rounded-lg border border-surface-200 p-3 dark:border-surface-700"
-              >
-                <span
-                  class="max-w-60 overflow-hidden text-ellipsis whitespace-nowrap text-sm font-semibold"
-                  >{{ file.name }}</span
-                >
-                <div class="text-xs text-muted-color">{{ formatSize(file.size) }}</div>
-                <Badge value="已解析" severity="success" />
-                <Button
-                  label="移除"
-                  @click="removeUploadedFile(index)"
-                  outlined
-                  rounded
-                  size="small"
-                  severity="danger"
-                  :disabled="isloading"
-                />
-              </div>
+        <template #empty>
+          <div
+            class="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-surface-300 bg-surface-50/50 px-6 py-10 text-center dark:border-surface-700 dark:bg-surface-800/30"
+          >
+            <div
+              class="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary"
+              aria-hidden="true"
+            >
+              <i class="pi pi-cloud-upload text-xl" />
             </div>
+            <p class="text-sm font-medium text-surface-800 dark:text-surface-100">
+              拖放 XLS / XLSX 文件到这里，或点击上方「选择文件」
+            </p>
+            <p class="mt-1 text-xs text-muted-color">
+              从第一张表第 6 行起读取学号、姓名与分组，支持多文件合并解析
+            </p>
           </div>
-        </div>
-      </template>
-
-      <template #empty>
-        <div class="flex flex-col items-center justify-center py-6">
-          <i class="pi pi-cloud-upload mb-3 text-4xl text-muted-color" />
-          <p class="text-sm text-muted-color">拖放 XLS / XLSX 文件到这里，或点击上方「选择文件」</p>
-        </div>
-      </template>
-    </FileUpload>
+        </template>
+      </FileUpload>
+    </section>
 
     <BulkUserPreview
       v-if="hasDraft || Boolean(inputError)"

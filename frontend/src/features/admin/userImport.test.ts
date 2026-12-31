@@ -2,7 +2,6 @@ import { expect, it } from 'vite-plus/test';
 import { utils, write } from 'xlsx';
 import {
   findInternalDuplicates,
-  generateRuleUsers,
   isValidUsername,
   maxBatchUsers,
   normalizeUsername,
@@ -128,25 +127,6 @@ it('rejects a workbook row with a missing student number or name at its original
   );
   const file = new File([write(book, { bookType: 'xlsx', type: 'array' })], 'missing.xlsx');
   await expect(parseUserWorkbook(file)).rejects.toThrow('第 7 行需要学号和姓名');
-});
-
-it('generates rule-based user batches up to 2000 rows and rejects out-of-range configs', () => {
-  const rows = generateRuleUsers(
-    { prefix: 'stu2026_', start: 1, count: 3, padWidth: 3, nicknamePrefix: '队员' },
-    10,
-  );
-  expect(rows).toEqual([
-    { id: 10, username: 'stu2026_001', nickname: '队员001' },
-    { id: 11, username: 'stu2026_002', nickname: '队员002' },
-    { id: 12, username: 'stu2026_003', nickname: '队员003' },
-  ]);
-  expect(generateRuleUsers({ prefix: 'u_', start: 1, count: 2000, padWidth: 4 }).length).toBe(2000);
-  expect(() => generateRuleUsers({ prefix: 'u_', start: 1, count: 2001, padWidth: 4 })).toThrow(
-    '1 至 2000',
-  );
-  expect(() => generateRuleUsers({ prefix: 'a', start: 1, count: 1, padWidth: 0 })).toThrow(
-    '4 至 20 位',
-  );
 });
 
 it('detects full-batch internal duplicates across chunk boundaries using backend-aligned normalization', () => {

@@ -30,14 +30,6 @@ export interface BulkPolicyOptions {
   firstChange: boolean;
 }
 
-export interface RuleGeneratorConfig {
-  prefix: string;
-  start: number;
-  count: number;
-  padWidth: number;
-  nicknamePrefix?: string;
-}
-
 export interface ChunkRunState {
   active: boolean;
   phase: 'idle' | 'preflight' | 'importing' | 'completed' | 'halted';
@@ -175,33 +167,6 @@ export function findInternalDuplicates(rows: readonly PreviewUser[]): Map<number
   return duplicates;
 }
 
-export function generateRuleUsers(config: RuleGeneratorConfig, startId = 1): PreviewUser[] {
-  const prefix = config.prefix.trim();
-  const nicknamePrefix = config.nicknamePrefix?.trim() ?? '';
-  if (!prefix) throw new Error('请输入用户名前缀。');
-  if (!Number.isInteger(config.start) || config.start < 0)
-    throw new Error('起始序号须为不小于 0 的整数。');
-  if (!Number.isInteger(config.count) || config.count < 1 || config.count > maxBatchUsers)
-    throw new Error(`生成数量须为 1 至 ${maxBatchUsers} 的整数。`);
-  if (!Number.isInteger(config.padWidth) || config.padWidth < 0 || config.padWidth > 6)
-    throw new Error('补零位数须为 0 至 6 的整数。');
-
-  const rows: PreviewUser[] = [];
-  for (let index = 0; index < config.count; index += 1) {
-    const seq = String(config.start + index).padStart(config.padWidth, '0');
-    const username = `${prefix}${seq}`;
-    if (!isValidUsername(username)) {
-      throw new Error(`生成的用户名「${username}」不符合 4 至 20 位字母、数字或下划线规则。`);
-    }
-    rows.push({
-      id: startId + index,
-      username,
-      nickname: nicknamePrefix ? `${nicknamePrefix}${seq}` : undefined,
-    });
-  }
-  return rows;
-}
-
 export async function parseUserWorkbook(file: File): Promise<DraftUser[]> {
   if (!/\.xlsx?$/i.test(file.name) || file.size > spreadsheetLimit) {
     throw new Error('请选择不超过 5 MB 的 XLS 或 XLSX 文件。');
@@ -314,7 +279,7 @@ export function useUserImport() {
   let revision = 0;
   let activeRunRevision = 0;
   let nextRowId = 1;
-  let draftSource: 'rule' | 'paste' | 'file' | null = null;
+  let draftSource: 'paste' | 'file' | null = null;
   let disposed = false;
   let activeCustomSecretBox: { value: string } | null = null;
   let haltedPreviewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -592,19 +557,6 @@ export function useUserImport() {
         wipeHaltedPreviewPasswords();
       }
       draftRevision.value += 1;
-    }
-  }
-
-  function generateByRule(config: RuleGeneratorConfig, options: BulkPolicyOptions): boolean {
-    if (!permits('user:create') || busy.value) return false;
-    try {
-      const rows = generateRuleUsers(config, nextRowId);
-      nextRowId += rows.length;
-      draftSource = 'rule';
-      return setDraftRows(rows, options, { preservePasswords: false });
-    } catch (reason) {
-      notify.error(reason instanceof Error ? reason.message : '无法按规则生成账号。');
-      return false;
     }
   }
 
@@ -1583,7 +1535,6 @@ export function useUserImport() {
     retryableRows,
     retryableRowIds,
     getRowPassword,
-    generateByRule,
     previewGenerator,
     updatePolicy,
     editRowField,
