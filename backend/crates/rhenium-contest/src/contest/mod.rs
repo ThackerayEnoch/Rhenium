@@ -70,6 +70,10 @@ where
             .route("/contests/{id}", put(update))
             .route("/contests/{id}/participants", post(add_participants))
             .route(
+                "/contests/{id}/participants/batch-remove",
+                post(remove_participants),
+            )
+            .route(
                 "/contests/{id}/participants/{user_id}",
                 delete(remove_participant),
             )

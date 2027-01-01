@@ -302,6 +302,7 @@
                 v-model="participantInput"
                 class="w-full h-full font-mono"
                 placeholder="每行输入一个用户名或学号"
+                :disabled="action.busy.value"
               />
             </div>
             <div class="flex flex-row justify-center gap-2 md:flex-col">
@@ -312,6 +313,7 @@
                 class="!px-3"
                 v-tooltip="'解析名单'"
                 :loading="resolvingSameInput"
+                :disabled="action.busy.value"
                 @click="resolveParticipants"
               />
               <Button
@@ -320,6 +322,7 @@
                 severity="secondary"
                 class="!px-3"
                 v-tooltip="'重置名单'"
+                :disabled="action.busy.value"
                 @click="resetParticipants"
               />
             </div>
@@ -406,6 +409,7 @@
                     <Checkbox
                       :key="`${user.user_id}-${rosterSyncTick}`"
                       binary
+                      :disabled="action.busy.value"
                       :model-value="selectedIdSet.has(user.user_id)"
                       @update:model-value="setParticipantSelected(user, Boolean($event))"
                     />
@@ -453,6 +457,27 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+      <div
+        v-if="saveOutcome"
+        role="alert"
+        :class="[
+          'mt-4 space-y-1 rounded-lg border p-3 text-sm',
+          saveOutcome.issueKind === 'uncertain'
+            ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-100'
+            : 'border-red-300 bg-red-50 text-red-900 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-100',
+        ]"
+      >
+        <div class="font-semibold">
+          {{ saveOutcome.issueKind === 'uncertain' ? '保存未完成（结果待核对）' : '保存失败' }}
+        </div>
+        <div v-if="saveOutcome.confirmed.length > 0">
+          <span class="font-medium">已确认：</span>{{ saveOutcome.confirmed.join('；') }}
+        </div>
+        <div><span class="font-medium">当前状态：</span>{{ saveOutcome.issue }}</div>
+        <div v-if="saveOutcome.skipped.length > 0">
+          <span class="font-medium">未执行：</span>{{ saveOutcome.skipped.join('；') }}
         </div>
       </div>
       <Button
@@ -545,6 +570,7 @@ const {
   rosterSyncTick,
   setParticipantSelected,
   resetParticipants,
+  saveOutcome,
   participantInput,
   unmatched,
   languages,

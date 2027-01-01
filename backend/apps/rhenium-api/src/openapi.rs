@@ -118,6 +118,7 @@ impl Modify for SecurityAddon {
         contest::resolve_users,
         contest::list_participants,
         contest::add_participants,
+        contest::remove_participants,
         contest::remove_participant,
         contest::replace_collaborators,
         contest_problem::lineup,
@@ -360,3 +361,98 @@ pub struct ApiDoc;
 #[cfg(test)]
 #[path = "openapi/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires isolated PostgreSQL and a private Redis Unix socket"]
+async fn contest_roster_handlers_preserve_cache_on_rollback_and_support_single_remove(
+    pool: sqlx::PgPool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use axum::{
+        extract::{Path, State},
+        Extension, Json,
+    };
+    use rhenium_auth::{perm, CurrentUser};
+    use rhenium_core::{AppError, ContestId, RequestContext, UserId};
+    use rhenium_infra::cache::{CacheClient, RedisKey};
+
+    let socket = std::env::var("RHENIUM_ROSTER_TEST_REDIS_SOCKET")?;
+    let client = redis::Client::open(format!("redis+unix://{socket}"))?;
+    let cache = CacheClient::new(redis::aio::ConnectionManager::new(client).await?);
+    sqlx::raw_sql(
+        "INSERT INTO user_account (id, username, nickname, password_hash)
+         VALUES (1, 'owner', 'Owner', 'fixture'), (2, 'batch', 'Batch', 'fixture'),
+                (3, 'legacy', 'Legacy', 'fixture');
+         INSERT INTO role (name, code) VALUES ('Fixture owner', 'sysadmin') ON CONFLICT (code) DO NOTHING;
+         INSERT INTO user_role (user_id, role_id) SELECT 1, id FROM role WHERE code = 'sysadmin';
+         INSERT INTO contest (id, creator_id, title, start_time, end_time)
+         VALUES (10, 1, 'Fixture', NOW(), NOW() + INTERVAL '1 hour');
+         INSERT INTO contest_user (contest_id, user_id) VALUES (10, 2), (10, 3);
+         ALTER TABLE operation_log ADD CONSTRAINT reject_roster_audit CHECK (summary <> '批量移除竞赛选手');",
+    )
+    .execute(&pool)
+    .await?;
+    let contest = ContestId::new(10).ok_or("invalid contest fixture ID")?;
+    let batch_user = UserId::new(2).ok_or("invalid participant fixture ID")?;
+    let legacy_user = UserId::new(3).ok_or("invalid participant fixture ID")?;
+    let actor = AuthSession {
+        user_id: UserId::new(1).ok_or("invalid owner fixture ID")?,
+        username: "owner".to_owned(),
+        roles: vec![rhenium_auth::role::SYSADMIN.to_owned()],
+        perms: vec![perm::CONTEST_UPDATE.to_owned()],
+        login_ip: None,
+        login_at: None,
+    };
+    let context = RequestContext {
+        trace_id: "roster-handler-test".to_owned(),
+        client_ip: None,
+    };
+    let remove_batch = || {
+        contest::remove_participants(
+            State(pool.clone()),
+            State(cache.clone()),
+            CurrentUser(actor.clone()),
+            Path(contest),
+            Extension(context.clone()),
+            Json(contest::ContestUsersRequest {
+                user_ids: vec![batch_user],
+            }),
+        )
+    };
+    let rank_key = || RedisKey::ContestRank(contest);
+    let roster = || {
+        sqlx::query_scalar::<_, UserId>(
+            "SELECT user_id FROM contest_user WHERE contest_id = $1 ORDER BY user_id",
+        )
+        .bind(contest)
+        .fetch_all(&pool)
+    };
+
+    cache.set_json(rank_key(), &17).await?;
+    let result = remove_batch().await;
+    assert!(
+        matches!(result, Err(AppError::Internal(detail)) if detail.contains("reject_roster_audit"))
+    );
+    assert_eq!(roster().await?, vec![batch_user, legacy_user]);
+    assert_eq!(cache.get_json::<u32>(rank_key()).await, Some(17));
+
+    sqlx::query("ALTER TABLE operation_log DROP CONSTRAINT reject_roster_audit")
+        .execute(&pool)
+        .await?;
+    remove_batch().await?;
+    assert_eq!(roster().await?, vec![legacy_user]);
+    assert_eq!(cache.get_json::<u32>(rank_key()).await, None);
+
+    cache.set_json(rank_key(), &17).await?;
+    contest::remove_participant(
+        State(pool.clone()),
+        State(cache.clone()),
+        CurrentUser(actor),
+        Path((contest, legacy_user)),
+        Extension(context),
+    )
+    .await?;
+    assert!(roster().await?.is_empty());
+    assert_eq!(cache.get_json::<u32>(rank_key()).await, None);
+    Ok(())
+}

@@ -75,6 +75,19 @@ export async function removeContestParticipant(
   );
 }
 
+export async function removeContestParticipants(
+  id: number,
+  user_ids: number[],
+  client: ApiClient = apiClient,
+) {
+  unwrap(
+    await client.POST('/api/admin/contests/{id}/participants/batch-remove', {
+      params: { path: { id } },
+      body: { user_ids },
+    }),
+  );
+}
+
 export async function replaceContestCollaborators(
   id: number,
   user_ids: number[],

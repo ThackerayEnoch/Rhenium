@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 123);
+    assert_eq!(operation_counts.values().sum::<usize>(), 124);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -40,11 +40,15 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             "/api/admin/problems/compile-interactive",
             "compile_interactive",
         ),
+        (
+            "/api/admin/contests/{id}/participants/batch-remove",
+            "remove_participants",
+        ),
     ] {
         let operation = &document["paths"][path]["post"];
         assert_eq!(operation["operationId"], id, "POST {path}");
         assert_eq!(operation["security"], protected, "POST {path}");
-        assert_eq!(operation_counts[id], 1, "checker operationId {id} collides");
+        assert_eq!(operation_counts[id], 1, "operationId {id} collides");
     }
 }
 
@@ -111,8 +115,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 102);
-    assert_eq!(operation_count, 123);
+    assert_eq!(paths.len(), 103);
+    assert_eq!(operation_count, 124);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");

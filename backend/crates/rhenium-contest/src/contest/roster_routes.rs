@@ -70,6 +70,35 @@ pub async fn add_participants(
 }
 
 #[utoipa::path(
+    post, path = "/api/admin/contests/{id}/participants/batch-remove", tag = "contest",
+    security(("bearer_auth" = []), ("cookie_auth" = [])),
+    params(("id" = ContestId, Path)),
+    request_body = ContestUsersRequest,
+    responses((status = 200, body = EmptyResponse))
+)]
+pub async fn remove_participants(
+    State(pool): State<PgPool>,
+    State(cache): State<CacheClient>,
+    CurrentUser(actor): CurrentUser,
+    Path(id): Path<ContestId>,
+    Extension(context): Extension<RequestContext>,
+    Json(request): Json<ContestUsersRequest>,
+) -> AppResult<ApiResponse<()>> {
+    participants::remove_many(
+        &pool,
+        &cache,
+        id,
+        Audit {
+            actor: &actor,
+            context: &context,
+        },
+        &request.user_ids,
+    )
+    .await?;
+    Ok(ApiResponse::empty())
+}
+
+#[utoipa::path(
     delete, path = "/api/admin/contests/{id}/participants/{user_id}", tag = "contest",
     security(("bearer_auth" = []), ("cookie_auth" = [])),
     params(("id" = ContestId, Path), ("user_id" = UserId, Path)),

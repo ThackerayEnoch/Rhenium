@@ -600,28 +600,39 @@ function buildBackendResolveResponse(
 ) {
   const reqUsernames = body.usernames ?? [];
   const reqStudentNos = body.student_nos ?? [];
+  const reqUsernameKeys = new Set(
+    reqUsernames
+      .map((name) => normalizeAsciiUsername(name))
+      .filter((key): key is string => key !== null),
+  );
+  const reqStudentNoKeys = new Set(
+    reqStudentNos.map((no) => normalizeStudentNo(no)).filter((key): key is string => key !== null),
+  );
   const matchedMap = new Map<number, RosterUserFixture>();
+  const matchedUsernameKeys = new Set<string>();
+  const matchedStudentNoKeys = new Set<string>();
   for (const user of directory) {
     const uKey = normalizeAsciiUsername(user.username);
-    const hitUser = reqUsernames.some((name) => {
-      const k = normalizeAsciiUsername(name);
-      return k !== null && k === uKey;
-    });
-    const hitNo =
-      user.student_no !== null &&
-      reqStudentNos.some((no) => normalizeStudentNo(no) === user.student_no);
-    if (hitUser || hitNo) matchedMap.set(user.user_id, user);
+    const hitUser = uKey !== null && reqUsernameKeys.has(uKey);
+    const hitNo = user.student_no !== null && reqStudentNoKeys.has(user.student_no);
+    if (hitUser || hitNo) {
+      matchedMap.set(user.user_id, user);
+      if (uKey !== null && reqUsernameKeys.has(uKey)) matchedUsernameKeys.add(uKey);
+      if (user.student_no !== null && reqStudentNoKeys.has(user.student_no)) {
+        matchedStudentNoKeys.add(user.student_no);
+      }
+    }
   }
   const matched = [...matchedMap.values()];
   return {
     matched,
     unmatched_usernames: reqUsernames.filter((name) => {
       const k = normalizeAsciiUsername(name);
-      return !matched.some((user) => normalizeAsciiUsername(user.username) === k);
+      return k === null || !matchedUsernameKeys.has(k);
     }),
     unmatched_student_nos: reqStudentNos.filter((no) => {
       const k = normalizeStudentNo(no);
-      return !matched.some((user) => user.student_no !== null && user.student_no === k);
+      return k === null || !matchedStudentNoKeys.has(k);
     }),
   };
 }
@@ -634,6 +645,12 @@ async function mountRosterContest(options: {
     body: { usernames?: string[]; student_nos?: string[] },
     defaultResponse: ReturnType<typeof buildBackendResolveResponse>,
   ) => Promise<Response> | Response;
+  onListParticipants?: () => Promise<Response> | Response;
+  onWrite?: (
+    method: string,
+    pathname: string,
+    body: unknown,
+  ) => Promise<Response> | Response | undefined;
 }) {
   const writes: Array<{ method: string; pathname: string; body?: unknown }> = [];
   let resolveCount = 0;
@@ -671,6 +688,7 @@ async function mountRosterContest(options: {
       });
     }
     if (pathname === '/api/admin/contests/4/participants' && request.method === 'GET') {
+      if (options.onListParticipants) return options.onListParticipants();
       return Response.json({ code: 'OK', data: options.baseline });
     }
     if (pathname === '/api/admin/contests/users/resolve' && request.method === 'POST') {
@@ -683,10 +701,16 @@ async function mountRosterContest(options: {
     if (
       (pathname === '/api/admin/contests/4' && request.method === 'PUT') ||
       (pathname === '/api/admin/contests/4/participants' && request.method === 'POST') ||
+      (pathname === '/api/admin/contests/4/participants/batch-remove' &&
+        request.method === 'POST') ||
       (pathname.startsWith('/api/admin/contests/4/participants/') && request.method === 'DELETE')
     ) {
       const body = request.method === 'DELETE' ? undefined : await request.json();
       writes.push({ method: request.method, pathname, body });
+      if (options.onWrite) {
+        const custom = await options.onWrite(request.method, pathname, body);
+        if (custom) return custom;
+      }
       return Response.json({ code: 'OK', data: null });
     }
     throw new Error(`Unexpected request: ${request.method} ${pathname}`);
@@ -851,12 +875,13 @@ it('prefills existing usernames, allows untouched non-roster save, blocks dirty 
   expect(container.textContent).toContain('typo_missing');
   expect(container.textContent).toContain('保存还将移除 1 名原有名单成员');
 
-  // 4) Save submits ONLY user_id 13 addition and user_id 12 removal (NOT 11!)
+  // 4) Save submits ONLY user_id 13 addition and user_id 12 batch-removal (NOT 11!)
   liveSaveBtn.click();
   await vi.waitFor(() =>
     expect(
       writes.some(
-        (w) => w.method === 'DELETE' && w.pathname === '/api/admin/contests/4/participants/12',
+        (w) =>
+          w.method === 'POST' && w.pathname === '/api/admin/contests/4/participants/batch-remove',
       ),
     ).toBe(true),
   );
@@ -865,7 +890,12 @@ it('prefills existing usernames, allows untouched non-roster save, blocks dirty 
     pathname: '/api/admin/contests/4/participants',
     body: { user_ids: [13] },
   });
-  expect(writes.some((w) => w.pathname.endsWith('/11'))).toBe(false);
+  expect(writes).toContainEqual({
+    method: 'POST',
+    pathname: '/api/admin/contests/4/participants/batch-remove',
+    body: { user_ids: [12] },
+  });
+  expect(writes.some((w) => w.method === 'DELETE')).toBe(false);
 
   // Wait for post-save reload before clearing textarea
   const reloadedRosterInput = await vi.waitFor(() => {
@@ -1487,13 +1517,13 @@ it('serializes rapid clean checkbox toggles under delayed verification and snaps
     )!;
     saveBtn.click();
     await vi.waitFor(() =>
-      expect(
-        writes
-          .filter((w) => w.method === 'DELETE')
-          .map((w) => w.pathname)
-          .sort(),
-      ).toEqual(['/api/admin/contests/4/participants/1', '/api/admin/contests/4/participants/2']),
+      expect(writes).toContainEqual({
+        method: 'POST',
+        pathname: '/api/admin/contests/4/participants/batch-remove',
+        body: { user_ids: [1, 2] },
+      }),
     );
+    expect(writes.some((w) => w.method === 'DELETE')).toBe(false);
     app?.unmount();
     root?.remove();
   }
@@ -1667,4 +1697,631 @@ it('serializes rapid clean checkbox toggles under delayed verification and snaps
     expect(rosterInput.value).toBe('bobby');
     expect(container.textContent).toContain('-将移除 1');
   }
+});
+
+function makeUsers(startId: number, count: number, prefix: string): RosterUserFixture[] {
+  return Array.from({ length: count }, (_, index) => ({
+    user_id: startId + index,
+    username: `${prefix}_${startId + index}`,
+    nickname: `${prefix}${startId + index}`,
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  }));
+}
+
+it('chunks >1000 additions and batch removals, locks roster while saving, and reports consolidated request coverage', async () => {
+  const baseline = makeUsers(1, 1250, 'old');
+  const additions = makeUsers(2001, 1150, 'new');
+  const directory = [...baseline, ...additions];
+  const serverRoster = new Map(baseline.map((u) => [u.user_id, u]));
+  const directoryMap = new Map(directory.map((u) => [u.user_id, u]));
+  let releaseFirstAdd!: () => void;
+  let firstAddStarted = false;
+
+  const { container, rosterInput, notice, writes } = await mountRosterContest({
+    path: '/4',
+    baseline,
+    directory,
+    onListParticipants: () => Response.json({ code: 'OK', data: [...serverRoster.values()] }),
+    onWrite: async (method, pathname, body) => {
+      if (pathname === '/api/admin/contests/4/participants' && method === 'POST') {
+        const ids = (body as { user_ids: number[] }).user_ids;
+        if (!firstAddStarted) {
+          firstAddStarted = true;
+          await new Promise<void>((resolve) => {
+            releaseFirstAdd = resolve;
+          });
+        }
+        for (const id of ids) {
+          const user = directoryMap.get(id);
+          if (user) serverRoster.set(id, user);
+        }
+      }
+      if (pathname === '/api/admin/contests/4/participants/batch-remove' && method === 'POST') {
+        const ids = (body as { user_ids: number[] }).user_ids;
+        for (const id of ids) serverRoster.delete(id);
+      }
+      return Response.json({ code: 'OK', data: null });
+    },
+  });
+
+  // Replace all 1250 baseline users with 1150 new users
+  rosterInput.value = additions.map((u) => u.username).join('\n');
+  rosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('+新增 1150'));
+  expect(container.textContent).toContain('-将移除 1250');
+
+  notice.mockClear();
+  const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '保存',
+  )!;
+  saveBtn.click();
+
+  await vi.waitFor(() => expect(firstAddStarted).toBe(true));
+  // Roster controls must be locked while save is in flight
+  expect(rosterInput.disabled).toBe(true);
+  expect(
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.disabled,
+  ).toBe(true);
+  expect(
+    container.querySelector<HTMLButtonElement>('button[aria-label="重置名单"]')?.disabled,
+  ).toBe(true);
+
+  releaseFirstAdd();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'success',
+        summary: '已确认添加请求覆盖 1150 人。已确认移除请求覆盖 1250 人。',
+      }),
+    ),
+  );
+
+  const addChunks = writes
+    .filter((w) => w.pathname === '/api/admin/contests/4/participants')
+    .map((w) => (w.body as { user_ids: number[] }).user_ids.length);
+  const removeChunks = writes
+    .filter((w) => w.pathname === '/api/admin/contests/4/participants/batch-remove')
+    .map((w) => (w.body as { user_ids: number[] }).user_ids.length);
+  expect(addChunks).toEqual([1000, 150]);
+  expect(removeChunks).toEqual([1000, 250]);
+  expect(writes.some((w) => w.method === 'DELETE')).toBe(false);
+  expect([...serverRoster.keys()].sort((a, b) => a - b)).toEqual(additions.map((u) => u.user_id));
+}, 20_000);
+
+it('reconciles partial add-success/remove-failure across same-target retry, reverted-target retry, reread failure, and concurrent unrelated additions', async () => {
+  const userA = makeUsers(1, 1, 'alice')[0]!;
+  const userB = makeUsers(2, 1, 'bobby')[0]!;
+  const userC = makeUsers(3, 1, 'carol')[0]!;
+  const directory = [userA, userB, userC];
+
+  // Subcase A: Add B succeeds, Remove A fails -> retry with SAME target [B] sends ONLY batch-remove([A])
+  {
+    const serverRoster = new Map([[userA.user_id, userA]]);
+    let failFirstRemove = true;
+    const { container, rosterInput, writes } = await mountRosterContest({
+      path: '/4',
+      baseline: [userA],
+      directory,
+      onListParticipants: () => Response.json({ code: 'OK', data: [...serverRoster.values()] }),
+      onWrite: (method, pathname, body) => {
+        if (pathname === '/api/admin/contests/4/participants' && method === 'POST') {
+          for (const id of (body as { user_ids: number[] }).user_ids) {
+            const u = directory.find((d) => d.user_id === id);
+            if (u) serverRoster.set(id, u);
+          }
+          return Response.json({ code: 'OK', data: null });
+        }
+        if (pathname === '/api/admin/contests/4/participants/batch-remove' && method === 'POST') {
+          if (failFirstRemove) {
+            failFirstRemove = false;
+            return new Response(
+              JSON.stringify({ code: 'VALIDATION_FAILED', message: '拒绝移除', trace_id: 'r1' }),
+              { status: 400, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          for (const id of (body as { user_ids: number[] }).user_ids) serverRoster.delete(id);
+          return Response.json({ code: 'OK', data: null });
+        }
+        return undefined;
+      },
+    });
+
+    rosterInput.value = userB.username;
+    rosterInput.dispatchEvent(new Event('input'));
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('+新增 1'));
+
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('保存失败'));
+    expect(container.textContent).toContain('已确认添加请求覆盖 1 人');
+    expect([...serverRoster.keys()].sort()).toEqual([1, 2]);
+
+    writes.length = 0;
+    saveBtn.click();
+    await vi.waitFor(() => expect([...serverRoster.keys()]).toEqual([2]));
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        pathname: '/api/admin/contests/4/participants/batch-remove',
+        body: { user_ids: [1] },
+      },
+    ]);
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase B: Add B succeeds, Remove A fails, concurrent admin adds unrelated C, staff reverts target back to [A] -> removes B ONLY, preserves C!
+  // Also tests reread failure blocking fake success before retry succeeds.
+  {
+    const serverRoster = new Map([[userA.user_id, userA]]);
+    let failFirstRemove = true;
+    let failNextList = false;
+    const { container, rosterInput, writes } = await mountRosterContest({
+      path: '/4',
+      baseline: [userA],
+      directory,
+      onListParticipants: () => {
+        if (failNextList) {
+          failNextList = false;
+          return new Response('Service Unavailable', { status: 503 });
+        }
+        return Response.json({ code: 'OK', data: [...serverRoster.values()] });
+      },
+      onWrite: (method, pathname, body) => {
+        if (pathname === '/api/admin/contests/4/participants' && method === 'POST') {
+          for (const id of (body as { user_ids: number[] }).user_ids) {
+            const u = directory.find((d) => d.user_id === id);
+            if (u) serverRoster.set(id, u);
+          }
+          return Response.json({ code: 'OK', data: null });
+        }
+        if (pathname === '/api/admin/contests/4/participants/batch-remove' && method === 'POST') {
+          if (failFirstRemove) {
+            failFirstRemove = false;
+            return new Response(
+              JSON.stringify({ code: 'VALIDATION_FAILED', message: '拒绝移除', trace_id: 'r2' }),
+              { status: 400, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          for (const id of (body as { user_ids: number[] }).user_ids) serverRoster.delete(id);
+          return Response.json({ code: 'OK', data: null });
+        }
+        return undefined;
+      },
+    });
+
+    rosterInput.value = userB.username;
+    rosterInput.dispatchEvent(new Event('input'));
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('+新增 1'));
+
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('保存失败'));
+
+    // Concurrent admin adds unrelated userC directly on server
+    serverRoster.set(userC.user_id, userC);
+
+    // Staff reverts target back to [A]
+    rosterInput.value = userA.username;
+    rosterInput.dispatchEvent(new Event('input'));
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+    await vi.waitFor(() => {
+      expect(findRosterCardCheckbox(container, userA.username).checked).toBe(true);
+      expect(findRosterCardCheckbox(container, userB.username).checked).toBe(false);
+      expect(saveBtn.disabled).toBe(false);
+    });
+
+    // Reread fails first -> must block fake success and send zero writes
+    writes.length = 0;
+    failNextList = true;
+    saveBtn.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('保存未完成（结果待核对）'));
+    expect(writes).toHaveLength(0);
+
+    // Retry succeeds: removes ONLY userB, keeps userA and unrelated concurrent userC intact!
+    saveBtn.click();
+    await vi.waitFor(() => expect([...serverRoster.keys()].sort()).toEqual([1, 3]));
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        pathname: '/api/admin/contests/4/participants/batch-remove',
+        body: { user_ids: [2] },
+      },
+    ]);
+  }
+});
+
+it('classifies real HTTP 408 timeout JSON and 504 as pending verification vs HTTP 400 as failure with visible DOM summaries and zero resend on committed chunks', async () => {
+  const baseline = makeUsers(1, 2300, 'u');
+
+  // Subcase A: Real HTTP 408 ServiceUnavailable JSON on chunk 2 (server actually committed chunk 2!)
+  {
+    const serverRoster = new Map(baseline.map((u) => [u.user_id, u]));
+    let removeCall = 0;
+    const { container, rosterInput, notice, writes } = await mountRosterContest({
+      path: '/4',
+      baseline,
+      directory: baseline,
+      onListParticipants: () => Response.json({ code: 'OK', data: [...serverRoster.values()] }),
+      onWrite: (method, pathname, body) => {
+        if (pathname === '/api/admin/contests/4/participants/batch-remove' && method === 'POST') {
+          removeCall += 1;
+          const ids = (body as { user_ids: number[] }).user_ids;
+          for (const id of ids) serverRoster.delete(id);
+          if (removeCall === 2) {
+            // Committed on server, but http.rs returns real HTTP 408 ServiceUnavailable JSON!
+            return new Response(
+              JSON.stringify({
+                code: 'SERVICE_UNAVAILABLE',
+                message: '请求处理超时',
+                trace_id: 't408',
+                data: null,
+              }),
+              { status: 408, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          return Response.json({ code: 'OK', data: null });
+        }
+        return undefined;
+      },
+    });
+
+    rosterInput.value = '';
+    rosterInput.dispatchEvent(new Event('input'));
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('-将移除 2300'));
+
+    notice.mockClear();
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+
+    await vi.waitFor(() => expect(container.textContent).toContain('保存未完成（结果待核对）'));
+    const alertText = [...container.querySelectorAll('[role="alert"]')]
+      .map((el) => el.textContent ?? '')
+      .join(' ');
+    expect(alertText).toContain('已确认移除请求覆盖 1000 人');
+    expect(alertText).toContain('结果待核对');
+    expect(alertText).toContain('未执行移除请求覆盖 300 人');
+    // Chunk 3 (300) was NOT sent, and NO green success toast was emitted!
+    expect(writes).toHaveLength(2);
+    expect(
+      notice.mock.calls.some(
+        ([arg]) => (arg as { severity?: string } | undefined)?.severity === 'success',
+      ),
+    ).toBe(false);
+
+    // Retry Save: re-reads server (sees chunks 1 & 2 already committed), sends ONLY chunk 3 (300) with ZERO resend of chunk 2!
+    writes.length = 0;
+    saveBtn.click();
+    await vi.waitFor(() => expect(serverRoster.size).toBe(0));
+    expect(writes).toHaveLength(1);
+    expect((writes[0]!.body as { user_ids: number[] }).user_ids).toHaveLength(300);
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase B: Gateway HTTP 504 on chunk 2 (server actually committed chunk 2!) -> shows 结果待核对 & zero resend on retry
+  {
+    const serverRoster = new Map(baseline.map((u) => [u.user_id, u]));
+    let removeCall = 0;
+    const { container, rosterInput, notice, writes } = await mountRosterContest({
+      path: '/4',
+      baseline,
+      directory: baseline,
+      onListParticipants: () => Response.json({ code: 'OK', data: [...serverRoster.values()] }),
+      onWrite: (method, pathname, body) => {
+        if (pathname === '/api/admin/contests/4/participants/batch-remove' && method === 'POST') {
+          removeCall += 1;
+          const ids = (body as { user_ids: number[] }).user_ids;
+          for (const id of ids) serverRoster.delete(id);
+          if (removeCall === 2) {
+            return new Response('Gateway Timeout', { status: 504 });
+          }
+          return Response.json({ code: 'OK', data: null });
+        }
+        return undefined;
+      },
+    });
+
+    rosterInput.value = '';
+    rosterInput.dispatchEvent(new Event('input'));
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('-将移除 2300'));
+
+    notice.mockClear();
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+
+    await vi.waitFor(() => expect(container.textContent).toContain('保存未完成（结果待核对）'));
+    const alertText = [...container.querySelectorAll('[role="alert"]')]
+      .map((el) => el.textContent ?? '')
+      .join(' ');
+    expect(alertText).toContain('已确认移除请求覆盖 1000 人');
+    expect(alertText).toContain('结果待核对');
+    expect(alertText).toContain('未执行移除请求覆盖 300 人');
+    expect(writes).toHaveLength(2);
+    expect(
+      notice.mock.calls.some(
+        ([arg]) => (arg as { severity?: string } | undefined)?.severity === 'success',
+      ),
+    ).toBe(false);
+
+    writes.length = 0;
+    saveBtn.click();
+    await vi.waitFor(() => expect(serverRoster.size).toBe(0));
+    expect(writes).toHaveLength(1);
+    expect((writes[0]!.body as { user_ids: number[] }).user_ids).toHaveLength(300);
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase C: Uncommitted HTTP 400 rejection on chunk 2 -> shows 保存失败 & 失败： (NOT 结果待核对), excludes chunk 2, skips chunk 3
+  {
+    const serverRoster = new Map(baseline.map((u) => [u.user_id, u]));
+    let removeCall = 0;
+    const { container, rosterInput, notice, writes } = await mountRosterContest({
+      path: '/4',
+      baseline,
+      directory: baseline,
+      onListParticipants: () => Response.json({ code: 'OK', data: [...serverRoster.values()] }),
+      onWrite: (method, pathname, body) => {
+        if (pathname === '/api/admin/contests/4/participants/batch-remove' && method === 'POST') {
+          removeCall += 1;
+          const ids = (body as { user_ids: number[] }).user_ids;
+          if (removeCall === 2) {
+            return new Response(
+              JSON.stringify({
+                code: 'VALIDATION_FAILED',
+                message: '待移除用户数量无效',
+                trace_id: 't400',
+                data: null,
+              }),
+              { status: 400, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          for (const id of ids) serverRoster.delete(id);
+          return Response.json({ code: 'OK', data: null });
+        }
+        return undefined;
+      },
+    });
+
+    rosterInput.value = '';
+    rosterInput.dispatchEvent(new Event('input'));
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('-将移除 2300'));
+
+    notice.mockClear();
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+
+    await vi.waitFor(() => expect(container.textContent).toContain('保存失败'));
+    const alertText = [...container.querySelectorAll('[role="alert"]')]
+      .map((el) => el.textContent ?? '')
+      .join(' ');
+    expect(alertText).toContain('已确认移除请求覆盖 1000 人');
+    expect(alertText).toContain('失败：');
+    expect(alertText).not.toContain('结果待核对');
+    expect(alertText).toContain('未执行移除请求覆盖 300 人');
+    expect(writes).toHaveLength(2);
+    expect(
+      notice.mock.calls.some(
+        ([arg]) => (arg as { severity?: string } | undefined)?.severity === 'success',
+      ),
+    ).toBe(false);
+  }
+}, 30_000);
+
+it('blocks creating a fresh non-public contest when selected participants exceed 1000', async () => {
+  const many = makeUsers(1, 1001, 'stu');
+  let createCalls = 0;
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/languages') {
+      return Response.json({ code: 'OK', data: [optimized] });
+    }
+    if (pathname === '/api/tags') {
+      return Response.json({ code: 'OK', data: [] });
+    }
+    if (pathname === '/api/problems' || pathname === '/api/admin/problems') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          items: [{ id: 101, title: 'A+B', tags: [], submission_count: 10, ac_count: 5 }],
+          total: 1,
+        },
+      });
+    }
+    if (pathname === '/api/admin/contests/users/resolve' && request.method === 'POST') {
+      const body = (await request.json()) as { usernames?: string[]; student_nos?: string[] };
+      return Response.json({ code: 'OK', data: buildBackendResolveResponse(body, many) });
+    }
+    if (pathname === '/api/admin/contests' && request.method === 'POST') {
+      createCalls += 1;
+      return Response.json({ code: 'OK', data: { id: 99 } });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:contestId?', component: ContestForm }],
+  });
+  await router.push('/');
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 8,
+    username: 'editor',
+    nickname: 'Editor',
+    password_initialized: true,
+    roles: [],
+    perms: ['contest:create'],
+  };
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp(ContestForm)
+    .use(router)
+    .use(ToastService)
+    .use(PrimeVue)
+    .provide(authSessionKey, auth);
+  const notice = vi.spyOn(app.config.globalProperties.$toast, 'add');
+  app.mount(container);
+
+  const titleInput = await vi.waitFor(() => {
+    const el = container.querySelector<HTMLInputElement>('#contest-title');
+    if (!el) throw new Error('Missing #contest-title');
+    return el;
+  });
+  titleInput.value = '超大规模赛';
+  titleInput.dispatchEvent(new Event('input'));
+
+  // Add problem 101 via lineup dialog
+  container.querySelector<HTMLButtonElement>('#contest-lineup')?.click();
+  const addButton = await vi.waitFor(() => {
+    const btn = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (item) => item.textContent?.includes('+ 添加题目'),
+    );
+    if (!btn) throw new Error('Missing add problem button');
+    return btn;
+  });
+  addButton.click();
+  const pickerRow = await vi.waitFor(() => {
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')];
+    const picker = dialogs.find((el) => el.textContent?.includes('题目列表'));
+    const row = [...(picker?.querySelectorAll('tbody tr') ?? [])].find((el) =>
+      el.textContent?.includes('A+B'),
+    );
+    if (!row) throw new Error('Missing problem picker row');
+    return { picker: picker!, row };
+  });
+  pickerRow.row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  [...pickerRow.picker.querySelectorAll<HTMLButtonElement>('button')]
+    .find((btn) => btn.textContent?.trim() === '保存')
+    ?.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('A+B'),
+  );
+  [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((btn) => btn.textContent?.trim() === '保存')
+    ?.click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+
+  // Switch accessMode to private via PrimeVue Select keyboard interaction (uses event.code)
+  const combobox = container.querySelector<HTMLElement>('[role="combobox"][aria-label="比赛权限"]');
+  if (!combobox) throw new Error('Missing access mode combobox');
+  combobox.focus();
+  combobox.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }),
+  );
+  await vi.waitFor(() => expect(combobox.getAttribute('aria-expanded')).toBe('true'));
+  combobox.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }),
+  );
+  combobox.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }),
+  );
+  await vi.waitFor(() => expect(combobox.textContent).toContain('私有比赛'));
+
+  const rosterInput = await vi.waitFor(() => {
+    const el = container.querySelector<HTMLTextAreaElement>('#contest-roster');
+    if (!el) throw new Error('Missing #contest-roster');
+    return el;
+  });
+  rosterInput.value = many.map((u) => u.username).join('\n');
+  rosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('已选 1001 / 共 1001 人'));
+
+  notice.mockClear();
+  const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '保存',
+  )!;
+  saveBtn.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'error',
+        summary: expect.stringContaining('1000 名参赛者'),
+      }),
+    ),
+  );
+  expect(createCalls).toBe(0);
+  expect(document.activeElement).toBe(rosterInput);
+}, 20_000);
+
+it('reports honest request coverage for partial overlap, concurrent removal, and repeated retries without claiming exact row counts', async () => {
+  const userA = makeUsers(1, 1, 'alice')[0]!;
+  const userB = makeUsers(2, 1, 'bobby')[0]!;
+  const userC = makeUsers(3, 1, 'carol')[0]!;
+  const directory = [userA, userB, userC];
+  // Baseline loaded as [A, B], then before save another admin already removed B on server (partial overlap)
+  const serverRoster = new Map([[userA.user_id, userA]]);
+  const { container, rosterInput, notice, writes } = await mountRosterContest({
+    path: '/4',
+    baseline: [userA, userB],
+    directory,
+    onListParticipants: () => Response.json({ code: 'OK', data: [...serverRoster.values()] }),
+    onWrite: (method, pathname, body) => {
+      if (pathname === '/api/admin/contests/4/participants' && method === 'POST') {
+        for (const id of (body as { user_ids: number[] }).user_ids) {
+          const u = directory.find((d) => d.user_id === id);
+          if (u) serverRoster.set(id, u);
+        }
+      }
+      if (pathname === '/api/admin/contests/4/participants/batch-remove' && method === 'POST') {
+        for (const id of (body as { user_ids: number[] }).user_ids) serverRoster.delete(id);
+      }
+      return Response.json({ code: 'OK', data: null });
+    },
+  });
+
+  // Replace [A, B] with [C]: server already dropped B, so only A is removed and C is added
+  rosterInput.value = userC.username;
+  rosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('+新增 1'));
+
+  notice.mockClear();
+  const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '保存',
+  )!;
+  saveBtn.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'success',
+        summary: '已确认添加请求覆盖 1 人。已确认移除请求覆盖 1 人。',
+      }),
+    ),
+  );
+  expect(writes).toEqual([
+    {
+      method: 'POST',
+      pathname: '/api/admin/contests/4/participants',
+      body: { user_ids: [3] },
+    },
+    {
+      method: 'POST',
+      pathname: '/api/admin/contests/4/participants/batch-remove',
+      body: { user_ids: [1] },
+    },
+  ]);
+  expect([...serverRoster.keys()]).toEqual([3]);
 });

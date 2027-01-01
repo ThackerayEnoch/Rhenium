@@ -141,6 +141,73 @@ pub(super) async fn add(
     Ok(())
 }
 
+pub(super) async fn remove_many(
+    pool: &PgPool,
+    cache: &CacheClient,
+    id: ContestId,
+    audit: Audit<'_>,
+    users: &[UserId],
+) -> AppResult<()> {
+    remove_many_with_invalidation(pool, id, audit, users, async || {
+        cache.invalidate_many(&[RedisKey::ContestRank(id)]).await;
+    })
+    .await
+}
+
+async fn remove_many_with_invalidation(
+    pool: &PgPool,
+    id: ContestId,
+    audit: Audit<'_>,
+    users: &[UserId],
+    invalidate_rank: impl AsyncFnOnce(),
+) -> AppResult<()> {
+    ContestPolicy::StaffManage
+        .cached(Some(audit.actor), id)
+        .await?;
+    let mut tx = pool.begin().await.map_err(AppError::internal)?;
+    let (access, principal) = lock_access(&mut tx, id, audit.actor).await?;
+    rhenium_auth::PolicyGuard::require_permission_prefix(
+        &principal,
+        rhenium_auth::perm::CONTEST_UPDATE,
+    )?;
+    access.role(Some(&principal)).require_manage()?;
+    if !(1..=1000).contains(&users.len()) {
+        return Err(validation_error("待移除用户数量必须在 1 至 1000 之间"));
+    }
+
+    let mut users = users.to_vec();
+    users.sort_unstable();
+    users.dedup();
+    let mut removed_ids: Vec<UserId> = sqlx::query_scalar(
+        "DELETE FROM contest_user WHERE contest_id = $1 AND user_id = ANY($2::bigint[]) RETURNING user_id",
+    )
+    .bind(id)
+    .bind(&users)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    removed_ids.sort_unstable();
+    record_admin_operation(
+        &mut tx,
+        audit,
+        "DELETE",
+        "CONTEST",
+        Some(id.get()),
+        "批量移除竞赛选手",
+        Some(serde_json::json!({
+            "user_ids": users,
+            "removed_user_ids": removed_ids,
+            "removed_count": removed_ids.len(),
+        })),
+    )
+    .await?;
+    bump_cache_epoch(&mut tx, "contest_rel", id.get()).await?;
+    bump_cache_epoch(&mut tx, "contest_rank", id.get()).await?;
+    tx.commit().await.map_err(AppError::internal)?;
+    invalidate_rank().await;
+    Ok(())
+}
+
 pub(super) async fn remove(
     pool: &PgPool,
     cache: &CacheClient,
@@ -252,6 +319,10 @@ pub(super) async fn insert_collaborators(
 mod tests {
     use super::*;
     use crate::contest::validation;
+    use axum::http::StatusCode;
+    use rhenium_auth::perm;
+    use rhenium_core::{ErrorCode, RequestContext};
+    use serde_json::{json, Value};
 
     async fn insert_account(
         pool: &PgPool,
@@ -287,6 +358,259 @@ mod tests {
             login_ip: None,
             login_at: None,
         }
+    }
+
+    async fn batch_fixture(pool: &PgPool) -> sqlx::Result<()> {
+        sqlx::raw_sql(
+            "INSERT INTO user_account (id, username, nickname, password_hash)
+             SELECT id, 'fixture' || id, 'Fixture', 'fixture' FROM generate_series(1, 1004) AS id;
+             INSERT INTO permission (name, code) VALUES
+                 ('fixture contest update', 'contest:update'),
+                 ('fixture contest view all', 'contest:view:all') ON CONFLICT (code) DO NOTHING;
+             INSERT INTO role (name, code) VALUES
+                 ('roster editor', 'roster_editor'), ('roster viewer', 'roster_viewer');
+             INSERT INTO role_permission (role_id, permission_id)
+             SELECT r.id, p.id FROM role r CROSS JOIN permission p
+             WHERE (r.code IN ('roster_editor', 'roster_viewer') AND p.code = 'contest:update')
+                OR (r.code = 'roster_viewer' AND p.code = 'contest:view:all');
+             INSERT INTO user_role (user_id, role_id)
+             SELECT u.id, r.id FROM user_account u JOIN role r ON r.code =
+                 CASE WHEN u.id = 3 THEN 'roster_viewer' ELSE 'roster_editor' END
+             WHERE u.id BETWEEN 1 AND 4;
+             INSERT INTO contest (id, creator_id, title, start_time, end_time)
+             VALUES (10, 1, 'Target', NOW(), NOW() + INTERVAL '1 hour'),
+                    (20, 1, 'Other', NOW(), NOW() + INTERVAL '1 hour');
+             INSERT INTO contest_collaborator (contest_id, user_id) VALUES (10, 2);
+             INSERT INTO contest_user (contest_id, user_id) VALUES
+                 (10, 6), (10, 5), (20, 5), (20, 6);
+             INSERT INTO cache_epoch (scope, entity_id, version)
+             VALUES ('contest_rel', 10, 7), ('contest_rank', 10, 14);",
+        )
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    fn batch_actor(id: i64, perms: &[&str]) -> AuthSession {
+        let username = format!("fixture{id}");
+        AuthSession {
+            user_id: UserId::new(id).unwrap(),
+            username,
+            roles: vec![],
+            perms: perms
+                .iter()
+                .map(|&permission| permission.to_owned())
+                .collect(),
+            login_ip: None,
+            login_at: None,
+        }
+    }
+
+    fn batch_context() -> RequestContext {
+        RequestContext {
+            trace_id: "batch-removal-test".to_owned(),
+            client_ip: None,
+        }
+    }
+
+    async fn roster(pool: &PgPool, id: ContestId) -> sqlx::Result<Vec<i64>> {
+        sqlx::query_scalar(
+            "SELECT user_id FROM contest_user WHERE contest_id = $1 ORDER BY user_id",
+        )
+        .bind(id)
+        .fetch_all(pool)
+        .await
+    }
+
+    async fn roster_epochs(pool: &PgPool, id: ContestId) -> sqlx::Result<Vec<(String, i64)>> {
+        sqlx::query_as(
+            "SELECT scope, version FROM cache_epoch
+             WHERE entity_id = $1 AND scope IN ('contest_rel', 'contest_rank') ORDER BY scope",
+        )
+        .bind(id)
+        .fetch_all(pool)
+        .await
+    }
+
+    async fn batch_audits(pool: &PgPool, id: ContestId) -> sqlx::Result<Vec<(i64, Value)>> {
+        sqlx::query_as("SELECT user_id, detail FROM operation_log WHERE target_id = $1 ORDER BY id")
+            .bind(id)
+            .fetch_all(pool)
+            .await
+    }
+
+    #[sqlx::test(migrations = "../../../db/migrations")]
+    #[ignore = "requires isolated PostgreSQL via DATABASE_URL"]
+    async fn remove_many_audits_partial_and_empty_removals_and_preserves_other_contests(
+        pool: PgPool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        batch_fixture(&pool).await?;
+        let contest = ContestId::new(10).unwrap();
+        let other = ContestId::new(20).unwrap();
+        let requested = [7, 6, 5, 6].map(|id| UserId::new(id).unwrap());
+        let context = batch_context();
+        let mut invalidations = 0;
+        let mut expected_audits = Vec::new();
+        for (actor_id, removed_ids) in [(1, vec![5, 6]), (2, vec![])] {
+            let actor = batch_actor(actor_id, &[perm::CONTEST_UPDATE]);
+            let audit = Audit {
+                actor: &actor,
+                context: &context,
+            };
+            expected_audits.push((
+                actor_id,
+                json!({
+                    "user_ids": [5, 6, 7], "removed_user_ids": removed_ids,
+                    "removed_count": removed_ids.len(),
+                }),
+            ));
+            let before_epochs = roster_epochs(&pool, contest).await?;
+            let expected_epochs: Vec<_> = before_epochs
+                .into_iter()
+                .map(|(scope, version)| (scope, version + 1))
+                .collect();
+            assert_eq!(expected_epochs.len(), 2);
+
+            remove_many_with_invalidation(&pool, contest, audit, &requested, async || {
+                // Reads through a separate connection see the committed changes at invalidation.
+                assert!(roster(&pool, contest).await.unwrap().is_empty());
+                assert_eq!(batch_audits(&pool, contest).await.unwrap(), expected_audits);
+                assert_eq!(
+                    roster_epochs(&pool, contest).await.unwrap(),
+                    expected_epochs
+                );
+                invalidations += 1;
+            })
+            .await?;
+            assert_eq!(invalidations, actor_id);
+            assert_eq!(roster(&pool, other).await?, vec![5, 6]);
+            assert!(batch_audits(&pool, other).await?.is_empty());
+            assert!(roster_epochs(&pool, other).await?.is_empty());
+        }
+        Ok(())
+    }
+
+    #[sqlx::test(migrations = "../../../db/migrations")]
+    #[ignore = "requires isolated PostgreSQL via DATABASE_URL"]
+    async fn remove_many_checks_permissions_then_raw_count_and_accepts_one_thousand(
+        pool: PgPool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        batch_fixture(&pool).await?;
+        let contest = ContestId::new(10).unwrap();
+        let context = batch_context();
+        for actor in [
+            batch_actor(3, &[perm::CONTEST_UPDATE, perm::CONTEST_VIEW_ALL]),
+            batch_actor(4, &[perm::CONTEST_UPDATE]),
+        ] {
+            let audit = Audit {
+                actor: &actor,
+                context: &context,
+            };
+            let enrolled = [UserId::new(5).unwrap()];
+            for ids in [&[][..], &enrolled] {
+                let error = remove_many_with_invalidation(&pool, contest, audit, ids, async || {
+                    unreachable!("unauthorized removal must not invalidate cache")
+                })
+                .await
+                .unwrap_err();
+                assert!(matches!(
+                    error,
+                    AppError::Business {
+                        code: ErrorCode::PermResourceOwnershipRequired,
+                        ..
+                    }
+                ));
+                assert_eq!(
+                    ErrorCode::PermResourceOwnershipRequired.default_http_status(),
+                    StatusCode::FORBIDDEN
+                );
+            }
+        }
+
+        let actor = batch_actor(2, &[perm::CONTEST_UPDATE]);
+        let audit = Audit {
+            actor: &actor,
+            context: &context,
+        };
+        let distinct: Vec<_> = (4..=1004).map(|id| UserId::new(id).unwrap()).collect();
+        let duplicates = vec![UserId::new(5).unwrap(); 1001];
+        for ids in [&[][..], &distinct, &duplicates] {
+            let error = remove_many_with_invalidation(&pool, contest, audit, ids, async || {
+                unreachable!("invalid removal must not invalidate cache")
+            })
+            .await
+            .unwrap_err();
+            assert!(matches!(
+                error,
+                AppError::Business {
+                    code: ErrorCode::ValidationFailed,
+                    ..
+                }
+            ));
+            assert_eq!(
+                ErrorCode::ValidationFailed.default_http_status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert_eq!(roster(&pool, contest).await?, vec![5, 6]);
+        assert!(batch_audits(&pool, contest).await?.is_empty());
+
+        let boundary = &distinct[1..];
+        let mut conn = pool.acquire().await?;
+        insert_participants(&mut conn, contest, boundary).await?;
+        drop(conn);
+        remove_many_with_invalidation(&pool, contest, audit, boundary, async || {}).await?;
+        assert!(roster(&pool, contest).await?.is_empty());
+        assert_eq!(
+            batch_audits(&pool, contest).await?,
+            vec![(
+                2,
+                json!({
+                    "user_ids": boundary, "removed_user_ids": boundary, "removed_count": 1000,
+                })
+            )]
+        );
+        Ok(())
+    }
+
+    #[sqlx::test(migrations = "../../../db/migrations")]
+    #[ignore = "requires isolated PostgreSQL via DATABASE_URL"]
+    async fn remove_many_rolls_back_on_audit_or_rank_epoch_write_failure(
+        pool: PgPool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        batch_fixture(&pool).await?;
+        let contest = ContestId::new(10).unwrap();
+        let actor = batch_actor(1, &[perm::CONTEST_UPDATE]);
+        let context = batch_context();
+        let audit = Audit {
+            actor: &actor,
+            context: &context,
+        };
+        let users = [5, 6].map(|id| UserId::new(id).unwrap());
+        let before_epochs = roster_epochs(&pool, contest).await?;
+        for (inject, cleanup, constraint) in [
+            (
+                "ALTER TABLE operation_log ADD CONSTRAINT reject_roster_audit CHECK (summary <> '批量移除竞赛选手')",
+                "ALTER TABLE operation_log DROP CONSTRAINT reject_roster_audit",
+                "reject_roster_audit",
+            ),
+            (
+                "ALTER TABLE cache_epoch ADD CONSTRAINT reject_roster_epoch CHECK (scope <> 'contest_rank') NOT VALID",
+                "ALTER TABLE cache_epoch DROP CONSTRAINT reject_roster_epoch",
+                "reject_roster_epoch",
+            ),
+        ] {
+            sqlx::query(inject).execute(&pool).await?;
+            let error = remove_many_with_invalidation(&pool, contest, audit, &users, async || {
+                unreachable!("rolled-back removal must not invalidate cache")
+            }).await.unwrap_err();
+            sqlx::query(cleanup).execute(&pool).await?;
+            assert!(matches!(error, AppError::Internal(detail) if detail.contains(constraint)));
+            assert_eq!(roster(&pool, contest).await?, vec![5, 6]);
+            assert!(batch_audits(&pool, contest).await?.is_empty());
+            assert_eq!(roster_epochs(&pool, contest).await?, before_epochs);
+        }
+        Ok(())
     }
 
     #[sqlx::test(migrations = "../../../db/migrations")]

@@ -782,5 +782,31 @@ async fn real_route_factories_reject_unauthenticated_forbidden_and_delete_reques
             "{uri}"
         );
     }
+
+    for (actor, status, code) in [
+        (None, StatusCode::UNAUTHORIZED, ErrorCode::AuthUnauthorized),
+        (
+            Some(&ordinary),
+            StatusCode::FORBIDDEN,
+            ErrorCode::PermForbidden,
+        ),
+        (
+            Some(&similar),
+            StatusCode::FORBIDDEN,
+            ErrorCode::PermForbidden,
+        ),
+    ] {
+        let mut request = Request::post("/api/admin/contests/1/participants/batch-remove")
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"user_ids":[]}"#))?;
+        if let Some(actor) = actor {
+            request.extensions_mut().insert(actor.clone());
+        }
+        let response = app.clone().oneshot(request).await?;
+        assert_eq!(response.status(), status);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        assert_eq!(body["code"], serde_json::json!(code));
+    }
     Ok(())
 }

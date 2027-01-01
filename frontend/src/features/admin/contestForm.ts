@@ -9,7 +9,7 @@ import {
   createAdminContest,
   getAdminContest,
   listContestParticipants,
-  removeContestParticipant,
+  removeContestParticipants,
   replaceContestCollaborators,
   resolveContestUsers,
   updateAdminContest,
@@ -33,7 +33,21 @@ type SaveField =
   | 'roster';
 type SaveIssue = { field: SaveField; message: string };
 
+export interface ContestSaveOutcome {
+  severity: 'warn' | 'error';
+  confirmed: string[];
+  issueKind: 'rejected' | 'uncertain';
+  issue: string;
+  skipped: string[];
+}
+
 const RESOLVE_CHUNK_SIZE = 500;
+const PARTICIPANT_WRITE_CHUNK_SIZE = 1000;
+const PROVABLY_REJECTED_STATUSES = new Set([400, 401, 403, 404, 405, 409, 422, 429]);
+
+function isProvablyRejected(reason: unknown): reason is ApiError {
+  return reason instanceof ApiError && PROVABLY_REJECTED_STATUSES.has(reason.status);
+}
 
 export function parseRosterIdentifiers(input: string): string[] {
   return input.split(/[\s,，;；]+/).filter(Boolean);
@@ -236,8 +250,10 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   const rosterLoaded = ref(false);
   const rosterSyncTick = ref(0);
   const saved = ref('');
+  const saveOutcome = ref<ContestSaveOutcome | null>(null);
   const createdId = ref<number>();
   const participants = ref<ContestRosterUser[]>([]);
+  const reconcilePendingIds = new Set<number>();
   const participantInput = ref('');
   const resolvedInputSignature = ref('[]');
   const rosterRequiresResolve = ref(false);
@@ -408,6 +424,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   }
 
   function resetParticipants() {
+    if (action.busy.value) return;
     invalidateRosterResolve();
     participantOptions.value = [...participants.value];
     participantIds.value = participants.value.map((user) => user.user_id);
@@ -695,7 +712,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   }
 
   function setParticipantSelected(targetUser: ContestRosterUser, selected: boolean) {
-    if (!rosterEditable.value) return false;
+    if (!rosterEditable.value || action.busy.value) return false;
     // Dirty path runs synchronously and cancels any in-flight clean verification.
     if (rosterDirty.value) {
       return applyDirtyToggle(targetUser, selected);
@@ -714,6 +731,8 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     invalidateRosterResolve();
     loading.value = true;
     error.value = '';
+    saveOutcome.value = null;
+    reconcilePendingIds.clear();
     try {
       await languages.load();
       if (sourceId !== undefined) {
@@ -769,7 +788,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   }
 
   async function resolveParticipants() {
-    if (!rosterEditable.value) return false;
+    if (!rosterEditable.value || action.busy.value) return false;
     cancelPendingCheckboxToggles();
     const requestEpoch = ++resolveEpoch;
     const capturedTokens = parseRosterIdentifiers(participantInput.value);
@@ -961,14 +980,28 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
       notify.warn(action.error.value);
       return false;
     }
+    const targetContestId = contestId;
+    const selectedSnapshot = new Set(participantIds.value);
+    if (
+      targetContestId === undefined &&
+      accessMode.value !== 'public' &&
+      selectedSnapshot.size > PARTICIPANT_WRITE_CHUNK_SIZE
+    ) {
+      saveField.value = 'roster';
+      action.error.value =
+        '创建比赛单次最多直接导入 1000 名参赛者，超出部分请在创建后进入编辑页继续添加。';
+      notify.error(action.error.value);
+      return false;
+    }
     saved.value = '';
+    saveOutcome.value = null;
     const start = startTime.value;
     const end = endTime.value;
     let failedField: SaveField | undefined;
-    const selected = new Set(participantIds.value);
     const original = new Set(participants.value.map((user) => user.user_id));
-    const additions = [...selected].filter((id) => !original.has(id));
-    const removals = [...original].filter((id) => !selected.has(id));
+    const rawAdditions = [...selectedSnapshot].filter((id) => !original.has(id));
+    const rawRemovals = [...original].filter((id) => !selectedSnapshot.has(id));
+    const hadReconcilePending = reconcilePendingIds.size > 0;
     const confirmed: string[] = [];
     const completed = await action.run(async () => {
       if (canEditCore.value && start && end) {
@@ -986,11 +1019,11 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
           start_time: start.toISOString(),
           title: title.value.trim(),
         };
-        if (contestId === undefined) {
+        if (targetContestId === undefined) {
           const request: ContestCreate = {
             ...body,
             collaborator_ids: collaboratorIds.value,
-            participant_ids: accessMode.value === 'public' ? [] : [...selected],
+            participant_ids: accessMode.value === 'public' ? [] : [...selectedSnapshot],
           };
           createdId.value = (await createAdminContest(request, client)).id;
           notify.success(`比赛已创建，编号 ${createdId.value}。`);
@@ -999,10 +1032,10 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
 
         const withoutPassword = JSON.stringify({ ...body, password: undefined });
         if (body.password || withoutPassword !== savedCore) {
-          const latest = await getAdminContest(contestId, client);
+          const latest = await getAdminContest(targetContestId, client);
           if (!latest.can_edit_core) throw new ApiError(403, 'PERM_RESOURCE_OWNERSHIP_REQUIRED');
           await updateAdminContest(
-            contestId,
+            targetContestId,
             {
               ...body,
               code_share: latest.code_share,
@@ -1034,7 +1067,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
           nextCollaborators.some((id) => !previousCollaborators.has(id))
         ) {
           failedField = 'collaborators';
-          await replaceContestCollaborators(contestId, nextCollaborators, client);
+          await replaceContestCollaborators(targetContestId, nextCollaborators, client);
           if (detail.value)
             detail.value.collaborators = collaboratorOptions.value.filter((user) =>
               nextCollaborators.includes(user.user_id),
@@ -1043,33 +1076,174 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         }
       }
       if (
-        contestId === undefined ||
+        targetContestId === undefined ||
         !canManage.value ||
         !rosterLoaded.value ||
-        (!additions.length && !removals.length)
+        (!hadReconcilePending && !rawAdditions.length && !rawRemovals.length)
       )
         return;
+
       failedField = 'roster';
-      const current = new Set(
-        (await listContestParticipants(contestId, client)).map((user) => user.user_id),
+      let latestList: ContestRosterUser[];
+      try {
+        latestList = await listContestParticipants(targetContestId, client);
+      } catch (reason) {
+        const uncertain = !isProvablyRejected(reason);
+        saveOutcome.value = {
+          severity: uncertain ? 'warn' : 'error',
+          confirmed: [...confirmed],
+          issueKind: uncertain ? 'uncertain' : 'rejected',
+          issue: uncertain
+            ? '核对服务端当前参赛名单时请求未确认（结果待核对），未发送新的增减请求，请稍后重试保存。'
+            : `读取服务端当前参赛名单失败：${errorMessage(reason) || '服务端拒绝该请求'}（未发送新的增减请求）。`,
+          skipped: [],
+        };
+        throw reason;
+      }
+
+      const latestMap = new Map(latestList.map((user) => [user.user_id, user]));
+      const latestIds = new Set(latestMap.keys());
+      if (reconcilePendingIds.size > 0) {
+        const nextBaseline = new Map(participants.value.map((user) => [user.user_id, user]));
+        for (const id of reconcilePendingIds) {
+          const serverUser = latestMap.get(id);
+          if (serverUser) nextBaseline.set(id, serverUser);
+          else nextBaseline.delete(id);
+        }
+        participants.value = [...nextBaseline.values()];
+        reconcilePendingIds.clear();
+      }
+
+      const reconciledBaselineIds = new Set(participants.value.map((user) => user.user_id));
+      const pendingAdditions = [...selectedSnapshot].filter(
+        (id) => !reconciledBaselineIds.has(id) && !latestIds.has(id),
       );
-      const pendingAdditions = additions.filter((id) => !current.has(id));
-      if (pendingAdditions.length) {
-        await addContestParticipants(contestId, pendingAdditions, client);
-        confirmed.push(`已添加 ${pendingAdditions.length} 名参赛者`);
+      const pendingRemovals = [...reconciledBaselineIds].filter(
+        (id) => !selectedSnapshot.has(id) && latestIds.has(id),
+      );
+
+      // Sync already-satisfied target members into local baseline without adopting unrelated concurrent additions.
+      {
+        let changed = false;
+        const nextBaseline = new Map(participants.value.map((user) => [user.user_id, user]));
+        for (const id of selectedSnapshot) {
+          if (!nextBaseline.has(id) && latestMap.has(id)) {
+            nextBaseline.set(id, latestMap.get(id)!);
+            changed = true;
+          }
+        }
+        for (const id of reconciledBaselineIds) {
+          if (!selectedSnapshot.has(id) && !latestIds.has(id)) {
+            nextBaseline.delete(id);
+            changed = true;
+          }
+        }
+        if (changed) participants.value = [...nextBaseline.values()];
       }
-      for (const id of removals) {
-        if (!current.has(id)) continue;
-        await removeContestParticipant(contestId, id, client);
-        confirmed.push(`已移除参赛者 ${id}`);
+
+      const optionById = new Map(getKnownRosterUsers().map((user) => [user.user_id, user]));
+      let confirmedAddCoverage = 0;
+      let confirmedRemoveCoverage = 0;
+      const appendConfirmedCoverage = () => {
+        if (confirmedAddCoverage > 0) {
+          confirmed.push(`已确认添加请求覆盖 ${confirmedAddCoverage} 人`);
+        }
+        if (confirmedRemoveCoverage > 0) {
+          confirmed.push(`已确认移除请求覆盖 ${confirmedRemoveCoverage} 人`);
+        }
+      };
+
+      for (
+        let offset = 0;
+        offset < pendingAdditions.length;
+        offset += PARTICIPANT_WRITE_CHUNK_SIZE
+      ) {
+        const chunk = pendingAdditions.slice(offset, offset + PARTICIPANT_WRITE_CHUNK_SIZE);
+        try {
+          await addContestParticipants(targetContestId, chunk, client);
+          confirmedAddCoverage += chunk.length;
+          const nextBaseline = new Map(participants.value.map((user) => [user.user_id, user]));
+          for (const id of chunk) {
+            const user = optionById.get(id);
+            if (user) nextBaseline.set(id, user);
+          }
+          participants.value = [...nextBaseline.values()];
+        } catch (reason) {
+          for (const id of chunk) reconcilePendingIds.add(id);
+          appendConfirmedCoverage();
+          const skippedAdds = pendingAdditions.length - offset - chunk.length;
+          const skipped: string[] = [];
+          if (skippedAdds > 0) skipped.push(`未执行添加请求覆盖 ${skippedAdds} 人`);
+          if (pendingRemovals.length > 0) {
+            skipped.push(`未执行移除请求覆盖 ${pendingRemovals.length} 人`);
+          }
+          const uncertain = !isProvablyRejected(reason);
+          saveOutcome.value = {
+            severity: uncertain ? 'warn' : 'error',
+            confirmed: [...confirmed],
+            issueKind: uncertain ? 'uncertain' : 'rejected',
+            issue: uncertain
+              ? `添加请求（覆盖 ${chunk.length} 人）结果待核对，已停止后续分片且未自动重发；再次点击「保存」将先核对服务端现状。`
+              : `添加请求（覆盖 ${chunk.length} 人）失败：${errorMessage(reason) || '服务端拒绝该请求'}（已停止后续分片）。`,
+            skipped,
+          };
+          throw reason;
+        }
       }
+
+      for (
+        let offset = 0;
+        offset < pendingRemovals.length;
+        offset += PARTICIPANT_WRITE_CHUNK_SIZE
+      ) {
+        const chunk = pendingRemovals.slice(offset, offset + PARTICIPANT_WRITE_CHUNK_SIZE);
+        try {
+          await removeContestParticipants(targetContestId, chunk, client);
+          confirmedRemoveCoverage += chunk.length;
+          const chunkSet = new Set(chunk);
+          participants.value = participants.value.filter((user) => !chunkSet.has(user.user_id));
+        } catch (reason) {
+          for (const id of chunk) reconcilePendingIds.add(id);
+          appendConfirmedCoverage();
+          const skippedRems = pendingRemovals.length - offset - chunk.length;
+          const skipped: string[] = [];
+          if (skippedRems > 0) skipped.push(`未执行移除请求覆盖 ${skippedRems} 人`);
+          const uncertain = !isProvablyRejected(reason);
+          saveOutcome.value = {
+            severity: uncertain ? 'warn' : 'error',
+            confirmed: [...confirmed],
+            issueKind: uncertain ? 'uncertain' : 'rejected',
+            issue: uncertain
+              ? `批量移除请求（覆盖 ${chunk.length} 人）结果待核对，已停止后续分片且未自动重发；再次点击「保存」将先核对服务端现状。`
+              : `批量移除请求（覆盖 ${chunk.length} 人）失败：${errorMessage(reason) || '服务端拒绝该请求'}（已停止后续分片）。`,
+            skipped,
+          };
+          throw reason;
+        }
+      }
+
+      appendConfirmedCoverage();
     });
-    if (!completed) saveField.value = failedField;
+    if (!completed) {
+      saveField.value = failedField;
+      if (!saveOutcome.value && confirmed.length > 0) {
+        saveOutcome.value = {
+          severity: 'error',
+          confirmed: [...confirmed],
+          issueKind: 'rejected',
+          issue: action.error.value || '保存未完成，请检查后重试。',
+          skipped: [],
+        };
+      }
+    }
     if (confirmed.length) {
       saved.value = confirmed.join('。') + '。';
       if (completed) notify.success(saved.value);
+    } else if (completed && hadReconcilePending) {
+      saved.value = '已核对服务端名单，当前无剩余变更。';
+      notify.success(saved.value);
     }
-    if (contestId !== undefined && completed) await load();
+    if (targetContestId !== undefined && completed) await load();
     return completed;
   }
 
@@ -1135,6 +1309,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     setParticipantSelected,
     resetParticipants,
     saved,
+    saveOutcome,
     participantInput,
     unmatched,
     languages,

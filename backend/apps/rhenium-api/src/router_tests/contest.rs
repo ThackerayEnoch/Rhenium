@@ -68,6 +68,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
         ("GET", "/api/admin/contests"),
         ("POST", "/api/admin/contests"),
         ("POST", "/api/admin/contests/users/resolve"),
+        ("POST", "/api/admin/contests/1/participants/batch-remove"),
         ("POST", "/api/admin/uploads/contest"),
     ] {
         let response = response_for(&app, method, path, None, None).await;
@@ -84,6 +85,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
         ("POST", "/api/admin/contests"),
         ("PUT", "/api/admin/contests/1"),
         ("POST", "/api/admin/contests/1/participants"),
+        ("POST", "/api/admin/contests/1/participants/batch-remove"),
         ("DELETE", "/api/admin/contests/1/participants/2"),
         ("PUT", "/api/admin/contests/1/collaborators"),
         ("POST", "/api/admin/contests/1/announcements"),
@@ -167,6 +169,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
         ("post", "/api/admin/contests/users/resolve"),
         ("get", "/api/admin/contests/{id}/participants"),
         ("post", "/api/admin/contests/{id}/participants"),
+        ("post", "/api/admin/contests/{id}/participants/batch-remove"),
         ("delete", "/api/admin/contests/{id}/participants/{user_id}"),
         ("put", "/api/admin/contests/{id}/collaborators"),
         ("post", "/api/admin/contests/{id}/announcements"),
@@ -192,7 +195,7 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
         );
     }
     assert_eq!(optional.len(), 6);
-    assert_eq!(protected.len(), 21);
+    assert_eq!(protected.len(), 22);
     assert!(!paths.contains_key("/api/contest/ping"));
     assert!(!document["components"]["schemas"]
         .as_object()
@@ -218,8 +221,8 @@ async fn contest_route_factories_enforce_five_tier_auth_and_openapi_contract() {
                 .count()
         })
         .sum::<usize>();
-    assert_eq!(paths.len(), 102);
-    assert_eq!(operation_count, 123);
+    assert_eq!(paths.len(), 103);
+    assert_eq!(operation_count, 124);
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(!schemas.contains_key("Value"));
     assert_schema_refs_resolve(&document, schemas);
