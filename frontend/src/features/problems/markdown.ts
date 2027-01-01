@@ -1,8 +1,7 @@
 import DOMPurify from 'dompurify';
-import katex from 'katex';
 import MarkdownIt from 'markdown-it';
-import 'katex/dist/katex.min.css';
 import { withAppBase } from '@/shared/appBase';
+import { registerMathRules, restoreMathSlots, type MarkdownMathEnv } from '@/shared/markdownMath';
 
 const markdown = new MarkdownIt({
   html: false,
@@ -11,52 +10,7 @@ const markdown = new MarkdownIt({
   typographer: false,
 });
 
-markdown.inline.ruler.before('escape', 'problem_math_inline', (state, silent) => {
-  const start = state.pos;
-  if (state.src[start] !== '$' || state.src[start + 1] === '$') return false;
-  const end = state.src.indexOf('$', start + 1);
-  if (end <= start + 1 || /\s$/.test(state.src.slice(start + 1, end))) return false;
-  if (!silent) {
-    const token = state.push('problem_math_inline', 'span', 0);
-    token.content = state.src.slice(start + 1, end);
-  }
-  state.pos = end + 1;
-  return true;
-});
-
-markdown.block.ruler.before('fence', 'problem_math_block', (state, startLine, _endLine, silent) => {
-  const start = (state.bMarks[startLine] ?? 0) + (state.tShift[startLine] ?? 0);
-  const line = state.src.slice(start, state.eMarks[startLine] ?? start);
-  if (!line.startsWith('$$')) return false;
-  const endMarker = state.src.indexOf('$$', start + 2);
-  if (endMarker < 0) return false;
-  if (!silent) {
-    const token = state.push('problem_math_block', 'div', 0);
-    token.block = true;
-    token.content = state.src.slice(start + 2, endMarker).trim();
-  }
-  state.line = state.src.slice(0, endMarker + 2).split('\n').length;
-  return true;
-});
-
-markdown.renderer.rules.problem_math_inline = (tokens, index) =>
-  katex.renderToString(tokens[index]?.content ?? '', {
-    displayMode: false,
-    output: 'html',
-    strict: 'ignore',
-    throwOnError: false,
-  });
-
-markdown.renderer.rules.problem_math_block = (tokens, index) =>
-  `<div class="problem-math-block" role="img" aria-label="数学公式">${katex.renderToString(
-    tokens[index]?.content ?? '',
-    {
-      displayMode: true,
-      output: 'html',
-      strict: 'ignore',
-      throwOnError: false,
-    },
-  )}</div>`;
+registerMathRules(markdown, { blockClassName: 'problem-math-block' });
 
 const defaultLinkOpen = markdown.renderer.rules.link_open;
 markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
@@ -95,7 +49,6 @@ const allowedTags = [
   'br',
   'code',
   'del',
-  'div',
   'em',
   'h1',
   'h2',
@@ -107,7 +60,6 @@ const allowedTags = [
   'ol',
   'p',
   'pre',
-  'span',
   'strong',
   'table',
   'tbody',
@@ -120,24 +72,28 @@ const allowedTags = [
 
 export function renderProblemMarkdown(source: string | null | undefined): string {
   if (!source) return '';
-  return DOMPurify.sanitize(markdown.render(source), {
+  const mathSlots: (string | undefined)[] = [];
+  const env: MarkdownMathEnv = { mathSlots };
+  const generated = markdown.render(source, env);
+  const config = {
     ALLOWED_TAGS: allowedTags,
-    ALLOWED_ATTR: [
-      'alt',
-      'aria-hidden',
-      'aria-label',
-      'class',
-      'href',
-      'rel',
-      'role',
-      'src',
-      'style',
-      'target',
-      'title',
-    ],
+    ALLOWED_ATTR: ['alt', 'class', 'href', 'rel', 'src', 'target', 'title'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
     FORBID_TAGS: ['form', 'input', 'style', 'svg', 'math', 'iframe', 'video', 'audio'],
-    FORBID_ATTR: ['id', 'name', 'onerror', 'onclick'],
+    FORBID_ATTR: ['style', 'id', 'name', 'onerror', 'onclick'],
+  };
+  if (mathSlots.length === 0) return DOMPurify.sanitize(generated, config);
+
+  const template = document.createElement('template');
+  const fragment = DOMPurify.sanitize(generated, {
+    ...config,
+    ADD_TAGS: ['span', 'div'],
+    ADD_ATTR: ['data-math-slot'],
+    RETURN_DOM_FRAGMENT: true,
   });
+  if (!fragment) return '';
+  restoreMathSlots(fragment, mathSlots);
+  template.content.append(fragment);
+  return template.innerHTML;
 }

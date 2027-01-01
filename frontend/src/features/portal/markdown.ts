@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import { withAppBase } from '@/shared/appBase';
+import { registerMathRules, restoreMathSlots, type MarkdownMathEnv } from '@/shared/markdownMath';
 
 const markdown = new MarkdownIt({
   html: false,
@@ -8,6 +9,8 @@ const markdown = new MarkdownIt({
   breaks: false,
   typographer: false,
 });
+
+registerMathRules(markdown);
 
 const defaultLinkOpen = markdown.renderer.rules.link_open;
 markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
@@ -95,13 +98,19 @@ export function renderSafeMarkdown(
   localImage?: (src: string) => boolean,
 ): string {
   const draftUrls: string[] = [];
-  const generated = markdown.render(source, {
+  const mathSlots: (string | undefined)[] = [];
+  const env: MarkdownMathEnv & {
+    allowImage: (src: string) => boolean;
+    draftIndex?: (src: string) => number | undefined;
+  } = {
     allowImage,
+    mathSlots,
     draftIndex: localImage
       ? (src: string) =>
           src.startsWith('blob:') && localImage(src) ? draftUrls.push(src) - 1 : undefined
       : undefined,
-  });
+  };
+  const generated = markdown.render(source, env);
   const config = {
     ALLOWED_TAGS: allowedTags,
     ALLOWED_ATTR: ['alt', 'class', 'href', 'rel', 'src', 'target', 'title'],
@@ -110,20 +119,31 @@ export function renderSafeMarkdown(
     FORBID_TAGS: ['form', 'input', 'style', 'svg', 'math', 'iframe', 'video', 'audio'],
     FORBID_ATTR: ['style', 'id', 'name', 'onerror', 'onclick'],
   };
-  if (!localImage) return DOMPurify.sanitize(generated, config);
+  if (!localImage && mathSlots.length === 0) return DOMPurify.sanitize(generated, config);
 
   const template = document.createElement('template');
+  const addTags = mathSlots.length > 0 ? ['span', 'div'] : [];
+  const addAttr = [
+    ...(localImage ? ['data-local-image'] : []),
+    ...(mathSlots.length > 0 ? ['data-math-slot'] : []),
+  ];
   const fragment = DOMPurify.sanitize(generated, {
     ...config,
-    ADD_ATTR: ['data-local-image'],
+    ...(addTags.length > 0 ? { ADD_TAGS: addTags } : {}),
+    ADD_ATTR: addAttr,
     RETURN_DOM_FRAGMENT: true,
   });
   if (!fragment) return '';
-  for (const img of fragment.querySelectorAll('img[data-local-image]')) {
-    const index = img.getAttribute('data-local-image');
-    const src = index === null ? undefined : draftUrls[Number(index)];
-    if (src) img.setAttribute('src', src);
-    img.removeAttribute('data-local-image');
+  if (localImage) {
+    for (const img of fragment.querySelectorAll('img[data-local-image]')) {
+      const index = img.getAttribute('data-local-image');
+      const src = index === null ? undefined : draftUrls[Number(index)];
+      if (src) img.setAttribute('src', src);
+      img.removeAttribute('data-local-image');
+    }
+  }
+  if (mathSlots.length > 0) {
+    restoreMathSlots(fragment, mathSlots);
   }
   template.content.append(fragment);
   return template.innerHTML;

@@ -79,12 +79,18 @@
         <div class="field col-12">
           <label class="block mb-2 font-medium">内容</label>
           <MdEditor
+            :id="createEditorId"
             v-model="newNotice.content"
             class="prose max-w-full border rounded-lg"
-            :toolbarsExclude="['github']"
+            :toolbarsExclude="['save', 'github', 'mermaid', 'katex', 'fullscreen', 'prettier']"
             previewTheme="vuepress"
             :max-length="10000"
             :page-fullscreen="false"
+            no-mermaid
+            no-katex
+            no-highlight
+            no-prettier
+            no-upload-img
           />
         </div>
 
@@ -118,6 +124,7 @@
         <div class="field col-12">
           <label class="block mb-2 font-medium">内容</label>
           <MdEditor
+            :id="editEditorId"
             v-model="selectedNotice.content"
             class="prose max-w-full border rounded-lg"
             :toolbars="[
@@ -135,6 +142,11 @@
             ]"
             previewTheme="github"
             placeholder="请输入详细通知内容..."
+            no-mermaid
+            no-katex
+            no-highlight
+            no-prettier
+            no-upload-img
           />
         </div>
         <!-- 原有内容不变 -->
@@ -153,7 +165,7 @@
   </div>
 </template>
 <script lang="ts" setup>
-import { reactive, ref } from 'vue';
+import { onScopeDispose, reactive, ref } from 'vue';
 import Button from 'primevue/button';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
@@ -163,6 +175,13 @@ import { MdEditor } from 'md-editor-v3';
 import 'md-editor-v3/lib/style.css';
 import { useAdminNotices } from '@/features/admin/notices';
 import type { Notice } from '@/features/admin/noticesApi';
+import { renderNoticeMarkdown } from '@/features/portal/markdown';
+import { registerMarkdownPreview } from '@/themes/classic/components/markdownPreview';
+
+const createEditorId = 'admin-notice-create-editor';
+const editEditorId = 'admin-notice-edit-editor';
+onScopeDispose(registerMarkdownPreview(createEditorId, renderNoticeMarkdown));
+onScopeDispose(registerMarkdownPreview(editEditorId, renderNoticeMarkdown));
 
 const notices = useAdminNotices();
 const selectedNotice = reactive({ title: '', content: '' });
