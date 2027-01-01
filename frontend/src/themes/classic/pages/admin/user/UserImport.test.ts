@@ -387,7 +387,8 @@ it('synchronizes visible random password preview, draft Excel export, stale trac
   fill('#bulk-user-expiry', '');
   await vi.waitFor(() => expect(page.textContent).toContain('上次导出的草稿 Excel 已过期'));
 
-  button('确认分片导入（250 人）', page).click();
+  expect(page.textContent).not.toContain('确认分片导入');
+  button('确认导入', page).click();
   await vi.waitFor(() => expect(dialog()?.textContent).toContain('已创建 250 名用户。'));
   expect(submitted.map((req) => req.items.length)).toEqual([100, 100, 50]);
   expect(submitted[0]?.need_change_password).toBe(true);

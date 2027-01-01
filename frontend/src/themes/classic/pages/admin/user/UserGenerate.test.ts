@@ -552,7 +552,7 @@ it('invalidates old preview on parse errors, blocks draft export/submit on dupli
   expect(button('导出待导入草稿 Excel', page).disabled).toBe(true);
   expect(button('确认导入', page).disabled).toBe(true);
 
-  button('一键移除库内冲突行', page).click();
+  button('一键移除冲突行', page).click();
   await vi.waitFor(() => expect(page.textContent).toContain('共 1 个'));
   expect(button('导出待导入草稿 Excel', page).disabled).toBe(false);
 
@@ -681,7 +681,7 @@ it('runs 250-row (100/100/50) chunked import, halts on chunk-2 409, syncs TTL/do
   expect(page.textContent).not.toContain('按每片');
   expect(page.textContent).not.toContain('跨分片无法整批回滚');
 
-  button('确认分片导入（250 人）', page).click();
+  button('确认导入', page).click();
   await vi.waitFor(() => expect(page.textContent).toContain('仅重试失败与未提交行（150 人）'));
 
   expect(preflightCalls).toBe(1);
@@ -787,7 +787,7 @@ it.each([200, 202, 503, 'mismatch'] as const)(
     fill('#generate-usernames', names.join('\n'));
     await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
 
-    button('确认分片导入（250 人）', page).click();
+    button('确认导入', page).click();
     await vi.waitFor(() => expect(page.textContent).toContain('仅重试失败与未提交行（50 人）'));
 
     expect(importCalls.map((c) => c.items.length)).toEqual([100, 100]);
@@ -834,7 +834,7 @@ it('expires halted preview passwords after 5 minutes even when chunk 1 itself mi
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 150 个'));
 
-  button('确认分片导入（150 人）', page).click();
+  button('确认导入', page).click();
   await vi.waitFor(() => expect(page.textContent).toContain('结果未知 100'));
   expect(page.textContent).toContain('未提交 50');
   // Page 1 rows (1..20) are all in unknown chunk 1 -> their passwords are ALREADY wiped immediately!
@@ -888,7 +888,7 @@ it('blocks in-flight confirmed sensitive download if draft policy changes while 
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
 
-  button('确认分片导入（250 人）', page).click();
+  button('确认导入', page).click();
   await vi.waitFor(() => expect(button('仅重试失败与未提交行（150 人）', page)).toBeTruthy());
 
   // Navigate preview paginator to page 6 (rows 101..120) and verify row 101 plaintext IS visible
@@ -966,7 +966,7 @@ it.each([
     fill('#generate-usernames', names.join('\n'));
     await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
 
-    button('确认分片导入（250 人）', page).click();
+    button('确认导入', page).click();
     await vi.waitFor(() => expect(button('仅重试失败与未提交行（150 人）', page)).toBeTruthy());
 
     // Paginate to row 101 and verify plaintext is present BEFORE live /api/users/me rejection
@@ -1027,7 +1027,7 @@ it('wipes halted row-101 preview plaintext on dismissing confirmed result and re
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
 
-  button('确认分片导入（250 人）', page).click();
+  button('确认导入', page).click();
   await vi.waitFor(() => expect(button('仅重试失败与未提交行（150 人）', page)).toBeTruthy());
 
   // Paginate to row 101 and verify plaintext is present BEFORE clicking 关闭结果
@@ -1099,7 +1099,7 @@ it.each(['409', '503'] as const)(
     await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
     expect(document.querySelector<HTMLTextAreaElement>(passwordField)?.value).toBe('');
 
-    button('确认分片导入（250 人）', page).click();
+    button('确认导入', page).click();
     const expectedRetryCount = scenario === '409' ? 150 : 50;
     await vi.waitFor(() =>
       expect(page.textContent).toContain(`绑定重试密码并重新导入（${expectedRetryCount} 人）`),
@@ -1181,7 +1181,7 @@ it('suppresses late chunk-2 response and cancels chunk 3 when permission is revo
   fill('#generate-usernames', names.join('\n'));
   await vi.waitFor(() => expect(page.textContent).toContain('共 250 个'));
 
-  button('确认分片导入（250 人）', page).click();
+  button('确认导入', page).click();
   await vi.waitFor(() => expect(importCalls).toHaveLength(2));
 
   auth.state.user = { ...actor, perms: [] };
@@ -1240,4 +1240,88 @@ it('blocks invalid or cleared picker input and preserves local calendar & DST se
 
   button('确认导入', page).click();
   await vi.waitFor(() => expect(value?.default_expire_at).toBe('2026-11-01T05:30:00.000Z'));
+});
+
+it('warns clearly on DB conflicts without showing unconfirmed-network error when submitting directly, uses concise button labels, and imports cleanly after removing conflicts', async () => {
+  let preflightCalls = 0;
+  const importCalls: ImportRequest[] = [];
+  fetchResponse.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/admin/users/import/check') {
+      preflightCalls += 1;
+      const body = (await request.json()) as { items: Array<{ username: string }> };
+      const existing = body.items
+        .map((item) => item.username)
+        .filter((name) => name === 'direct_001' || name === 'direct_105');
+      return ok({
+        existing_usernames: existing,
+        existing_emails: [],
+        existing_student_nos: [],
+      });
+    }
+    if (path === '/api/admin/users/import') {
+      const body = (await request.json()) as ImportRequest;
+      importCalls.push(body);
+      return created({
+        created_count: body.items.length,
+        items: body.items.map((item, index) => ({
+          user: {
+            id: importCalls.length * 1000 + index + 1,
+            username: item.username,
+            nickname: item.nickname ?? item.username,
+            password_initialized: false,
+          },
+        })),
+      });
+    }
+    throw new Error(`Unexpected path ${path}`);
+  });
+
+  const { page, notice } = await mountGenerator();
+  const names = Array.from({ length: 150 }, (_, i) => `direct_${String(i + 1).padStart(3, '0')}`);
+  fill('#generate-usernames', names.join('\n'));
+  await vi.waitFor(() => expect(page.textContent).toContain('共 150 个'));
+
+  // Multi-chunk button label is concise "确认导入" (never "确认分片导入")
+  expect(page.textContent).not.toContain('确认分片导入');
+  const firstCleanPassword = tableRowPasswords(page).direct_002;
+  expect(firstCleanPassword).toMatch(/^[A-HJ-NP-Za-km-np-z2-9]{10}$/);
+
+  // Click "确认导入" directly without running manual preflight first
+  button('确认导入', page).click();
+  await vi.waitFor(() => expect(page.textContent).toContain('库内冲突 2 行'));
+
+  expect(preflightCalls).toBe(1);
+  expect(importCalls).toHaveLength(0);
+  expect(button('确认导入', page).disabled).toBe(true);
+  expect(page.textContent).not.toContain('请求结果未确认');
+  expect(page.textContent).not.toContain('一键移除库内冲突行');
+
+  // Verify toast warns about DB conflict and NEVER reports unconfirmed network outcome
+  const toasts = notice.mock.calls.map(
+    ([payload]) => payload as { severity?: string; detail?: string; summary?: string },
+  );
+  expect(
+    toasts.some(
+      (item) =>
+        item.severity === 'warn' &&
+        `${item.summary ?? ''}${item.detail ?? ''}`.includes('2 行与库中已有账号冲突'),
+    ),
+  ).toBe(true);
+  expect(
+    toasts.some((item) => `${item.summary ?? ''}${item.detail ?? ''}`.includes('请求结果未确认')),
+  ).toBe(false);
+
+  // Remove conflicted rows via concise "一键移除冲突行" button and import remaining 148 rows
+  button('一键移除冲突行', page).click();
+  await vi.waitFor(() => expect(page.textContent).toContain('共 148 个'));
+  expect(tableRowPasswords(page).direct_002).toBe(firstCleanPassword);
+  expect(button('确认导入', page).disabled).toBe(false);
+
+  button('确认导入', page).click();
+  await vi.waitFor(() => expect(importCalls).toHaveLength(2));
+  expect(preflightCalls).toBe(2);
+  expect(importCalls.map((call) => call.items.length)).toEqual([100, 48]);
+  expect(importCalls[0]?.items[0]?.username).toBe('direct_002');
+  expect(importCalls[0]?.items[0]?.password).toBe(firstCleanPassword);
 });

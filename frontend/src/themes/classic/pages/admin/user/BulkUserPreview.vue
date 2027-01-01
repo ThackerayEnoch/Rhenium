@@ -12,7 +12,6 @@ import { bulkModeLabels, type BulkEntry } from '@/features/admin/bulkUserSetting
 import { useAdminActor } from '@/features/admin/requests';
 import {
   conflictFieldLabel,
-  importChunkSize,
   type BulkPolicyOptions,
   type ChunkRunState,
   type ConflictField,
@@ -96,7 +95,6 @@ const showOptionalColumns = computed(
     props.users.some((row) => Boolean(row.student_no?.trim() || row.email?.trim())),
 );
 
-const totalChunks = computed(() => Math.ceil(props.users.length / importChunkSize));
 const progressPercent = computed(() => {
   if (!props.runState.totalRows) return 0;
   return Math.min(100, Math.round((props.runState.createdCount / props.runState.totalRows) * 100));
@@ -291,7 +289,7 @@ function submitManualRetry() {
         />
         <Button
           v-if="dbConflicts.size > 0"
-          label="一键移除库内冲突行"
+          label="一键移除冲突行"
           icon="pi pi-trash"
           severity="warn"
           size="small"
@@ -321,7 +319,7 @@ function submitManualRetry() {
           @click="emit('clearAll')"
         />
         <Button
-          :label="totalChunks > 1 ? `确认分片导入（${users.length} 人）` : '确认导入'"
+          label="确认导入"
           icon="pi pi-check"
           severity="primary"
           size="small"

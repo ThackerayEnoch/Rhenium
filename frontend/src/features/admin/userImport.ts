@@ -1227,13 +1227,13 @@ export function useUserImport() {
         dbConflicts.value = conflicts;
         preflightChecked.value = true;
         if (conflicts.size > 0) {
+          const msg = `全量冲突预检发现 ${conflicts.size} 行与库中已有账号冲突，未创建任何账号，请修改或移除冲突行后再导入。`;
           runState.value = {
-            ...runState.value,
-            active: false,
-            phase: 'idle',
-            haltReason: `全量冲突预检发现 ${conflicts.size} 行与库中已有账号冲突，未创建任何账号。`,
+            ...emptyRunState(),
+            haltReason: msg,
           };
-          throw new Error(`全量冲突预检发现 ${conflicts.size} 行库内冲突，请先修改或移除。`);
+          notify.warn(msg);
+          return;
         }
 
         // Step 2: Initialize confirmed result accumulator and execute sequential 100-item chunks
@@ -1260,6 +1260,7 @@ export function useUserImport() {
           // Read credentials on demand from clearable credential stores (never from frozen snapshot)
           const chunkNames: string[] = [];
           const chunkRandomMap = new Map<string, string>();
+          let missingCredentialReason = '';
           const items = slice.map((row) => {
             chunkNames.push(row.username);
             const baseItem = {
@@ -1270,12 +1271,18 @@ export function useUserImport() {
             };
             if (frozenPolicy.mode === 'MANUAL_PER_ROW') {
               const pwd = manualPasswords.get(row.id);
-              if (!pwd) throw new Error('手动密码已清空。');
+              if (!pwd) {
+                missingCredentialReason = '手动密码已清空。';
+                return baseItem;
+              }
               return { ...baseItem, password: pwd };
             }
             if (frozenPolicy.mode === 'RANDOM_ALPHANUMERIC_10') {
               const pwd = rowPasswords.get(row.id);
-              if (!pwd) throw new Error('随机初始密码已清空。');
+              if (!pwd) {
+                missingCredentialReason = '随机初始密码已清空。';
+                return baseItem;
+              }
               chunkRandomMap.set(row.username, pwd);
               return { ...baseItem, password: pwd };
             }
@@ -1284,8 +1291,24 @@ export function useUserImport() {
 
           const uniformSecret =
             frozenPolicy.mode === 'CUSTOM_UNIFORM' ? secretBox.value : undefined;
-          if (frozenPolicy.mode === 'CUSTOM_UNIFORM' && !uniformSecret) {
-            throw new Error('统一初始密码已清空。');
+          if (
+            !missingCredentialReason &&
+            frozenPolicy.mode === 'CUSTOM_UNIFORM' &&
+            !uniformSecret
+          ) {
+            missingCredentialReason = '统一初始密码已清空。';
+          }
+          if (missingCredentialReason) {
+            markRange(start, frozenRows.length, 'unsubmitted');
+            recountStatuses();
+            halted = true;
+            runState.value = {
+              ...runState.value,
+              active: false,
+              phase: 'halted',
+              haltReason: missingCredentialReason,
+            };
+            break;
           }
 
           try {
@@ -1406,6 +1429,9 @@ export function useUserImport() {
         }
       } catch (reason) {
         if (!isRunAlive()) return;
+        if (runState.value.phase === 'preflight') {
+          runState.value = emptyRunState();
+        }
         if (reason instanceof ApiError && reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE') {
           unavailable.value = true;
         }
