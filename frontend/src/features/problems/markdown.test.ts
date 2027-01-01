@@ -27,16 +27,19 @@ describe('problem markdown rendering', () => {
     expect(html).not.toContain('<script');
   });
 
-  it('shares zero-SVG whole-formula fallback, paragraph-adjacent display blocks, and currency/escape/XSS guards', () => {
-    const radicals = parseHtml(
-      renderProblemMarkdown('行内 $\\sqrt{x}$ 与 $\\sqrt{x^2 + 1} + 2$\n\n$$\\sqrt{x}$$'),
+  it('shares controlled geometric SVG rendering, paragraph-adjacent display blocks, and currency/escape/XSS guards', () => {
+    const gpaCases =
+      '$$GPA = \\begin{cases} 5 & S \\ge 95 \\\\ 5 - 0.1(95 - S) & 60 \\le S < 95 \\\\ 0 & 0 \\le S < 60 \\end{cases}$$';
+    const geometric = parseHtml(
+      renderProblemMarkdown(
+        `${gpaCases}\n\n行内 $\\sqrt{x}$ 与 $\\sqrt{x^2 + 1} + 2$ 与 $\\cancel{x}$`,
+      ),
     );
-    expect(radicals.querySelector('svg, math')).toBeNull();
-    expect([...radicals.querySelectorAll('.math-fallback')].map((el) => el.textContent)).toEqual([
-      '$\\sqrt{x}$',
-      '$\\sqrt{x^2 + 1} + 2$',
-      '$$\\sqrt{x}$$',
-    ]);
+    expect(geometric.querySelectorAll('.math-fallback')).toHaveLength(0);
+    expect(geometric.querySelectorAll('.problem-math-block')).toHaveLength(1);
+    expect(geometric.querySelectorAll('.katex')).toHaveLength(4);
+    expect(geometric.querySelectorAll('.katex svg path').length).toBeGreaterThanOrEqual(4);
+    expect(geometric.querySelector('.katex svg line')?.getAttribute('stroke-width')).toBeTruthy();
 
     const adjacent = parseHtml(
       renderProblemMarkdown('前文\n$$10^9 + 7$$\n后文，价格 $5 and $10\n\n转义 \\$10^9$'),
@@ -52,7 +55,7 @@ describe('problem markdown rendering', () => {
 
     const malicious = parseHtml(
       renderProblemMarkdown(
-        '<p style="position:fixed">bad</p>\n\n$\\href{javascript:alert(1)}{x}$\n\n$\\rule{999999em}{999999em}$',
+        '<svg onload="alert(1)"><script>alert(1)</script></svg>\n\n<p style="position:fixed">bad</p>\n\n$\\href{javascript:alert(1)}{x}$\n\n$\\rule{999999em}{999999em}$',
       ),
     );
     expect(malicious.querySelector('script, svg, math')).toBeNull();

@@ -16,7 +16,40 @@ const katexRenderOptions = {
   maxSize: 10,
 };
 
-const forbiddenMathGraphicTagPattern = /<(?:svg|math)\b/i;
+const allowedKatexTags = new Set(['span', 'div', 'svg', 'path', 'line']);
+const allowedHtmlContainerAttrs = new Set(['class', 'aria-hidden', 'aria-label', 'role', 'style']);
+const allowedSvgAttrs = new Set([
+  'xmlns',
+  'width',
+  'height',
+  'viewBox',
+  'preserveAspectRatio',
+  'style',
+  'class',
+  'aria-hidden',
+]);
+const allowedPathAttrs = new Set(['d', 'style', 'class']);
+const allowedLineAttrs = new Set(['x1', 'y1', 'x2', 'y2', 'stroke-width', 'style', 'class']);
+
+const safeSvgDimensionValue = /^(?:0|\d+(?:\.\d+)?(?:em|ex|px|rem|%|pt|cm|mm))$/i;
+const safeSvgCoordValue = /^(?:0|-?\d+(?:\.\d+)?(?:em|ex|px|rem|%|pt|cm|mm)?)$/i;
+const safeViewBoxValue = /^-?\d+(?:\.\d+)?(?:\s+-?\d+(?:\.\d+)?){3}$/;
+const safePreserveAspectRatioValue =
+  /^(?:none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max)(?:\s+(?:meet|slice))?)$/;
+const safeSvgPathData = /^[MmLlHhVvCcSsQqTtAaZz0-9.,+\-\s]+$/;
+const svgXmlns = 'http://www.w3.org/2000/svg';
+
+type SvgChildSnapshot =
+  | { tag: 'path'; d: string }
+  | { tag: 'line'; x1: string; y1: string; x2: string; y2: string; strokeWidth: string | null };
+
+interface SvgGeometrySnapshot {
+  width: string;
+  height: string;
+  viewBox: string | null;
+  preserveAspectRatio: string | null;
+  children: SvgChildSnapshot[];
+}
 
 const allowedKatexStyleProps = new Set([
   'height',
@@ -52,12 +85,48 @@ const safeColorValue =
 const dangerousCssPattern = /url\s*\(|expression\s*\(|var\s*\(|calc\s*\(|@import|\/\*|\\|["';{}]/i;
 
 const katexSanitizeConfig = {
-  ALLOWED_TAGS: ['span', 'div'],
-  ALLOWED_ATTR: ['class', 'aria-hidden', 'aria-label', 'role', 'style'],
+  ALLOWED_TAGS: ['span', 'div', 'svg', 'path', 'line'],
+  ALLOWED_ATTR: [
+    'class',
+    'aria-hidden',
+    'aria-label',
+    'role',
+    'style',
+    'xmlns',
+    'width',
+    'height',
+    'viewBox',
+    'preserveAspectRatio',
+    'd',
+    'x1',
+    'y1',
+    'x2',
+    'y2',
+    'stroke-width',
+  ],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
-  FORBID_TAGS: ['form', 'input', 'style', 'svg', 'math', 'iframe', 'video', 'audio'],
-  FORBID_ATTR: ['id', 'name', 'onerror', 'onclick'],
+  FORBID_TAGS: [
+    'form',
+    'input',
+    'style',
+    'math',
+    'iframe',
+    'video',
+    'audio',
+    'script',
+    'foreignObject',
+    'use',
+    'image',
+    'a',
+    'animate',
+    'set',
+    'filter',
+    'feImage',
+    'object',
+    'embed',
+  ],
+  FORBID_ATTR: ['id', 'name', 'onerror', 'onclick', 'onload', 'href', 'xlink:href'],
   RETURN_DOM_FRAGMENT: true as const,
 };
 
@@ -119,30 +188,181 @@ function renderFallbackMath(rawExpr: string, displayMode: boolean, blockClassNam
   return `<span class="math-fallback">${escapeHtml(`$${rawExpr}$`)}</span>`;
 }
 
-export function renderSanitizedKatex(
+function auditAndExtractKatexGeometry(
+  root: ParentNode,
+  allowErrorTitle: boolean,
+): SvgGeometrySnapshot[] | null {
+  const snapshots: SvgGeometrySnapshot[] = [];
+
+  for (const element of root.querySelectorAll('*')) {
+    const tag = element.tagName.toLowerCase();
+    if (!allowedKatexTags.has(tag)) return null;
+
+    if (tag === 'span' || tag === 'div') {
+      const isKatexErrorSpan = tag === 'span' && element.classList.contains('katex-error');
+      for (const attr of Array.from(element.attributes)) {
+        const attrName = attr.name.toLowerCase();
+        if (allowErrorTitle && isKatexErrorSpan && attrName === 'title') continue;
+        if (!allowedHtmlContainerAttrs.has(attrName)) return null;
+      }
+      continue;
+    }
+
+    if (tag === 'svg') {
+      if (element.parentElement?.closest('svg')) return null;
+      if (element.children.length === 0) return null;
+      for (const node of Array.from(element.childNodes)) {
+        if (node.nodeType === Node.ELEMENT_NODE) continue;
+        if (node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() === '') continue;
+        return null;
+      }
+      for (const attr of Array.from(element.attributes)) {
+        if (!allowedSvgAttrs.has(attr.name)) return null;
+      }
+
+      const xmlns = element.getAttribute('xmlns');
+      if (xmlns !== null && xmlns !== svgXmlns) return null;
+
+      const width = element.getAttribute('width')?.trim() ?? '';
+      const height = element.getAttribute('height')?.trim() ?? '';
+      if (!safeSvgDimensionValue.test(width) || !safeSvgDimensionValue.test(height)) return null;
+
+      const viewBox = element.getAttribute('viewBox');
+      if (viewBox !== null && !safeViewBoxValue.test(viewBox.trim())) return null;
+
+      const preserveAspectRatio = element.getAttribute('preserveAspectRatio');
+      if (
+        preserveAspectRatio !== null &&
+        !safePreserveAspectRatioValue.test(preserveAspectRatio.trim())
+      ) {
+        return null;
+      }
+
+      const children: SvgChildSnapshot[] = [];
+      for (const child of Array.from(element.children)) {
+        const childTag = child.tagName.toLowerCase();
+        if (child.children.length > 0) return null;
+        if (childTag === 'path') {
+          for (const attr of Array.from(child.attributes)) {
+            if (!allowedPathAttrs.has(attr.name)) return null;
+          }
+          const d = child.getAttribute('d')?.trim() ?? '';
+          if (!d || !safeSvgPathData.test(d)) return null;
+          children.push({ tag: 'path', d });
+        } else if (childTag === 'line') {
+          for (const attr of Array.from(child.attributes)) {
+            if (!allowedLineAttrs.has(attr.name)) return null;
+          }
+          const x1 = child.getAttribute('x1')?.trim() ?? '';
+          const y1 = child.getAttribute('y1')?.trim() ?? '';
+          const x2 = child.getAttribute('x2')?.trim() ?? '';
+          const y2 = child.getAttribute('y2')?.trim() ?? '';
+          if (
+            !safeSvgCoordValue.test(x1) ||
+            !safeSvgCoordValue.test(y1) ||
+            !safeSvgCoordValue.test(x2) ||
+            !safeSvgCoordValue.test(y2)
+          ) {
+            return null;
+          }
+          const strokeWidth = child.getAttribute('stroke-width');
+          if (strokeWidth !== null && !safeSvgCoordValue.test(strokeWidth.trim())) return null;
+          children.push({
+            tag: 'line',
+            x1,
+            y1,
+            x2,
+            y2,
+            strokeWidth: strokeWidth === null ? null : strokeWidth.trim(),
+          });
+        } else {
+          return null;
+        }
+      }
+
+      snapshots.push({
+        width,
+        height,
+        viewBox: viewBox === null ? null : viewBox.trim(),
+        preserveAspectRatio: preserveAspectRatio === null ? null : preserveAspectRatio.trim(),
+        children,
+      });
+      continue;
+    }
+
+    // <path> and <line> MUST only appear as direct children of <svg>
+    if (element.parentElement?.tagName.toLowerCase() !== 'svg') return null;
+  }
+
+  return snapshots;
+}
+
+function svgSnapshotsEqual(
+  left: readonly SvgGeometrySnapshot[],
+  right: readonly SvgGeometrySnapshot[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i];
+    const b = right[i];
+    if (!a || !b) return false;
+    if (
+      a.width !== b.width ||
+      a.height !== b.height ||
+      a.viewBox !== b.viewBox ||
+      a.preserveAspectRatio !== b.preserveAspectRatio ||
+      a.children.length !== b.children.length
+    ) {
+      return false;
+    }
+    for (let j = 0; j < a.children.length; j += 1) {
+      const ca = a.children[j];
+      const cb = b.children[j];
+      if (!ca || !cb || ca.tag !== cb.tag) return false;
+      if (ca.tag === 'path' && cb.tag === 'path') {
+        if (ca.d !== cb.d) return false;
+      } else if (ca.tag === 'line' && cb.tag === 'line') {
+        if (
+          ca.x1 !== cb.x1 ||
+          ca.y1 !== cb.y1 ||
+          ca.x2 !== cb.x2 ||
+          ca.y2 !== cb.y2 ||
+          ca.strokeWidth !== cb.strokeWidth
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+export function sanitizeKatexHtmlFragment(
+  rawKatexHtml: string,
   rawExpr: string,
   displayMode: boolean,
   blockClassName = 'markdown-math-block',
+  sanitizeToFragment: (html: string) => DocumentFragment | null = (html) =>
+    DOMPurify.sanitize(html, katexSanitizeConfig),
 ): string {
-  const rawKatexHtml = katex.renderToString(rawExpr, {
-    ...katexRenderOptions,
-    displayMode,
-  });
-
-  // Preserve mathematical truth under zero-SVG/zero-MathML policy:
-  // if KaTeX relies on <svg> or <math> (e.g. \sqrt{x}), degrade the entire formula
-  // to escaped plain text with original delimiters instead of silently stripping symbols.
-  if (forbiddenMathGraphicTagPattern.test(rawKatexHtml)) {
-    return renderFallbackMath(rawExpr, displayMode, blockClassName);
-  }
-
   const wrapped = displayMode
     ? `<div class="${blockClassName}" role="img" aria-label="数学公式">${rawKatexHtml}</div>`
     : rawKatexHtml;
 
-  const fragment = DOMPurify.sanitize(wrapped, katexSanitizeConfig);
+  // Stage 1: Inert pre-sanitization DOM audit (never executes scripts/handlers) & ordered geometry snapshot.
+  // Rejects any disallowed tag, disallowed attribute (e.g. onload/href), or missing required geometric field
+  // BEFORE DOMPurify could strip them and hide the violation.
+  const preDoc = new DOMParser().parseFromString(wrapped, 'text/html');
+  const preGeometry = auditAndExtractKatexGeometry(preDoc.body, true);
+  if (preGeometry === null) {
+    return renderFallbackMath(rawExpr, displayMode, blockClassName);
+  }
+
+  // Stage 2: KaTeX-only DOMPurify pass
+  const fragment = sanitizeToFragment(wrapped);
   if (!fragment) return renderFallbackMath(rawExpr, displayMode, blockClassName);
 
+  // Stage 3: Declaration-level CSS filtering (preserve HTML typography, block dangerous CSS)
   for (const element of fragment.querySelectorAll('[style]')) {
     const rawStyle = element.getAttribute('style') ?? '';
     const cleaned = sanitizeKatexStyleAttribute(rawStyle);
@@ -153,9 +373,28 @@ export function renderSanitizedKatex(
     }
   }
 
+  // Stage 4: Re-extract post-sanitization geometry snapshot and require exact ordered match
+  const postGeometry = auditAndExtractKatexGeometry(fragment, false);
+  if (postGeometry === null || !svgSnapshotsEqual(preGeometry, postGeometry)) {
+    return renderFallbackMath(rawExpr, displayMode, blockClassName);
+  }
+
   const template = document.createElement('template');
   template.content.append(fragment);
   return template.innerHTML;
+}
+
+export function renderSanitizedKatex(
+  rawExpr: string,
+  displayMode: boolean,
+  blockClassName = 'markdown-math-block',
+): string {
+  const rawKatexHtml = katex.renderToString(rawExpr, {
+    ...katexRenderOptions,
+    displayMode,
+  });
+
+  return sanitizeKatexHtmlFragment(rawKatexHtml, rawExpr, displayMode, blockClassName);
 }
 
 export function registerMathRules(

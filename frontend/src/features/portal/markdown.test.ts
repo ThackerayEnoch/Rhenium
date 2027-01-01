@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { renderClarificationMarkdown, renderContestMarkdown } from '@/features/contests/markdown';
 import { renderIssueMarkdown } from '@/features/issues/images';
+import { sanitizeKatexHtmlFragment } from '@/shared/markdownMath';
 import { renderNoticeMarkdown } from './markdown';
 
 function parseHtml(html: string): DocumentFragment {
@@ -118,20 +119,130 @@ describe('shared local KaTeX math rendering and security boundaries', () => {
     expect(parseHtml(issueHtml).querySelectorAll('.katex-display')).toHaveLength(1);
   });
 
-  it('faithfully degrades SVG-dependent formulas (radicals and compound radicals) to escaped original text with delimiters instead of dropping symbols', () => {
-    const html = renderContestMarkdown(
-      '行内 $\\sqrt{x}$ 与复合 $\\sqrt{x^2 + 1} + 2$\n\n$$\\sqrt{x}$$',
-    );
-    const fragment = parseHtml(html);
+  it('renders piecewise cases, radicals, underbrace, and cancel using controlled geometric SVG inside KaTeX slots', () => {
+    const gpaCases =
+      '$$GPA = \\begin{cases} 5 & S \\ge 95 \\\\ 5 - 0.1(95 - S) & 60 \\le S < 95 \\\\ 0 & 0 \\le S < 60 \\end{cases}$$';
+    const gpaDom = parseHtml(renderContestMarkdown(gpaCases));
+    expect(gpaDom.querySelectorAll('.math-fallback')).toHaveLength(0);
+    expect(gpaDom.querySelectorAll('.katex-display')).toHaveLength(1);
+    const gpaSvgs = [...gpaDom.querySelectorAll('.katex svg')];
+    expect(gpaSvgs).toHaveLength(2);
+    for (const svg of gpaSvgs) {
+      expect(svg.getAttribute('viewBox')).toBeTruthy();
+      expect(svg.querySelector('path')?.getAttribute('d')).toBeTruthy();
+    }
 
-    expect(fragment.querySelector('svg, math')).toBeNull();
-    expect(fragment.querySelectorAll('.katex')).toHaveLength(0);
-    const fallbacks = [...fragment.querySelectorAll('.math-fallback')].map((el) => el.textContent);
-    expect(fallbacks).toEqual(['$\\sqrt{x}$', '$\\sqrt{x^2 + 1} + 2$', '$$\\sqrt{x}$$']);
-    // Must never drop the radical sign and emit bare "x"
-    expect(fragment.textContent).toContain('$\\sqrt{x}$');
-    expect(fragment.textContent).toContain('$\\sqrt{x^2 + 1} + 2$');
-    expect(fragment.textContent).toContain('$$\\sqrt{x}$$');
+    const radicalsDom = parseHtml(
+      renderContestMarkdown(
+        '行内 $\\sqrt{x}$ 与复合 $\\sqrt{x^2 + 1} + 2$ 与 $\\underbrace{a + b}_{n}$\n\n$$\\sqrt[3]{\\frac{x^2 + 1}{y}}$$',
+      ),
+    );
+    expect(radicalsDom.querySelectorAll('.math-fallback')).toHaveLength(0);
+    expect(radicalsDom.querySelectorAll('.katex')).toHaveLength(4);
+    const radicalSvgs = [...radicalsDom.querySelectorAll('.katex svg')];
+    expect(radicalSvgs.length).toBeGreaterThanOrEqual(4);
+    for (const svg of radicalSvgs) {
+      expect(svg.getAttribute('viewBox')).toBeTruthy();
+      expect(svg.querySelector('path')?.getAttribute('d')).toBeTruthy();
+    }
+
+    // \cancel emits a <line>-based SVG without viewBox or <path>
+    const cancelDom = parseHtml(renderContestMarkdown('取消线 $\\cancel{x}$'));
+    expect(cancelDom.querySelectorAll('.math-fallback')).toHaveLength(0);
+    expect(cancelDom.querySelectorAll('.katex')).toHaveLength(1);
+    const cancelLine = cancelDom.querySelector('.katex svg line');
+    expect(cancelLine).not.toBeNull();
+    expect(cancelLine?.getAttribute('x1')).toBeTruthy();
+    expect(cancelLine?.getAttribute('y1')).toBeTruthy();
+    expect(cancelLine?.getAttribute('x2')).toBeTruthy();
+    expect(cancelLine?.getAttribute('y2')).toBeTruthy();
+    expect(cancelLine?.getAttribute('stroke-width')).toBeTruthy();
+  });
+
+  it('degrades the entire formula to escaped fallback on disallowed SVG attributes/tags, missing required geometry, or post-sanitization drift', () => {
+    const validPathSvg =
+      '<span class="katex"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 100 100"><path d="M0 0 H100"/></svg></span>';
+    expect(
+      parseHtml(sanitizeKatexHtmlFragment(validPathSvg, 'x', false)).querySelector('svg'),
+    ).not.toBeNull();
+
+    // Valid SVG with ONE extra forbidden attribute must fall back completely (never silently strip onload/href)
+    const withOnload =
+      '<span class="katex"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 100 100" onload="alert(1)"><path d="M0 0 H100"/></svg></span>';
+    const onloadDom = parseHtml(sanitizeKatexHtmlFragment(withOnload, '\\sqrt{x}', false));
+    expect(onloadDom.querySelector('svg')).toBeNull();
+    expect(onloadDom.querySelector('.math-fallback')?.textContent).toBe('$\\sqrt{x}$');
+
+    const withHref =
+      '<span class="katex"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" href="javascript:alert(1)"><path d="M0 0 H100"/></svg></span>';
+    expect(
+      parseHtml(sanitizeKatexHtmlFragment(withHref, '\\sqrt{x}', false)).querySelector(
+        '.math-fallback',
+      )?.textContent,
+    ).toBe('$\\sqrt{x}$');
+
+    // Missing required geometric attributes (path without d, line without x2/y2, svg without width/height)
+    const missingD =
+      '<span class="katex"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em"><path/></svg></span>';
+    expect(
+      parseHtml(sanitizeKatexHtmlFragment(missingD, '\\sqrt{x}', false)).querySelector(
+        '.math-fallback',
+      )?.textContent,
+    ).toBe('$\\sqrt{x}$');
+
+    const missingLineCoords =
+      '<span class="katex"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em"><line x1="0" y1="0"/></svg></span>';
+    expect(
+      parseHtml(sanitizeKatexHtmlFragment(missingLineCoords, '\\cancel{x}', false)).querySelector(
+        '.math-fallback',
+      )?.textContent,
+    ).toBe('$\\cancel{x}$');
+
+    const missingSize =
+      '<span class="katex"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0 H100"/></svg></span>';
+    expect(
+      parseHtml(sanitizeKatexHtmlFragment(missingSize, '\\sqrt{x}', false)).querySelector(
+        '.math-fallback',
+      )?.textContent,
+    ).toBe('$\\sqrt{x}$');
+
+    // Disallowed non-geometric SVG / MathML tags and bad xmlns/d
+    for (const unsafeHtml of [
+      '<span class="katex"><svg width="1em" height="1em"><foreignObject><script>alert(1)</script></foreignObject></svg></span>',
+      '<span class="katex"><svg width="1em" height="1em"><use href="https://evil.test/x.svg#a"/></svg></span>',
+      '<span class="katex"><svg width="1em" height="1em"><image href="https://evil.test/x.png"/></svg></span>',
+      '<span class="katex"><svg xmlns="https://evil.test" width="1em" height="1em"><path d="M0 0 H100"/></svg></span>',
+      '<span class="katex"><svg width="1em" height="1em"><path d="javascript:alert(1)"/></svg></span>',
+      '<span class="katex"><math><mi>x</mi></math></span>',
+    ]) {
+      const dom = parseHtml(sanitizeKatexHtmlFragment(unsafeHtml, 'a+b', true));
+      expect(dom.querySelector('svg, math, foreignObject, use, image, script')).toBeNull();
+      expect(dom.querySelector('.math-fallback')?.textContent).toBe('$$a+b$$');
+    }
+
+    // Simulated sanitizer stripping d or viewBox while keeping svg/path node count unchanged -> snapshot mismatch fallback
+    const stripAttrSanitizer = (attrName: 'd' | 'viewBox') => (html: string) => {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const target =
+        attrName === 'd' ? doc.body.querySelector('path') : doc.body.querySelector('svg');
+      target?.removeAttribute(attrName);
+      const frag = document.createDocumentFragment();
+      while (doc.body.firstChild) frag.append(doc.body.firstChild);
+      return frag;
+    };
+    for (const dropped of ['d', 'viewBox'] as const) {
+      const dom = parseHtml(
+        sanitizeKatexHtmlFragment(
+          validPathSvg,
+          '\\sqrt{x}',
+          false,
+          'markdown-math-block',
+          stripAttrSanitizer(dropped),
+        ),
+      );
+      expect(dom.querySelector('svg')).toBeNull();
+      expect(dom.querySelector('.math-fallback')?.textContent).toBe('$\\sqrt{x}$');
+    }
   });
 
   it('parses paragraph-adjacent, consecutive, and multi-line display blocks while keeping unclosed $$ and fenced code literal', () => {
@@ -221,6 +332,7 @@ describe('shared local KaTeX math rendering and security boundaries', () => {
   it('blocks XSS, outer style injection, fake data-math-slot markup, and KaTeX DoS directives', () => {
     const malicious = [
       '<script>alert(1)</script>',
+      '<svg onload="alert(1)"><script>alert(1)</script></svg>',
       '<p style="position:fixed;inset:0;z-index:9999">overlay</p>',
       '<span data-math-slot="0"></span>',
       '$10^9$',
@@ -234,6 +346,9 @@ describe('shared local KaTeX math rendering and security boundaries', () => {
     const fragment = parseHtml(html);
 
     expect(fragment.querySelector('script, svg, math, iframe, style')).toBeNull();
+    expect(fragment.textContent).toContain(
+      '<svg onload="alert(1)"><script>alert(1)</script></svg>',
+    );
     expect(fragment.querySelector('[data-math-slot]')).toBeNull();
     expect(fragment.querySelector('a')).toBeNull();
     expect(html).not.toContain('javascript:');

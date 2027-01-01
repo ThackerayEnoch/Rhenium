@@ -137,7 +137,8 @@ it('binds create and edit NoticeList MdEditor previews independently with no-kat
         {
           id: 42,
           title: '比赛说明',
-          content: '上限 $10^9$ 与 $\\sqrt{x}$ <script>alert(1)</script>',
+          content:
+            '上限 $10^9$ 与 $\\sqrt{x}$ <svg onload="alert(1)"></svg> <script>alert(1)</script>\n\n$$GPA = \\begin{cases} 5 & S \\ge 95 \\\\ 5 - 0.1(95 - S) & 60 \\le S < 95 \\\\ 0 & 0 \\le S < 60 \\end{cases}$$',
           author: { id: 1, username: 'admin', nickname: '管理员' },
           created_at: '2027-01-01T00:00:00Z',
           updated_at: '2027-01-01T00:00:00Z',
@@ -201,9 +202,15 @@ it('binds create and edit NoticeList MdEditor previews independently with no-kat
     if (!el) throw new Error('Missing edit editor preview');
     return el;
   });
-  expect(editPreview.querySelectorAll('.katex')).toHaveLength(1);
-  expect(editPreview.querySelector('.math-fallback')?.textContent).toBe('$\\sqrt{x}$');
-  expect(editPreview.querySelector('svg, math, script')).toBeNull();
+  expect(editPreview.querySelectorAll('.katex')).toHaveLength(3);
+  expect(editPreview.querySelectorAll('.math-fallback')).toHaveLength(0);
+  expect(editPreview.querySelectorAll('.katex svg path')).toHaveLength(3);
+  // Raw user <svg> outside .katex must be escaped, never rendered as an SVG element
+  for (const svg of editPreview.querySelectorAll('svg')) {
+    expect(svg.closest('.katex')).not.toBeNull();
+  }
+  expect(editPreview.querySelector('math, script')).toBeNull();
+  expect(editPreview.textContent).toContain('<svg onload="alert(1)"></svg>');
   expect(editPreview.innerHTML).not.toContain('DEFAULT_UNREGISTERED');
   // Must not cross-contaminate with create editor content
   expect(editPreview.textContent).not.toContain('空间');
