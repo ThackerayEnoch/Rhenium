@@ -1,0 +1,26 @@
+## 1. Frontend Roster State, Race Guards & Full-Target Diff (`frontend/src/features/admin/contestForm.ts`)
+
+- [x] 1.1 Add `parseRosterIdentifiers`, `isValidContestText`, `normalizeAsciiUsername` (trim + no `\0` + ≤ 64 Unicode chars + ASCII-only `A-Z` → `a-z`, never Unicode `toLowerCase()`), `normalizeStudentNo` (trim + exact case-sensitive ≤ 32 Unicode chars), `rosterInputSignature`, `rosterEditable`, `resolvedInputSignature`, `rosterRequiresResolve`, and `rosterDirty` tracking, and prefill `participantInput` with existing participants' `username` (one per line) in `resetParticipants()` so untouched edits start clean.
+- [x] 1.2 Replace `resolveParticipants()` with race-safe, chunked (≤ 500 tokens/request) dual-column full-target synchronization by `user_id`: capture monotonic `resolveEpoch` + input signature before awaiting, invalidate in-flight epochs on `load`/`resetParticipants`/`setParticipantSelected`/dispose, handle empty input locally without API calls, discard stale/superseded/mid-flight-edited responses without clearing dirty state, keep baseline `participants` in `participantOptions` for「待移除」display, and preserve prior state on any chunk failure.
+- [x] 1.3 Maintain server-verified `verifiedTokenMap` (`token → user_id[]`, populated solely from `/users/resolve` responses) and implement set-preserving `setParticipantSelected(user, selected)` with an independent serial FIFO checkbox verification queue (`checkboxEpoch` / `checkboxVerifying` / `pendingToggleQueue`, separate from `rosterResolving`): in dirty state rescue only direct collateral victims (never resurrecting manually deleted users) and set `rosterRequiresResolve = true`; in clean state serialize sequential toggles against the latest committed `participantIds`, verify unverified baseline/rewrite tokens via `/users/resolve`, detect off-contest cross-column collisions, and snap back uncommitted DOM checkboxes (`rosterSyncTick`) on ambiguity, failure, reset, reload, or new resolve without clearing a newer resolve's busy state, alongside edit-mode diff helpers (`pendingAdditions`, `pendingRemovals`, `selectedIdSet`, `baselineIdSet`, ordered display list).
+- [x] 1.4 Enforce the `rosterDirty` guard at the start of `save()` (and disable Save while resolving) so unresolved textarea edits block any core/collaborator/participant writes and focus `#contest-roster`.
+
+## 2. Classic Contest Form UI & Visual Polish (`frontend/src/themes/classic/pages/admin/contest/ContestForm.vue`)
+
+- [x] 2.1 Update the roster panel header and cards to display edit-mode diff summary (`目标 X 人 · 新增 A · 将移除 B` / `无变更`), render「待新增」and「待移除」tags alongside existing `已禁用` / `已过期` badges, and bind right-hand binary checkboxes to `setParticipantSelected`.
+- [x] 2.2 Add inline unresolved-edit prompt (`rosterDirty`) and inline unmatched-identifier warning banner (highlighting pending removals when present), keeping light/dark mode contrast and responsive layout intact.
+
+## 3. Verification & Quality Gates
+
+- [x] 3.1 Expand `frontend/src/themes/classic/pages/admin/contest/ContestForm.test.ts` to cover:
+  - Prefill & untouched non-roster save;
+  - Full-target `user_id` diff (username → `student_no` zero-diff, add + remove save payload);
+  - Empty-textarea local resolve;
+  - In-flight resolve races: editing A → B while A is pending, releasing A/B responses out of order, second-chunk failure, and late responses arriving after `reset`/`load`;
+  - ASCII-only username normalization vs Unicode lookalike (`Kate` U+212A never matches `kate` locally or blocks appending `kate`, while `KATE` / trimmed `"  kate  "` match and `student_no` stays case-sensitive);
+  - Cross-column identifier collision (`A.username == B.student_no`, including a single token resolving to both A and B): verifying lossless canonical rewrite on uncheck/re-check reproduces the exact `user_id` set on re-resolve, plus explicit ambiguity block when no lossless identifier exists;
+  - Dirty-textarea + checkbox mix (`Item77-独审-01`): manually deleting `alice`, unchecking `bobby`, verifying `alice` is never resurrected, then re-typing `alice\nbobby` keeps `rosterDirty === true` and blocks Save with zero writes until re-resolved (`0` diff);
+  - Off-contest cross-column collision (`Item77-独审-02`): baseline `[alice, bobby]` with off-contest `carol` (`student_no === 'alice'`), covering lossless rewrite to `alice.student_no`, second collision on rewritten candidate (blocked + DOM checkbox snap-back), verification request failure, and late/superseded verification response;
+  - Rapid sequential clean checkbox toggles (`Item77-独审-03`): delayed verification with consecutive unchecking of two users (`alice` then `bobby`) + save payload check, rapid same-user toggle-back (`false` → `true`), failure rollback of both checkboxes, reset-during-verify rollback + late response discard, and starting a new resolve during checkbox verification without clearing the new resolve's busy state;
+  - Unresolved-textarea save guard and create/copy mode behavior.
+- [x] 3.2 Run `pnpm --dir frontend exec vp check`, `pnpm --dir frontend exec vp test run src/themes/classic/pages/admin/contest/ContestForm.test.ts`, `pnpm --dir frontend exec vp build`, `make verify-contracts`, `make openspec-check`, `git diff --check`, and real headless Chrome desktop/mobile light/dark visual verification.

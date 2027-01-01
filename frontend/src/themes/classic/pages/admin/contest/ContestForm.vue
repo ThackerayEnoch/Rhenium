@@ -277,17 +277,26 @@
           </div>
         </div>
       </div>
-      <div
-        v-if="canManage && (contestId ? rosterLoaded : accessMode !== 'public')"
-        class="flex gap-4 p-0 mt-3 items-center"
-      >
+      <div v-if="rosterEditable" class="flex gap-4 p-0 mt-3 items-center">
         <div class="space-y-2 w-full">
-          <label class="block font-medium text-gray-700"
+          <label
+            class="block font-medium text-surface-700 dark:text-surface-200"
+            for="contest-roster"
             >学生名单
-            <span class="text-sm text-gray-500">（输入用户名或学号，解析后确认名单）</span></label
+            <span class="text-sm font-normal text-muted-color"
+              >（每行输入一个用户名或学号，点击「解析名单」按最终名单全量同步增减）</span
+            ></label
           >
-          <div class="flex gap-4 h-64">
-            <div class="flex-1">
+          <div
+            v-if="rosterDirty"
+            role="alert"
+            class="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            <i class="pi pi-exclamation-triangle shrink-0" aria-hidden="true" />
+            <span>左侧名单有未解析的改动，请先点击「解析名单」确认增减后再保存。</span>
+          </div>
+          <div class="flex flex-col gap-4 md:h-72 md:flex-row">
+            <div class="h-48 md:h-full md:flex-1">
               <Textarea
                 id="contest-roster"
                 v-model="participantInput"
@@ -295,14 +304,14 @@
                 placeholder="每行输入一个用户名或学号"
               />
             </div>
-            <div class="flex flex-col justify-center gap-2">
+            <div class="flex flex-row justify-center gap-2 md:flex-col">
               <Button
                 icon="pi pi-arrow-right"
                 aria-label="解析名单"
                 severity="secondary"
                 class="!px-3"
                 v-tooltip="'解析名单'"
-                :loading="resolving.busy.value"
+                :loading="resolvingSameInput"
                 @click="resolveParticipants"
               />
               <Button
@@ -315,12 +324,37 @@
               />
             </div>
             <div
-              class="flex flex-1 min-w-0 flex-col rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40"
+              class="flex min-h-48 max-h-72 min-w-0 flex-1 flex-col rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40 md:h-full md:max-h-none"
             >
               <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span class="text-xs font-medium text-muted-color tabular-nums">
-                  已选 {{ participantIds.length }} / 共 {{ participantOptions.length }} 人
-                </span>
+                <div class="flex flex-wrap items-center gap-1.5 text-xs font-medium tabular-nums">
+                  <template v-if="contestId !== undefined">
+                    <span class="text-surface-700 dark:text-surface-200">
+                      目标 {{ participantIds.length }} 人
+                    </span>
+                    <span
+                      v-if="pendingAdditions.length > 0"
+                      class="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    >
+                      +新增 {{ pendingAdditions.length }}
+                    </span>
+                    <span
+                      v-if="pendingRemovals.length > 0"
+                      class="rounded bg-red-100 px-1.5 py-0.5 text-red-800 dark:bg-red-950/60 dark:text-red-300"
+                    >
+                      -将移除 {{ pendingRemovals.length }}
+                    </span>
+                    <span
+                      v-if="pendingAdditions.length === 0 && pendingRemovals.length === 0"
+                      class="text-muted-color"
+                    >
+                      （无变更）
+                    </span>
+                  </template>
+                  <span v-else class="text-muted-color">
+                    已选 {{ participantIds.length }} / 共 {{ participantOptions.length }} 人
+                  </span>
+                </div>
                 <InputText
                   v-if="participantOptions.length > 0"
                   v-model="participantFilter"
@@ -329,6 +363,19 @@
                   aria-label="筛选学生名单"
                   class="w-48 max-w-full"
                 />
+              </div>
+              <div
+                v-if="unmatched.length > 0"
+                role="alert"
+                class="mb-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200"
+              >
+                <span class="font-medium">未匹配标识：</span>{{ unmatched.join('、') }}
+                <span
+                  v-if="contestId !== undefined && pendingRemovals.length > 0"
+                  class="ml-1 font-medium text-red-700 dark:text-red-300"
+                >
+                  （注意：保存还将移除 {{ pendingRemovals.length }} 名原有名单成员，请核对后再保存）
+                </span>
               </div>
               <div class="min-h-0 flex-1 overflow-y-auto">
                 <div
@@ -347,9 +394,21 @@
                   <label
                     v-for="user in filteredParticipants"
                     :key="user.user_id"
-                    class="flex items-center gap-3 rounded border border-surface-200 bg-surface-0 p-2.5 shadow-xs dark:border-surface-700 dark:bg-surface-900"
+                    :class="[
+                      'flex items-center gap-3 rounded border p-2.5 shadow-xs',
+                      participantDiffStatus(user.user_id) === 'remove'
+                        ? 'border-red-200 bg-red-50/40 opacity-80 dark:border-red-900/60 dark:bg-red-950/20'
+                        : participantDiffStatus(user.user_id) === 'add'
+                          ? 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20'
+                          : 'border-surface-200 bg-surface-0 dark:border-surface-700 dark:bg-surface-900',
+                    ]"
                   >
-                    <Checkbox v-model="participantIds" :value="user.user_id" />
+                    <Checkbox
+                      :key="`${user.user_id}-${rosterSyncTick}`"
+                      binary
+                      :model-value="selectedIdSet.has(user.user_id)"
+                      @update:model-value="setParticipantSelected(user, Boolean($event))"
+                    />
                     <Avatar icon="pi pi-user" class="shrink-0 !bg-primary-100 !text-primary-600" />
                     <span class="min-w-0 flex-1">
                       <span class="flex flex-wrap items-center gap-1.5">
@@ -357,6 +416,18 @@
                           class="font-mono text-sm text-surface-900 dark:text-surface-0 break-all"
                           >{{ user.username }}</strong
                         >
+                        <Tag
+                          v-if="participantDiffStatus(user.user_id) === 'add'"
+                          severity="success"
+                          value="待新增"
+                          class="!text-xs"
+                        />
+                        <Tag
+                          v-if="participantDiffStatus(user.user_id) === 'remove'"
+                          severity="danger"
+                          value="待移除"
+                          class="!text-xs"
+                        />
                         <Tag
                           v-if="user.is_disabled"
                           severity="danger"
@@ -463,17 +534,26 @@ const {
   resolveCollaborators,
   participantOptions,
   participantIds,
+  selectedIdSet,
+  pendingAdditions,
+  pendingRemovals,
+  participantDiffStatus,
   participantFilter,
   filteredParticipants,
-  rosterLoaded,
+  rosterEditable,
+  rosterDirty,
+  rosterSyncTick,
+  setParticipantSelected,
   resetParticipants,
   participantInput,
+  unmatched,
   languages,
   action,
   canEditCore,
   canManage,
   resolveParticipants,
   resolving,
+  resolvingSameInput,
   upload,
   uploadImages,
   load,

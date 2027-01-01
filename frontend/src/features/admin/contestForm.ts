@@ -1,6 +1,6 @@
 import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
-import { computed, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import { defaultAllowedLanguageIds } from '@/features/problems/languages';
 import { listLanguages } from '@/features/submissions/api';
@@ -32,6 +32,108 @@ type SaveField =
   | 'collaborators'
   | 'roster';
 type SaveIssue = { field: SaveField; message: string };
+
+const RESOLVE_CHUNK_SIZE = 500;
+
+export function parseRosterIdentifiers(input: string): string[] {
+  return input.split(/[\s,，;；]+/).filter(Boolean);
+}
+
+export function rosterInputSignature(input: string): string {
+  return JSON.stringify(parseRosterIdentifiers(input));
+}
+
+export function isValidContestText(value: string, maxChars: number): boolean {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && !value.includes('\0') && [...trimmed].length <= maxChars;
+}
+
+export function normalizeAsciiUsername(value: string): string | null {
+  if (!isValidContestText(value, 64)) return null;
+  return value.trim().replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+}
+
+export function normalizeStudentNo(value: string): string | null {
+  if (!isValidContestText(value, 32)) return null;
+  return value.trim();
+}
+
+export function matchUsersForToken(token: string, users: readonly ContestRosterUser[]): number[] {
+  const usernameKey = normalizeAsciiUsername(token);
+  const studentNoKey = normalizeStudentNo(token);
+  const matched: number[] = [];
+  for (const user of users) {
+    const hitUsername =
+      usernameKey !== null && normalizeAsciiUsername(user.username) === usernameKey;
+    const hitStudentNo =
+      studentNoKey !== null &&
+      user.student_no != null &&
+      normalizeStudentNo(user.student_no) === studentNoKey;
+    if (hitUsername || hitStudentNo) matched.push(user.user_id);
+  }
+  return matched;
+}
+
+function pickVerifiedSafeIdentifier(
+  user: ContestRosterUser,
+  desiredSet: ReadonlySet<number>,
+  verifiedMap: ReadonlyMap<string, number[]>,
+): string | null {
+  const candidates = [
+    user.username,
+    ...(user.student_no && user.student_no !== user.username ? [user.student_no] : []),
+  ];
+  let fallbackMulti: string | null = null;
+  for (const candidate of candidates) {
+    const ids = verifiedMap.get(candidate);
+    if (!ids || !ids.includes(user.user_id)) continue;
+    if (!ids.every((id) => desiredSet.has(id))) continue;
+    if (ids.length === 1) return candidate;
+    if (fallbackMulti === null) fallbackMulti = candidate;
+  }
+  return fallbackMulti;
+}
+
+function pickLocalSafeIdentifier(
+  user: ContestRosterUser,
+  desiredSet: ReadonlySet<number>,
+  knownUsers: readonly ContestRosterUser[],
+): string | null {
+  const candidates = [
+    user.username,
+    ...(user.student_no && user.student_no !== user.username ? [user.student_no] : []),
+  ];
+  let fallbackMulti: string | null = null;
+  for (const candidate of candidates) {
+    const ids = matchUsersForToken(candidate, knownUsers);
+    if (!ids.includes(user.user_id)) continue;
+    if (!ids.every((id) => desiredSet.has(id))) continue;
+    if (ids.length === 1) return candidate;
+    if (fallbackMulti === null) fallbackMulti = candidate;
+  }
+  return fallbackMulti;
+}
+
+function candidateIdentifiersForUser(user: ContestRosterUser): string[] {
+  return [
+    user.username,
+    ...(user.student_no && user.student_no !== user.username ? [user.student_no] : []),
+  ];
+}
+
+function removeMatchingTokensFromText(
+  input: string,
+  shouldRemove: (token: string) => boolean,
+): string {
+  const nextLines: string[] = [];
+  for (const line of input.split(/\r?\n/)) {
+    const tokens = parseRosterIdentifiers(line);
+    if (!tokens.length) continue;
+    const kept = tokens.filter((token) => !shouldRemove(token));
+    if (kept.length) nextLines.push(kept.join('\n'));
+  }
+  return nextLines.join('\n');
+}
 
 function parseLocalDate(value: string) {
   const match = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})$/.exec(value.trim());
@@ -127,28 +229,38 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   const collaboratorInput = ref('');
   const collaboratorUnmatched = ref<string[]>([]);
   const resolvingCollaborators = useAdminAction();
+  const isEditMode = contestId !== undefined;
   const participantOptions = ref<ContestRosterUser[]>([]);
   const participantIds = ref<number[]>([]);
   const participantFilter = ref('');
-  const filteredParticipants = computed(() => {
-    const keyword = participantFilter.value.trim().toLowerCase();
-    if (!keyword) return participantOptions.value;
-    return participantOptions.value.filter(
-      (user) =>
-        user.username.toLowerCase().includes(keyword) ||
-        user.nickname.toLowerCase().includes(keyword) ||
-        (user.student_no?.toLowerCase().includes(keyword) ?? false),
-    );
-  });
   const rosterLoaded = ref(false);
+  const rosterSyncTick = ref(0);
   const saved = ref('');
   const createdId = ref<number>();
   const participants = ref<ContestRosterUser[]>([]);
   const participantInput = ref('');
+  const resolvedInputSignature = ref('[]');
+  const rosterRequiresResolve = ref(false);
+  const verifiedTokenMap = new Map<string, number[]>();
   const unmatched = ref<string[]>([]);
   const languages = useAdminQuery(() => listLanguages(client));
   const action = useAdminAction();
-  const resolving = useAdminAction();
+  let resolveEpoch = 0;
+  let checkboxEpoch = 0;
+  const rosterResolving = ref(false);
+  const checkboxVerifying = ref(false);
+  const resolvingBusy = computed(() => rosterResolving.value || checkboxVerifying.value);
+  const resolvingError = ref('');
+  const inFlightSignature = ref<string | null>(null);
+  const resolving = { busy: resolvingBusy, error: resolvingError };
+  const resolvingSameInput = computed(
+    () =>
+      rosterResolving.value &&
+      inFlightSignature.value !== null &&
+      rosterInputSignature(participantInput.value) === inFlightSignature.value,
+  );
+  const pendingToggleQueue: Array<{ user: ContestRosterUser; selected: boolean }> = [];
+  let drainingToggles = false;
   const upload = useAdminAction();
   const mayCreate = computed(() => actor.permits('contest:create'));
   const canEditCore = computed(() =>
@@ -160,16 +272,446 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
       : detail.value?.can_manage === true &&
         (actor.permits('contest:update') || actor.permits('contest:update:all')),
   );
+  const rosterEditable = computed(
+    () =>
+      canManage.value &&
+      (contestId !== undefined ? rosterLoaded.value : accessMode.value !== 'public'),
+  );
+  const rosterDirty = computed(
+    () =>
+      rosterEditable.value &&
+      (rosterRequiresResolve.value ||
+        rosterInputSignature(participantInput.value) !== resolvedInputSignature.value),
+  );
+  const baselineIdSet = computed(() => new Set(participants.value.map((user) => user.user_id)));
+  const selectedIdSet = computed(() => new Set(participantIds.value));
+  const pendingAdditions = computed(() =>
+    isEditMode
+      ? participantOptions.value.filter(
+          (user) => selectedIdSet.value.has(user.user_id) && !baselineIdSet.value.has(user.user_id),
+        )
+      : [],
+  );
+  const pendingRemovals = computed(() =>
+    isEditMode ? participants.value.filter((user) => !selectedIdSet.value.has(user.user_id)) : [],
+  );
+  const orderedParticipants = computed(() => {
+    if (!isEditMode) return participantOptions.value;
+    const additions: ContestRosterUser[] = [];
+    const removals: ContestRosterUser[] = [];
+    const retained: ContestRosterUser[] = [];
+    for (const user of participantOptions.value) {
+      const selected = selectedIdSet.value.has(user.user_id);
+      const inBaseline = baselineIdSet.value.has(user.user_id);
+      if (selected && !inBaseline) additions.push(user);
+      else if (!selected && inBaseline) removals.push(user);
+      else retained.push(user);
+    }
+    return [...additions, ...removals, ...retained];
+  });
+  const filteredParticipants = computed(() => {
+    const keyword = participantFilter.value.trim().toLowerCase();
+    if (!keyword) return orderedParticipants.value;
+    return orderedParticipants.value.filter(
+      (user) =>
+        user.username.toLowerCase().includes(keyword) ||
+        user.nickname.toLowerCase().includes(keyword) ||
+        (user.student_no?.toLowerCase().includes(keyword) ?? false),
+    );
+  });
+
+  function participantDiffStatus(userId: number): 'add' | 'remove' | 'keep' | null {
+    if (!isEditMode) return null;
+    const selected = selectedIdSet.value.has(userId);
+    const inBaseline = baselineIdSet.value.has(userId);
+    if (selected) return inBaseline ? 'keep' : 'add';
+    return inBaseline ? 'remove' : null;
+  }
+
+  function cancelInFlightResolve() {
+    resolveEpoch += 1;
+    rosterResolving.value = false;
+    inFlightSignature.value = null;
+  }
+
+  function cancelPendingCheckboxToggles() {
+    const hadPending = checkboxVerifying.value || pendingToggleQueue.length > 0 || drainingToggles;
+    checkboxEpoch += 1;
+    pendingToggleQueue.length = 0;
+    checkboxVerifying.value = false;
+    drainingToggles = false;
+    if (hadPending) rosterSyncTick.value += 1;
+  }
+
+  function invalidateRosterResolve() {
+    cancelInFlightResolve();
+    cancelPendingCheckboxToggles();
+  }
+  onScopeDispose(invalidateRosterResolve);
+
+  function getKnownRosterUsers(): ContestRosterUser[] {
+    const map = new Map<number, ContestRosterUser>();
+    for (const user of participantOptions.value) map.set(user.user_id, user);
+    for (const user of participants.value) {
+      if (!map.has(user.user_id)) map.set(user.user_id, user);
+    }
+    return [...map.values()];
+  }
+
+  function resolveTokenIdsFallback(
+    token: string,
+    knownUsers: readonly ContestRosterUser[],
+  ): number[] {
+    return verifiedTokenMap.get(token) ?? matchUsersForToken(token, knownUsers);
+  }
+
+  async function verifyTokensWithServer(
+    tokens: readonly string[],
+    myCheckboxEpoch: number,
+    capturedInputSig: string,
+    capturedSelectedKey: string,
+  ): Promise<boolean> {
+    const toQuery = [
+      ...new Set(
+        tokens.filter((token) => isValidContestText(token, 64) && !verifiedTokenMap.has(token)),
+      ),
+    ];
+    for (const token of tokens) {
+      if (!isValidContestText(token, 64)) verifiedTokenMap.set(token, []);
+    }
+    if (!toQuery.length) return true;
+
+    const results = new Map<string, number[]>();
+    for (let offset = 0; offset < toQuery.length; offset += RESOLVE_CHUNK_SIZE) {
+      const chunk = toQuery.slice(offset, offset + RESOLVE_CHUNK_SIZE);
+      const response = await resolveContestUsers(
+        {
+          usernames: chunk,
+          student_nos: chunk.filter((token) => isValidContestText(token, 32)),
+        },
+        client,
+      );
+      const currentSelectedKey = JSON.stringify([...participantIds.value].sort((a, b) => a - b));
+      if (
+        myCheckboxEpoch !== checkboxEpoch ||
+        rosterInputSignature(participantInput.value) !== capturedInputSig ||
+        currentSelectedKey !== capturedSelectedKey
+      ) {
+        return false;
+      }
+      for (const token of chunk) {
+        results.set(token, matchUsersForToken(token, response.matched));
+      }
+    }
+    for (const [token, ids] of results) verifiedTokenMap.set(token, ids);
+    return true;
+  }
 
   function resetParticipants() {
+    invalidateRosterResolve();
     participantOptions.value = [...participants.value];
     participantIds.value = participants.value.map((user) => user.user_id);
-    participantInput.value = '';
+    participantInput.value = participants.value.map((user) => user.username).join('\n');
+    const tokens = parseRosterIdentifiers(participantInput.value);
+    verifiedTokenMap.clear();
+    resolvedInputSignature.value = JSON.stringify(tokens);
+    rosterRequiresResolve.value = false;
     participantFilter.value = '';
     unmatched.value = [];
+    resolvingError.value = '';
+  }
+
+  function applyDirtyToggle(targetUser: ContestRosterUser, selected: boolean): boolean {
+    cancelPendingCheckboxToggles();
+    const currentSelected = new Set(participantIds.value);
+    if (selected === currentSelected.has(targetUser.user_id)) return true;
+
+    const desiredSelected = new Set(currentSelected);
+    if (selected) desiredSelected.add(targetUser.user_id);
+    else desiredSelected.delete(targetUser.user_id);
+
+    const knownUsers = getKnownRosterUsers();
+    const userById = new Map(knownUsers.map((user) => [user.user_id, user]));
+    let nextInput = participantInput.value;
+
+    if (!selected) {
+      const removedTokenIds = new Set<number>();
+      nextInput = removeMatchingTokensFromText(nextInput, (token) => {
+        const ids = resolveTokenIdsFallback(token, knownUsers);
+        if (!ids.includes(targetUser.user_id)) return false;
+        for (const id of ids) removedTokenIds.add(id);
+        return true;
+      });
+      const remainingTokens = parseRosterIdentifiers(nextInput);
+      const coveredIds = new Set<number>();
+      for (const token of remainingTokens) {
+        for (const id of resolveTokenIdsFallback(token, knownUsers)) coveredIds.add(id);
+      }
+      const appended: string[] = [];
+      for (const id of desiredSelected) {
+        if (!removedTokenIds.has(id) || coveredIds.has(id)) continue;
+        const user = userById.get(id);
+        if (!user) continue;
+        const safe = pickLocalSafeIdentifier(user, desiredSelected, knownUsers);
+        if (!safe) {
+          rosterSyncTick.value += 1;
+          notify.warn(
+            `标识存在跨列冲突，无法在文本名单中单独取消「${targetUser.username}」而不影响「${user.username}」。`,
+          );
+          return false;
+        }
+        appended.push(safe);
+        for (const matchedId of matchUsersForToken(safe, knownUsers)) coveredIds.add(matchedId);
+      }
+      if (appended.length) {
+        nextInput = nextInput ? `${nextInput}\n${appended.join('\n')}` : appended.join('\n');
+      }
+    } else {
+      const currentTokens = parseRosterIdentifiers(nextInput);
+      const coveredIds = new Set<number>();
+      for (const token of currentTokens) {
+        for (const id of resolveTokenIdsFallback(token, knownUsers)) coveredIds.add(id);
+      }
+      if (!coveredIds.has(targetUser.user_id)) {
+        const safe = pickLocalSafeIdentifier(targetUser, desiredSelected, knownUsers);
+        if (!safe) {
+          rosterSyncTick.value += 1;
+          notify.warn(
+            `标识「${targetUser.username}」与其他未勾选用户的学号冲突，无法在文本名单中单独勾选。`,
+          );
+          return false;
+        }
+        nextInput = nextInput ? `${nextInput}\n${safe}` : safe;
+      }
+    }
+
+    invalidateRosterResolve();
+    participantIds.value = [...desiredSelected];
+    participantInput.value = nextInput;
+    rosterRequiresResolve.value = true;
+    return true;
+  }
+
+  async function processCleanToggle(
+    targetUser: ContestRosterUser,
+    selected: boolean,
+    myCheckboxEpoch: number,
+  ): Promise<'committed' | 'blocked' | 'aborted'> {
+    if (!rosterEditable.value || myCheckboxEpoch !== checkboxEpoch) return 'aborted';
+    if (rosterDirty.value) {
+      return applyDirtyToggle(targetUser, selected) ? 'committed' : 'blocked';
+    }
+    const currentSelected = new Set(participantIds.value);
+    if (selected === currentSelected.has(targetUser.user_id)) return 'committed';
+
+    const desiredSelected = new Set(currentSelected);
+    if (selected) desiredSelected.add(targetUser.user_id);
+    else desiredSelected.delete(targetUser.user_id);
+
+    const knownUsers = getKnownRosterUsers();
+    const userById = new Map(knownUsers.map((user) => [user.user_id, user]));
+    const capturedInput = participantInput.value;
+    const capturedTokens = parseRosterIdentifiers(capturedInput);
+    const capturedInputSig = JSON.stringify(capturedTokens);
+    const capturedSelectedKey = JSON.stringify([...participantIds.value].sort((a, b) => a - b));
+    const initialTokensToVerify = [
+      ...capturedTokens,
+      ...(selected ? candidateIdentifiersForUser(targetUser) : []),
+    ];
+    const needsNetwork = initialTokensToVerify.some(
+      (token) => isValidContestText(token, 64) && !verifiedTokenMap.has(token),
+    );
+    if (needsNetwork) {
+      checkboxVerifying.value = true;
+      resolvingError.value = '';
+    }
+
+    try {
+      const passAOk = await verifyTokensWithServer(
+        initialTokensToVerify,
+        myCheckboxEpoch,
+        capturedInputSig,
+        capturedSelectedKey,
+      );
+      if (!passAOk) {
+        if (myCheckboxEpoch === checkboxEpoch) {
+          pendingToggleQueue.length = 0;
+          checkboxVerifying.value = false;
+          rosterSyncTick.value += 1;
+        }
+        return 'aborted';
+      }
+
+      let nextInput = capturedInput;
+      const collateralIds = new Set<number>();
+      if (!selected) {
+        nextInput = removeMatchingTokensFromText(nextInput, (token) => {
+          const ids = verifiedTokenMap.get(token) ?? [];
+          const hasTarget = ids.includes(targetUser.user_id);
+          const hasUnwanted = ids.some((id) => !desiredSelected.has(id));
+          if (!hasTarget && !hasUnwanted) return false;
+          for (const id of ids) {
+            if (desiredSelected.has(id)) collateralIds.add(id);
+          }
+          return true;
+        });
+      } else {
+        nextInput = removeMatchingTokensFromText(nextInput, (token) => {
+          const ids = verifiedTokenMap.get(token) ?? [];
+          const hasUnwanted = ids.some((id) => !desiredSelected.has(id));
+          if (!hasUnwanted) return false;
+          for (const id of ids) {
+            if (desiredSelected.has(id)) collateralIds.add(id);
+          }
+          return true;
+        });
+        collateralIds.add(targetUser.user_id);
+      }
+
+      const remainingTokens = parseRosterIdentifiers(nextInput);
+      const coveredIds = new Set<number>();
+      for (const token of remainingTokens) {
+        for (const id of verifiedTokenMap.get(token) ?? []) coveredIds.add(id);
+      }
+
+      const uncoveredIds = [...collateralIds].filter((id) => !coveredIds.has(id));
+      if (uncoveredIds.length) {
+        const candidateTokens: string[] = [];
+        for (const id of uncoveredIds) {
+          const user = userById.get(id);
+          if (user) candidateTokens.push(...candidateIdentifiersForUser(user));
+        }
+        const needPassB = candidateTokens.some(
+          (token) => isValidContestText(token, 64) && !verifiedTokenMap.has(token),
+        );
+        if (needPassB && !checkboxVerifying.value) {
+          checkboxVerifying.value = true;
+          resolvingError.value = '';
+        }
+        const passBOk = await verifyTokensWithServer(
+          candidateTokens,
+          myCheckboxEpoch,
+          capturedInputSig,
+          capturedSelectedKey,
+        );
+        if (!passBOk) {
+          if (myCheckboxEpoch === checkboxEpoch) {
+            pendingToggleQueue.length = 0;
+            checkboxVerifying.value = false;
+            rosterSyncTick.value += 1;
+          }
+          return 'aborted';
+        }
+      }
+
+      const appended: string[] = [];
+      for (const id of uncoveredIds) {
+        if (coveredIds.has(id)) continue;
+        const user = userById.get(id);
+        if (!user) continue;
+        const safe = pickVerifiedSafeIdentifier(user, desiredSelected, verifiedTokenMap);
+        if (!safe) {
+          if (myCheckboxEpoch === checkboxEpoch) {
+            rosterSyncTick.value += 1;
+            notify.warn(
+              selected
+                ? `标识「${targetUser.username}」与其他未勾选用户的标识存在跨列冲突，无法在文本名单中单独勾选。`
+                : `标识存在跨列冲突，无法在文本名单中无损同步取消「${targetUser.username}」而不影响「${user.username}」。`,
+            );
+          }
+          return 'blocked';
+        }
+        appended.push(safe);
+        for (const matchedId of verifiedTokenMap.get(safe) ?? []) coveredIds.add(matchedId);
+      }
+      if (appended.length) {
+        nextInput = nextInput ? `${nextInput}\n${appended.join('\n')}` : appended.join('\n');
+      }
+
+      const nextTokens = parseRosterIdentifiers(nextInput);
+      const predictedIds = new Set<number>();
+      for (const token of nextTokens) {
+        for (const id of verifiedTokenMap.get(token) ?? []) predictedIds.add(id);
+      }
+      const sameSet =
+        predictedIds.size === desiredSelected.size &&
+        [...desiredSelected].every((id) => predictedIds.has(id));
+      if (!sameSet) {
+        if (myCheckboxEpoch === checkboxEpoch) {
+          rosterSyncTick.value += 1;
+          notify.warn(
+            `标识存在跨列冲突，无法在文本名单中无损同步「${targetUser.username}」的勾选状态。`,
+          );
+        }
+        return 'blocked';
+      }
+
+      const liveSelectedKey = JSON.stringify([...participantIds.value].sort((a, b) => a - b));
+      if (
+        myCheckboxEpoch !== checkboxEpoch ||
+        rosterInputSignature(participantInput.value) !== capturedInputSig ||
+        liveSelectedKey !== capturedSelectedKey
+      ) {
+        if (myCheckboxEpoch === checkboxEpoch) {
+          pendingToggleQueue.length = 0;
+          checkboxVerifying.value = false;
+          rosterSyncTick.value += 1;
+        }
+        return 'aborted';
+      }
+
+      participantIds.value = [...desiredSelected];
+      participantInput.value = nextInput;
+      resolvedInputSignature.value = JSON.stringify(nextTokens);
+      rosterRequiresResolve.value = false;
+      return 'committed';
+    } catch (reason) {
+      if (myCheckboxEpoch !== checkboxEpoch) return 'aborted';
+      pendingToggleQueue.length = 0;
+      checkboxVerifying.value = false;
+      rosterSyncTick.value += 1;
+      if (!isAuthHandled(reason)) {
+        resolvingError.value = errorMessage(reason);
+        if (resolvingError.value) notify.error(resolvingError.value);
+      }
+      return 'aborted';
+    }
+  }
+
+  async function drainCheckboxQueue(myCheckboxEpoch: number) {
+    drainingToggles = true;
+    try {
+      while (myCheckboxEpoch === checkboxEpoch && pendingToggleQueue.length > 0) {
+        const next = pendingToggleQueue.shift()!;
+        const outcome = await processCleanToggle(next.user, next.selected, myCheckboxEpoch);
+        if (myCheckboxEpoch !== checkboxEpoch || outcome === 'aborted') break;
+      }
+    } finally {
+      if (myCheckboxEpoch === checkboxEpoch) {
+        drainingToggles = false;
+        checkboxVerifying.value = false;
+      }
+    }
+  }
+
+  function setParticipantSelected(targetUser: ContestRosterUser, selected: boolean) {
+    if (!rosterEditable.value) return false;
+    // Dirty path runs synchronously and cancels any in-flight clean verification.
+    if (rosterDirty.value) {
+      return applyDirtyToggle(targetUser, selected);
+    }
+    // Cancel any in-flight roster resolve (without cancelling queued checkbox toggles).
+    if (rosterResolving.value) cancelInFlightResolve();
+    pendingToggleQueue.push({ user: targetUser, selected });
+    if (!drainingToggles) {
+      const myCheckboxEpoch = ++checkboxEpoch;
+      void drainCheckboxQueue(myCheckboxEpoch);
+    }
+    return true;
   }
 
   async function load() {
+    invalidateRosterResolve();
     loading.value = true;
     error.value = '';
     try {
@@ -227,41 +769,103 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
   }
 
   async function resolveParticipants() {
-    const values = [...new Set(participantInput.value.split(/[\s,，;；]+/).filter(Boolean))];
-    if (!canManage.value || !values.length) return;
-    await resolving.run(async () => {
-      const result = await resolveContestUsers(
-        {
-          usernames: values.filter((value) => !/^\d+$/.test(value)),
-          student_nos: values.filter((value) => /^\d+$/.test(value)),
-        },
-        client,
-      );
-      const unmatchedNames = result.unmatched_usernames;
-      const alternate = unmatchedNames.filter((value) => value.length <= 32);
-      const missed = unmatchedNames.filter((value) => value.length > 32);
-      let matches = result.matched;
-      if (result.unmatched_student_nos.length || alternate.length) {
-        const extra = await resolveContestUsers(
+    if (!rosterEditable.value) return false;
+    cancelPendingCheckboxToggles();
+    const requestEpoch = ++resolveEpoch;
+    const capturedTokens = parseRosterIdentifiers(participantInput.value);
+    const capturedSignature = JSON.stringify(capturedTokens);
+    const uniqueTokens = [...new Set(capturedTokens)];
+    resolvingError.value = '';
+
+    if (uniqueTokens.length === 0) {
+      rosterResolving.value = false;
+      inFlightSignature.value = null;
+      participantOptions.value = [...participants.value];
+      participantIds.value = [];
+      unmatched.value = [];
+      verifiedTokenMap.clear();
+      resolvedInputSignature.value = capturedSignature;
+      rosterRequiresResolve.value = false;
+      return true;
+    }
+
+    rosterResolving.value = true;
+    inFlightSignature.value = capturedSignature;
+    try {
+      const queryable: string[] = [];
+      const missed: string[] = [];
+      for (const token of uniqueTokens) {
+        if (isValidContestText(token, 64)) queryable.push(token);
+        else missed.push(token);
+      }
+
+      const matchedMap = new Map<number, ContestRosterUser>();
+      const verifiedBatch = new Map<string, number[]>();
+      for (const token of uniqueTokens) {
+        if (!isValidContestText(token, 64)) verifiedBatch.set(token, []);
+      }
+      for (let offset = 0; offset < queryable.length; offset += RESOLVE_CHUNK_SIZE) {
+        const chunk = queryable.slice(offset, offset + RESOLVE_CHUNK_SIZE);
+        const result = await resolveContestUsers(
           {
-            usernames: result.unmatched_student_nos,
-            student_nos: alternate,
+            usernames: chunk,
+            student_nos: chunk.filter((token) => isValidContestText(token, 32)),
           },
           client,
         );
-        matches = [...matches, ...extra.matched];
-        missed.push(...extra.unmatched_usernames, ...extra.unmatched_student_nos);
+        if (requestEpoch !== resolveEpoch) return false;
+        if (rosterInputSignature(participantInput.value) !== capturedSignature) {
+          rosterResolving.value = false;
+          inFlightSignature.value = null;
+          notify.warn('名单输入在解析期间已修改，请重新点击「解析名单」确认。');
+          return false;
+        }
+        for (const user of result.matched) matchedMap.set(user.user_id, user);
+        const unmatchedUsernames = new Set(result.unmatched_usernames);
+        const unmatchedStudentNos = new Set(result.unmatched_student_nos);
+        for (const token of chunk) {
+          verifiedBatch.set(token, matchUsersForToken(token, result.matched));
+          const missedUsername = unmatchedUsernames.has(token);
+          const missedStudentNo = !isValidContestText(token, 32) || unmatchedStudentNos.has(token);
+          if (missedUsername && missedStudentNo) missed.push(token);
+        }
       }
-      const options = new Map(participantOptions.value.map((user) => [user.user_id, user]));
-      for (const user of matches) options.set(user.user_id, user);
-      participantOptions.value = [...options.values()];
-      participantIds.value = [
-        ...new Set([...participantIds.value, ...matches.map((user) => user.user_id)]),
-      ];
+
+      if (requestEpoch !== resolveEpoch) return false;
+      if (rosterInputSignature(participantInput.value) !== capturedSignature) {
+        rosterResolving.value = false;
+        inFlightSignature.value = null;
+        notify.warn('名单输入在解析期间已修改，请重新点击「解析名单」确认。');
+        return false;
+      }
+
+      const uniqueMatches = [...matchedMap.values()];
+      const nextOptions = new Map<number, ContestRosterUser>();
+      for (const user of uniqueMatches) nextOptions.set(user.user_id, user);
+      for (const user of participants.value) {
+        if (!nextOptions.has(user.user_id)) nextOptions.set(user.user_id, user);
+      }
+      participantOptions.value = [...nextOptions.values()];
+      participantIds.value = uniqueMatches.map((user) => user.user_id);
       const uniqueMissed = [...new Set(missed)];
       unmatched.value = uniqueMissed;
+      for (const [token, ids] of verifiedBatch) verifiedTokenMap.set(token, ids);
+      resolvedInputSignature.value = capturedSignature;
+      rosterRequiresResolve.value = false;
+      rosterResolving.value = false;
+      inFlightSignature.value = null;
       if (uniqueMissed.length) notify.warn(`未匹配到参赛用户：${uniqueMissed.join('、')}。`);
-    });
+      return true;
+    } catch (reason) {
+      if (requestEpoch !== resolveEpoch) return false;
+      rosterResolving.value = false;
+      inFlightSignature.value = null;
+      if (!isAuthHandled(reason)) {
+        resolvingError.value = errorMessage(reason);
+        if (resolvingError.value) notify.error(resolvingError.value);
+      }
+      return false;
+    }
   }
 
   async function resolveCollaborators() {
@@ -349,6 +953,12 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
       saveField.value = issue.field;
       action.error.value = issue.message;
       notify.error(issue.message);
+      return false;
+    }
+    if (rosterDirty.value) {
+      saveField.value = 'roster';
+      action.error.value = '学生名单有未解析的改动，请先点击「解析名单」确认增减后再保存。';
+      notify.warn(action.error.value);
       return false;
     }
     saved.value = '';
@@ -511,9 +1121,18 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     resolveCollaborators,
     participantOptions,
     participantIds,
+    selectedIdSet,
+    baselineIdSet,
+    pendingAdditions,
+    pendingRemovals,
+    participantDiffStatus,
     participantFilter,
     filteredParticipants,
     rosterLoaded,
+    rosterEditable,
+    rosterDirty,
+    rosterSyncTick,
+    setParticipantSelected,
     resetParticipants,
     saved,
     participantInput,
@@ -524,6 +1143,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     canManage,
     resolveParticipants,
     resolving,
+    resolvingSameInput,
     upload,
     uploadImages,
     load,

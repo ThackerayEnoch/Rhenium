@@ -7,6 +7,11 @@ import { authApi } from '@/features/auth/api';
 import { authSessionKey } from '@/features/auth/injection';
 import { createAuthSession } from '@/features/auth/session';
 import type { Language } from '@/features/submissions/api';
+import {
+  matchUsersForToken,
+  normalizeAsciiUsername,
+  normalizeStudentNo,
+} from '@/features/admin/contestForm';
 import ContestForm from './ContestForm.vue';
 
 vi.mock('md-editor-v3', () => ({ MdEditor: { render: () => null }, config: vi.fn() }));
@@ -406,69 +411,72 @@ it('displays username, distinct student_no, inactive badges, roster count/filter
     if (pathname === '/api/admin/contests/users/resolve' && request.method === 'POST') {
       const body = (await request.json()) as { usernames?: string[]; student_nos?: string[] };
       resolveCalls.push(body);
-      if (body.usernames?.includes('disabled_stu')) {
-        return Response.json({
-          code: 'OK',
-          data: {
-            matched: [
-              {
-                user_id: 13,
-                username: 'disabled_stu',
-                nickname: '停用学生',
-                student_no: null,
-                is_disabled: true,
-                is_expired: false,
-              },
-            ],
-            unmatched_usernames: [],
-            unmatched_student_nos: [],
-          },
-        });
-      }
-      if (body.usernames?.includes('active_helper')) {
-        return Response.json({
-          code: 'OK',
-          data: {
-            matched: [
-              {
-                user_id: 21,
-                username: 'active_helper',
-                nickname: '有效助教',
-                student_no: null,
-                is_disabled: false,
-                is_expired: false,
-              },
-            ],
-            unmatched_usernames: [],
-            unmatched_student_nos: ['active_helper'],
-          },
-        });
-      }
-      if (body.usernames?.includes('expired_helper')) {
-        return Response.json({
-          code: 'OK',
-          data: {
-            matched: [
-              {
-                user_id: 22,
-                username: 'expired_helper',
-                nickname: '过期助教',
-                student_no: null,
-                is_disabled: false,
-                is_expired: true,
-              },
-            ],
-            unmatched_usernames: [],
-            unmatched_student_nos: ['expired_helper'],
-          },
-        });
-      }
+      const directory = [
+        {
+          user_id: 11,
+          username: 'alice_01',
+          nickname: '爱丽丝',
+          student_no: '20220001',
+          is_disabled: false,
+          is_expired: false,
+        },
+        {
+          user_id: 12,
+          username: '202231222023',
+          nickname: '已过期同学',
+          student_no: '202231222023',
+          is_disabled: false,
+          is_expired: true,
+        },
+        {
+          user_id: 13,
+          username: 'disabled_stu',
+          nickname: '停用学生',
+          student_no: null,
+          is_disabled: true,
+          is_expired: false,
+        },
+        {
+          user_id: 21,
+          username: 'active_helper',
+          nickname: '有效助教',
+          student_no: null,
+          is_disabled: false,
+          is_expired: false,
+        },
+        {
+          user_id: 22,
+          username: 'expired_helper',
+          nickname: '过期助教',
+          student_no: null,
+          is_disabled: false,
+          is_expired: true,
+        },
+      ];
+      const requestedUsernames = body.usernames ?? [];
+      const requestedStudentNos = body.student_nos ?? [];
+      const matched = directory.filter(
+        (u) =>
+          requestedUsernames.some(
+            (name) => normalizeAsciiUsername(name) === normalizeAsciiUsername(u.username),
+          ) ||
+          requestedStudentNos.some(
+            (no) => u.student_no !== null && normalizeStudentNo(no) === u.student_no,
+          ),
+      );
       return Response.json({
         code: 'OK',
         data: {
-          matched: [],
-          unmatched_usernames: body.usernames ?? [],
-          unmatched_student_nos: body.student_nos ?? [],
+          matched,
+          unmatched_usernames: requestedUsernames.filter(
+            (name) =>
+              !matched.some(
+                (u) => normalizeAsciiUsername(u.username) === normalizeAsciiUsername(name),
+              ),
+          ),
+          unmatched_student_nos: requestedStudentNos.filter(
+            (no) => !matched.some((u) => u.student_no === normalizeStudentNo(no)),
+          ),
         },
       });
     }
@@ -501,7 +509,12 @@ it('displays username, distinct student_no, inactive badges, roster count/filter
   const notice = vi.spyOn(app.config.globalProperties.$toast, 'add');
   app.mount(container);
 
-  await vi.waitFor(() => expect(container.textContent).toContain('已选 2 / 共 2 人'));
+  await vi.waitFor(() => expect(container.textContent).toContain('目标 2 人'));
+  expect(container.textContent).toContain('（无变更）');
+  const rosterInput = container.querySelector<HTMLTextAreaElement>('#contest-roster');
+  if (!rosterInput) throw new Error('Missing roster textarea');
+  expect(rosterInput.value).toBe('alice_01\n202231222023');
+
   // Active user with distinct student_no displays BOTH username and student_no, with NO inactive badge
   expect(container.textContent).toContain('alice_01');
   expect(container.textContent).toContain('学号 20220001');
@@ -516,13 +529,13 @@ it('displays username, distinct student_no, inactive badges, roster count/filter
   expect(expiredCard?.textContent).toContain('已过期');
   expect(expiredCard?.textContent).not.toContain('已禁用');
 
-  // Resolve a disabled participant -> appended and marked 已禁用
-  const rosterInput = container.querySelector<HTMLTextAreaElement>('#contest-roster');
-  if (!rosterInput) throw new Error('Missing roster textarea');
-  rosterInput.value = 'disabled_stu';
+  // Resolve full target including disabled_stu -> marked 待新增 + 已禁用
+  rosterInput.value = 'alice_01\n202231222023\ndisabled_stu';
   rosterInput.dispatchEvent(new Event('input'));
   container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
-  await vi.waitFor(() => expect(container.textContent).toContain('已选 3 / 共 3 人'));
+  await vi.waitFor(() => expect(container.textContent).toContain('目标 3 人'));
+  expect(container.textContent).toContain('+新增 1');
+  expect(container.textContent).toContain('待新增');
   expect(container.textContent).toContain('disabled_stu');
   expect(container.textContent).toContain('已禁用');
 
@@ -570,4 +583,1088 @@ it('displays username, distinct student_no, inactive badges, roster count/filter
   );
   expect(document.body.textContent).not.toContain('过期助教');
   expect(resolveCalls.length).toBeGreaterThanOrEqual(3);
+});
+
+interface RosterUserFixture {
+  user_id: number;
+  username: string;
+  nickname: string;
+  student_no: string | null;
+  is_disabled: boolean;
+  is_expired: boolean;
+}
+
+function buildBackendResolveResponse(
+  body: { usernames?: string[]; student_nos?: string[] },
+  directory: readonly RosterUserFixture[],
+) {
+  const reqUsernames = body.usernames ?? [];
+  const reqStudentNos = body.student_nos ?? [];
+  const matchedMap = new Map<number, RosterUserFixture>();
+  for (const user of directory) {
+    const uKey = normalizeAsciiUsername(user.username);
+    const hitUser = reqUsernames.some((name) => {
+      const k = normalizeAsciiUsername(name);
+      return k !== null && k === uKey;
+    });
+    const hitNo =
+      user.student_no !== null &&
+      reqStudentNos.some((no) => normalizeStudentNo(no) === user.student_no);
+    if (hitUser || hitNo) matchedMap.set(user.user_id, user);
+  }
+  const matched = [...matchedMap.values()];
+  return {
+    matched,
+    unmatched_usernames: reqUsernames.filter((name) => {
+      const k = normalizeAsciiUsername(name);
+      return !matched.some((user) => normalizeAsciiUsername(user.username) === k);
+    }),
+    unmatched_student_nos: reqStudentNos.filter((no) => {
+      const k = normalizeStudentNo(no);
+      return !matched.some((user) => user.student_no !== null && user.student_no === k);
+    }),
+  };
+}
+
+async function mountRosterContest(options: {
+  path: string;
+  baseline: RosterUserFixture[];
+  directory: RosterUserFixture[];
+  onResolve?: (
+    body: { usernames?: string[]; student_nos?: string[] },
+    defaultResponse: ReturnType<typeof buildBackendResolveResponse>,
+  ) => Promise<Response> | Response;
+}) {
+  const writes: Array<{ method: string; pathname: string; body?: unknown }> = [];
+  let resolveCount = 0;
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/languages') {
+      return Response.json({ code: 'OK', data: [optimized] });
+    }
+    if (pathname === '/api/admin/contests/4' && request.method === 'GET') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          id: 4,
+          title: '名单同步赛',
+          start_time: '2026-12-22T12:00:00Z',
+          end_time: '2026-12-22T14:00:00Z',
+          access_mode: 'private',
+          has_password: false,
+          is_visible: true,
+          hide_admin_in_rank: true,
+          open_case_result: false,
+          code_share: false,
+          language_ids: [17],
+          problems: [{ problem_id: 101, display_seq: 0 }],
+          collaborators: [],
+          can_edit_core: true,
+          can_manage: true,
+        },
+      });
+    }
+    if (pathname === '/api/contests/4/problems') {
+      return Response.json({
+        code: 'OK',
+        data: [{ problem_id: 101, display_seq: 0, title: 'A+B' }],
+      });
+    }
+    if (pathname === '/api/admin/contests/4/participants' && request.method === 'GET') {
+      return Response.json({ code: 'OK', data: options.baseline });
+    }
+    if (pathname === '/api/admin/contests/users/resolve' && request.method === 'POST') {
+      resolveCount += 1;
+      const body = (await request.json()) as { usernames?: string[]; student_nos?: string[] };
+      const data = buildBackendResolveResponse(body, options.directory);
+      if (options.onResolve) return options.onResolve(body, data);
+      return Response.json({ code: 'OK', data });
+    }
+    if (
+      (pathname === '/api/admin/contests/4' && request.method === 'PUT') ||
+      (pathname === '/api/admin/contests/4/participants' && request.method === 'POST') ||
+      (pathname.startsWith('/api/admin/contests/4/participants/') && request.method === 'DELETE')
+    ) {
+      const body = request.method === 'DELETE' ? undefined : await request.json();
+      writes.push({ method: request.method, pathname, body });
+      return Response.json({ code: 'OK', data: null });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: '/admin/contests',
+        name: 'AdminContests',
+        component: { template: '<div>list</div>' },
+      },
+      { path: '/:contestId?', component: ContestForm },
+    ],
+  });
+  await router.push(options.path);
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 8,
+    username: 'editor',
+    nickname: 'Editor',
+    password_initialized: true,
+    roles: [],
+    perms: ['contest:create', 'contest:update:all'],
+  };
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp(ContestForm)
+    .use(router)
+    .use(ToastService)
+    .use(PrimeVue)
+    .provide(authSessionKey, auth);
+  const notice = vi.spyOn(app.config.globalProperties.$toast, 'add');
+  app.mount(container);
+
+  const rosterInput = await vi.waitFor(() => {
+    const el = container.querySelector<HTMLTextAreaElement>('#contest-roster');
+    if (!el) throw new Error('Missing #contest-roster');
+    return el;
+  });
+  return {
+    container,
+    rosterInput,
+    notice,
+    writes,
+    getResolveCount: () => resolveCount,
+  };
+}
+
+function findRosterCardCheckbox(container: HTMLElement, username: string): HTMLInputElement {
+  const card = [...container.querySelectorAll('label')].find(
+    (el) => el.querySelector('strong')?.textContent?.trim() === username,
+  );
+  const input = card?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!input) throw new Error(`Missing checkbox for ${username}`);
+  return input;
+}
+
+it('normalizes usernames using backend-isomorphic ASCII lowercase without Unicode folding', () => {
+  const kate: RosterUserFixture = {
+    user_id: 30,
+    username: 'kate',
+    nickname: 'Kate',
+    student_no: 'SN01',
+    is_disabled: false,
+    is_expired: false,
+  };
+  expect(normalizeAsciiUsername('KATE')).toBe('kate');
+  expect(normalizeAsciiUsername('  kate  ')).toBe('kate');
+  expect(normalizeAsciiUsername('\u212Aate')).toBe('\u212Aate');
+  expect(matchUsersForToken('\u212Aate', [kate])).toEqual([]);
+  expect(matchUsersForToken('KATE', [kate])).toEqual([30]);
+  expect(matchUsersForToken('  kate  ', [kate])).toEqual([30]);
+  expect(matchUsersForToken('SN01', [kate])).toEqual([30]);
+  expect(matchUsersForToken('sn01', [kate])).toEqual([]);
+});
+
+it('prefills existing usernames, allows untouched non-roster save, blocks dirty save, syncs user_id diff, and handles empty clear locally', async () => {
+  const alice: RosterUserFixture = {
+    user_id: 11,
+    username: 'alice_01',
+    nickname: '爱丽丝',
+    student_no: '20220001',
+    is_disabled: false,
+    is_expired: false,
+  };
+  const bob: RosterUserFixture = {
+    user_id: 12,
+    username: 'bob_02',
+    nickname: '鲍勃',
+    student_no: '20220002',
+    is_disabled: false,
+    is_expired: false,
+  };
+  const charlie: RosterUserFixture = {
+    user_id: 13,
+    username: 'charlie_03',
+    nickname: '查理',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  const { container, rosterInput, notice, writes, getResolveCount } = await mountRosterContest({
+    path: '/4',
+    baseline: [alice, bob],
+    directory: [alice, bob, charlie],
+  });
+
+  expect(rosterInput.value).toBe('alice_01\nbob_02');
+  expect(container.textContent).toContain('目标 2 人');
+  expect(container.textContent).toContain('（无变更）');
+
+  // 1) Untouched roster: editing title only saves core without participant calls
+  const titleInput = container.querySelector<HTMLInputElement>('#contest-title')!;
+  titleInput.value = '名单同步赛-改标题';
+  titleInput.dispatchEvent(new Event('input'));
+  const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '保存',
+  )!;
+  saveBtn.click();
+  await vi.waitFor(() => expect(writes.some((w) => w.method === 'PUT')).toBe(true));
+  expect(writes.filter((w) => w.pathname.includes('/participants'))).toHaveLength(0);
+  writes.length = 0;
+
+  // Wait for post-save reload to remount the live roster textarea
+  const liveRosterInput = await vi.waitFor(() => {
+    const el = container.querySelector<HTMLTextAreaElement>('#contest-roster');
+    if (!el || el === rosterInput) throw new Error('Waiting for reloaded #contest-roster');
+    return el;
+  });
+  const liveSaveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '保存',
+  )!;
+
+  // 2) Unresolved textarea edit blocks save and focuses #contest-roster
+  liveRosterInput.value = '20220001\ncharlie_03\ntypo_missing';
+  liveRosterInput.dispatchEvent(new Event('input'));
+  await vi.waitFor(() => expect(container.textContent).toContain('左侧名单有未解析的改动'));
+  notice.mockClear();
+  liveSaveBtn.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'warn',
+        summary: expect.stringContaining('未解析的改动'),
+      }),
+    ),
+  );
+  expect(writes).toHaveLength(0);
+  expect(document.activeElement).toBe(liveRosterInput);
+
+  // 3) Resolve full-target: alice kept via student_no (zero diff), charlie added, bob marked 待移除, typo_missing warned
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('+新增 1'));
+  expect(container.textContent).toContain('-将移除 1');
+  expect(container.textContent).toContain('待新增');
+  expect(container.textContent).toContain('待移除');
+  expect(container.textContent).toContain('typo_missing');
+  expect(container.textContent).toContain('保存还将移除 1 名原有名单成员');
+
+  // 4) Save submits ONLY user_id 13 addition and user_id 12 removal (NOT 11!)
+  liveSaveBtn.click();
+  await vi.waitFor(() =>
+    expect(
+      writes.some(
+        (w) => w.method === 'DELETE' && w.pathname === '/api/admin/contests/4/participants/12',
+      ),
+    ).toBe(true),
+  );
+  expect(writes).toContainEqual({
+    method: 'POST',
+    pathname: '/api/admin/contests/4/participants',
+    body: { user_ids: [13] },
+  });
+  expect(writes.some((w) => w.pathname.endsWith('/11'))).toBe(false);
+
+  // Wait for post-save reload before clearing textarea
+  const reloadedRosterInput = await vi.waitFor(() => {
+    const el = container.querySelector<HTMLTextAreaElement>('#contest-roster');
+    if (!el || el === liveRosterInput) throw new Error('Waiting for post-diff #contest-roster');
+    return el;
+  });
+
+  // 5) Clearing textarea and clicking resolve performs local clear without API call, keeping baseline cards as 待移除
+  const beforeClearCalls = getResolveCount();
+  reloadedRosterInput.value = '   \n  ';
+  reloadedRosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('-将移除 2'));
+  expect(getResolveCount()).toBe(beforeClearCalls);
+  expect(container.textContent).toContain('alice_01');
+  expect(container.textContent).toContain('bob_02');
+
+  // Reset restores baseline usernames and clears 待移除
+  container.querySelector<HTMLButtonElement>('button[aria-label="重置名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('（无变更）'));
+  expect(reloadedRosterInput.value).toBe('alice_01\nbob_02');
+});
+
+it('discards stale, out-of-order, chunk-failed, and post-reset in-flight resolve responses', async () => {
+  const baselineUser: RosterUserFixture = {
+    user_id: 1,
+    username: 'base_user',
+    nickname: '基线',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+  const userA: RosterUserFixture = {
+    user_id: 2,
+    username: 'stu_a',
+    nickname: 'A同学',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+  const userB: RosterUserFixture = {
+    user_id: 3,
+    username: 'stu_b',
+    nickname: 'B同学',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  type PendingReq = {
+    body: { usernames?: string[]; student_nos?: string[] };
+    resolve: (res: Response) => void;
+    reject: (err: Error) => void;
+  };
+  const pending: PendingReq[] = [];
+  const { container, rosterInput } = await mountRosterContest({
+    path: '/4',
+    baseline: [baselineUser],
+    directory: [baselineUser, userA, userB],
+    onResolve: (body) =>
+      new Promise<Response>((resolve, reject) => {
+        pending.push({ body, resolve, reject });
+      }),
+  });
+
+  // 1) Start resolve A, edit to B before A returns, release A -> A must be discarded & B stays dirty
+  rosterInput.value = 'stu_a';
+  rosterInput.dispatchEvent(new Event('input'));
+  const resolveBtn = container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')!;
+  resolveBtn.click();
+  await vi.waitFor(() => expect(pending).toHaveLength(1));
+
+  rosterInput.value = 'stu_b';
+  rosterInput.dispatchEvent(new Event('input'));
+  await vi.waitFor(() => expect(resolveBtn.disabled).toBe(false));
+
+  // Start resolve B while A is still in flight; release B first then late A (out-of-order)
+  resolveBtn.click();
+  await vi.waitFor(() => expect(pending).toHaveLength(2));
+
+  const reqA = pending[0]!;
+  const reqB = pending[1]!;
+  reqB.resolve(
+    Response.json({
+      code: 'OK',
+      data: buildBackendResolveResponse(reqB.body, [baselineUser, userA, userB]),
+    }),
+  );
+  await vi.waitFor(() => expect(container.textContent).toContain('stu_b'));
+  expect(container.textContent).not.toContain('左侧名单有未解析的改动');
+
+  // Now release stale reqA: must NOT overwrite confirmed B or add stu_a
+  reqA.resolve(
+    Response.json({
+      code: 'OK',
+      data: buildBackendResolveResponse(reqA.body, [baselineUser, userA, userB]),
+    }),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  expect(container.textContent).toContain('stu_b');
+  expect(container.textContent).not.toContain('stu_a');
+
+  // 2) Start resolve A, edit to B without clicking resolve again, release A -> discarded, B stays dirty
+  pending.length = 0;
+  rosterInput.value = 'stu_a';
+  rosterInput.dispatchEvent(new Event('input'));
+  resolveBtn.click();
+  await vi.waitFor(() => expect(pending).toHaveLength(1));
+  rosterInput.value = 'base_user\nstu_b';
+  rosterInput.dispatchEvent(new Event('input'));
+  pending[0]!.resolve(
+    Response.json({
+      code: 'OK',
+      data: buildBackendResolveResponse(pending[0]!.body, [baselineUser, userA, userB]),
+    }),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  expect(container.textContent).toContain('左侧名单有未解析的改动');
+  expect(container.textContent).not.toContain('stu_a');
+
+  // 3) Reset while resolve is in flight invalidates late response
+  pending.length = 0;
+  rosterInput.value = 'stu_a';
+  rosterInput.dispatchEvent(new Event('input'));
+  resolveBtn.click();
+  await vi.waitFor(() => expect(pending).toHaveLength(1));
+  container.querySelector<HTMLButtonElement>('button[aria-label="重置名单"]')?.click();
+  await vi.waitFor(() => expect(rosterInput.value).toBe('base_user'));
+  pending[0]!.resolve(
+    Response.json({
+      code: 'OK',
+      data: buildBackendResolveResponse(pending[0]!.body, [baselineUser, userA, userB]),
+    }),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  expect(container.textContent).not.toContain('stu_a');
+  expect(container.textContent).toContain('（无变更）');
+
+  // 4) Second-chunk failure (>500 tokens) leaves confirmed target unchanged and keeps dirty
+  pending.length = 0;
+  const manyTokens = Array.from({ length: 505 }, (_, i) => `bulk_${i}`).join('\n');
+  rosterInput.value = manyTokens;
+  rosterInput.dispatchEvent(new Event('input'));
+  resolveBtn.click();
+  await vi.waitFor(() => expect(pending).toHaveLength(1));
+  expect(pending[0]!.body.usernames).toHaveLength(500);
+  pending[0]!.resolve(
+    Response.json({
+      code: 'OK',
+      data: { matched: [userA], unmatched_usernames: [], unmatched_student_nos: [] },
+    }),
+  );
+  await vi.waitFor(() => expect(pending).toHaveLength(2));
+  expect(pending[1]!.body.usernames).toHaveLength(5);
+  pending[1]!.reject(new Error('network down'));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(container.textContent).toContain('左侧名单有未解析的改动');
+  expect(container.textContent).not.toContain('stu_a');
+});
+
+it('preserves exact user_id set under cross-column collision (A.username == B.student_no) and Unicode lookalike tokens', async () => {
+  const userA: RosterUserFixture = {
+    user_id: 31,
+    username: '20220001',
+    nickname: '用户A',
+    student_no: 'SA001',
+    is_disabled: false,
+    is_expired: false,
+  };
+  const userB: RosterUserFixture = {
+    user_id: 32,
+    username: 'bob_b',
+    nickname: '用户B',
+    student_no: '20220001',
+    is_disabled: false,
+    is_expired: false,
+  };
+  const kate: RosterUserFixture = {
+    user_id: 33,
+    username: 'kate',
+    nickname: '凯特',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  const { container, rosterInput } = await mountRosterContest({
+    path: '/4',
+    baseline: [userA, userB, kate],
+    directory: [userA, userB, kate],
+  });
+
+  // 1) Single token '20220001' resolves to BOTH userA (username) and userB (student_no); '\u212Aate' is unmatched (does NOT match kate)
+  rosterInput.value = '20220001\n\u212Aate';
+  rosterInput.dispatchEvent(new Event('input'));
+  const resolveBtn = container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')!;
+  resolveBtn.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('目标 2 人'));
+  expect(container.textContent).toContain('\u212Aate');
+  expect(findRosterCardCheckbox(container, '20220001').checked).toBe(true);
+  expect(findRosterCardCheckbox(container, 'bob_b').checked).toBe(true);
+  expect(findRosterCardCheckbox(container, 'kate').checked).toBe(false);
+
+  // Re-checking kate MUST append 'kate' (not fooled by '\u212Aate') and keep '\u212Aate' intact
+  findRosterCardCheckbox(container, 'kate').click();
+  await vi.waitFor(() => expect(rosterInput.value.split('\n')).toContain('kate'));
+  expect(findRosterCardCheckbox(container, 'kate').checked).toBe(true);
+  expect(rosterInput.value.split('\n')).toContain('\u212Aate');
+
+  // 2) Uncheck A (20220001): removes colliding token '20220001' and rewrites B to 'bob_b' so B stays selected
+  findRosterCardCheckbox(container, '20220001').click();
+  await vi.waitFor(() => expect(rosterInput.value.split('\n')).toContain('bob_b'));
+  expect(findRosterCardCheckbox(container, '20220001').checked).toBe(false);
+  expect(findRosterCardCheckbox(container, 'bob_b').checked).toBe(true);
+  expect(rosterInput.value.split('\n')).not.toContain('20220001');
+
+  // Re-resolving rewritten textarea MUST reproduce exact set {32, 33}
+  resolveBtn.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('目标 2 人'));
+  expect(findRosterCardCheckbox(container, '20220001').checked).toBe(false);
+  expect(findRosterCardCheckbox(container, 'bob_b').checked).toBe(true);
+  expect(findRosterCardCheckbox(container, 'kate').checked).toBe(true);
+
+  // 3) Re-check A -> prefers unambiguous 'SA001'; then uncheck B -> leaves 'SA001' + 'kate', re-resolve yields {31, 33}
+  findRosterCardCheckbox(container, '20220001').click();
+  await vi.waitFor(() => expect(rosterInput.value.split('\n')).toContain('SA001'));
+  expect(findRosterCardCheckbox(container, '20220001').checked).toBe(true);
+
+  findRosterCardCheckbox(container, 'bob_b').click();
+  await vi.waitFor(() => expect(rosterInput.value.split('\n')).not.toContain('bob_b'));
+  expect(findRosterCardCheckbox(container, 'bob_b').checked).toBe(false);
+  expect(rosterInput.value.split('\n')).toContain('SA001');
+
+  resolveBtn.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('目标 2 人'));
+  expect(findRosterCardCheckbox(container, '20220001').checked).toBe(true);
+  expect(findRosterCardCheckbox(container, 'bob_b').checked).toBe(false);
+  expect(findRosterCardCheckbox(container, 'kate').checked).toBe(true);
+});
+
+it('blocks ambiguous checkbox toggle when cross-column collision has no lossless identifier', async () => {
+  const userA: RosterUserFixture = {
+    user_id: 41,
+    username: '20220099',
+    nickname: '无学号A',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+  const userB: RosterUserFixture = {
+    user_id: 42,
+    username: 'bob_99',
+    nickname: '学号冲突B',
+    student_no: '20220099',
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  const { container, rosterInput, notice } = await mountRosterContest({
+    path: '/4',
+    baseline: [userA, userB],
+    directory: [userA, userB],
+  });
+
+  rosterInput.value = '20220099';
+  rosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('目标 2 人'));
+
+  // Trying to uncheck B while keeping A (who has no distinct student_no) cannot be losslessly represented -> blocked with warn
+  notice.mockClear();
+  findRosterCardCheckbox(container, 'bob_99').click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'warn',
+        summary: expect.stringContaining('跨列冲突'),
+      }),
+    ),
+  );
+  expect(findRosterCardCheckbox(container, 'bob_99').checked).toBe(true);
+  expect(findRosterCardCheckbox(container, '20220099').checked).toBe(true);
+  expect(rosterInput.value).toBe('20220099');
+
+  // Unchecking A IS lossless (rewrites to bob_99)
+  findRosterCardCheckbox(container, '20220099').click();
+  await vi.waitFor(() => expect(rosterInput.value).toBe('bob_99'));
+  expect(findRosterCardCheckbox(container, '20220099').checked).toBe(false);
+
+  // Unchecking B leaves empty roster; trying to re-check A alone while B is unchecked MUST be blocked
+  findRosterCardCheckbox(container, 'bob_99').click();
+  await vi.waitFor(() => expect(rosterInput.value).toBe(''));
+  notice.mockClear();
+  findRosterCardCheckbox(container, '20220099').click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'warn',
+        summary: expect.stringContaining('冲突'),
+      }),
+    ),
+  );
+  expect(findRosterCardCheckbox(container, '20220099').checked).toBe(false);
+  expect(rosterInput.value).toBe('');
+});
+
+it('uses neutral copy-mode roster wording without misleading removal badges', async () => {
+  const alice: RosterUserFixture = {
+    user_id: 11,
+    username: 'alice_01',
+    nickname: '爱丽丝',
+    student_no: '20220001',
+    is_disabled: false,
+    is_expired: false,
+  };
+  const bob: RosterUserFixture = {
+    user_id: 12,
+    username: 'bob_02',
+    nickname: '鲍勃',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  const { container, rosterInput } = await mountRosterContest({
+    path: '/?copy=4',
+    baseline: [alice, bob],
+    directory: [alice, bob],
+  });
+
+  expect(rosterInput.value).toBe('alice_01\nbob_02');
+  expect(container.textContent).toContain('已选 2 / 共 2 人');
+  expect(container.textContent).not.toContain('将移除');
+  expect(container.textContent).not.toContain('待移除');
+
+  findRosterCardCheckbox(container, 'bob_02').click();
+  await vi.waitFor(() => expect(container.textContent).toContain('已选 1 / 共 2 人'));
+  expect(rosterInput.value).toBe('alice_01');
+  expect(container.textContent).not.toContain('待移除');
+  expect(container.textContent).not.toContain('左侧名单有未解析的改动');
+});
+
+it('does not resurrect manually deleted users on dirty checkbox toggle and keeps save blocked when old text is restored', async () => {
+  const alice: RosterUserFixture = {
+    user_id: 1,
+    username: 'alice',
+    nickname: '爱丽丝',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+  const bobby: RosterUserFixture = {
+    user_id: 2,
+    username: 'bobby',
+    nickname: '鲍比',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  const { container, rosterInput, notice, writes } = await mountRosterContest({
+    path: '/4',
+    baseline: [alice, bobby],
+    directory: [alice, bobby],
+  });
+
+  expect(rosterInput.value).toBe('alice\nbobby');
+
+  // 1) Manually delete alice from left textarea (dirty), then uncheck bobby on right
+  rosterInput.value = 'bobby';
+  rosterInput.dispatchEvent(new Event('input'));
+  await vi.waitFor(() => expect(container.textContent).toContain('左侧名单有未解析的改动'));
+
+  findRosterCardCheckbox(container, 'bobby').click();
+  await vi.waitFor(() => expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(false));
+  // alice must NOT be resurrected into the textarea!
+  expect(rosterInput.value).toBe('');
+  expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+
+  // 2) Restore text back to 'alice\nbobby': signature matches initial baseline, yet bobby is unchecked -> MUST stay dirty & block Save!
+  rosterInput.value = 'alice\nbobby';
+  rosterInput.dispatchEvent(new Event('input'));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(container.textContent).toContain('左侧名单有未解析的改动');
+
+  const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '保存',
+  )!;
+  notice.mockClear();
+  saveBtn.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'warn',
+        summary: expect.stringContaining('未解析的改动'),
+      }),
+    ),
+  );
+  expect(writes).toHaveLength(0);
+  expect(document.activeElement).toBe(rosterInput);
+
+  // 3) Re-resolving 'alice\nbobby' restores both users with 0 diff and unlocks clean state
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('（无变更）'));
+  expect(container.textContent).not.toContain('左侧名单有未解析的改动');
+  expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+  expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+});
+
+it('detects off-contest cross-column collisions via server verification, handles rewrite collision, failure, and late responses', async () => {
+  const aliceWithSafeNo: RosterUserFixture = {
+    user_id: 1,
+    username: 'alice',
+    nickname: '爱丽丝',
+    student_no: 'S_ALICE_SAFE',
+    is_disabled: false,
+    is_expired: false,
+  };
+  const bobby: RosterUserFixture = {
+    user_id: 2,
+    username: 'bobby',
+    nickname: '鲍比',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+  // Off-contest user carol has student_no === 'alice'!
+  const offContestCarol: RosterUserFixture = {
+    user_id: 3,
+    username: 'carol',
+    nickname: '库外卡罗尔',
+    student_no: 'alice',
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  // Subcase A: alice has a safe non-colliding student_no -> unchecking bobby rewrites 'alice' to 'S_ALICE_SAFE'
+  {
+    const { container, rosterInput } = await mountRosterContest({
+      path: '/4',
+      baseline: [aliceWithSafeNo, bobby],
+      directory: [aliceWithSafeNo, bobby, offContestCarol],
+    });
+    findRosterCardCheckbox(container, 'bobby').click();
+    await vi.waitFor(() => expect(rosterInput.value).toBe('S_ALICE_SAFE'));
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(false);
+    expect(container.textContent).not.toContain('左侧名单有未解析的改动');
+    // Re-resolving rewritten textarea produces exact {1} (never pulls in carol!)
+    container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+    await vi.waitFor(() => expect(container.textContent).toContain('目标 1 人'));
+    expect(container.textContent).not.toContain('carol');
+    expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(false);
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase B: rewritten candidate ALSO collides with off-contest dave -> blocked + DOM checkbox snaps back
+  {
+    const aliceCollidingNo: RosterUserFixture = {
+      user_id: 1,
+      username: 'alice',
+      nickname: '爱丽丝',
+      student_no: 'S_COLLIDE',
+      is_disabled: false,
+      is_expired: false,
+    };
+    const offContestDave: RosterUserFixture = {
+      user_id: 4,
+      username: 's_collide',
+      nickname: '库外戴夫',
+      student_no: null,
+      is_disabled: false,
+      is_expired: false,
+    };
+    const { container, rosterInput, notice } = await mountRosterContest({
+      path: '/4',
+      baseline: [aliceCollidingNo, bobby],
+      directory: [aliceCollidingNo, bobby, offContestCarol, offContestDave],
+    });
+    notice.mockClear();
+    findRosterCardCheckbox(container, 'bobby').click();
+    await vi.waitFor(() =>
+      expect(notice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'warn',
+          summary: expect.stringContaining('跨列冲突'),
+        }),
+      ),
+    );
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+    expect(rosterInput.value).toBe('alice\nbobby');
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase C: verification request fails -> error surfaced, DOM checkbox snaps back, state unchanged
+  {
+    const { container, rosterInput, notice } = await mountRosterContest({
+      path: '/4',
+      baseline: [aliceWithSafeNo, bobby],
+      directory: [aliceWithSafeNo, bobby, offContestCarol],
+      onResolve: () => Promise.reject(new Error('resolve offline')),
+    });
+    notice.mockClear();
+    findRosterCardCheckbox(container, 'bobby').click();
+    await vi.waitFor(() =>
+      expect(notice).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' })),
+    );
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    expect(rosterInput.value).toBe('alice\nbobby');
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase D: late verification response after user edits textarea -> discarded cleanly, dirty preserved
+  {
+    const pending: Array<{
+      body: { usernames?: string[]; student_nos?: string[] };
+      resolve: (res: Response) => void;
+    }> = [];
+    const { container, rosterInput } = await mountRosterContest({
+      path: '/4',
+      baseline: [aliceWithSafeNo, bobby],
+      directory: [aliceWithSafeNo, bobby, offContestCarol],
+      onResolve: (body) =>
+        new Promise<Response>((resolve) => {
+          pending.push({ body, resolve });
+        }),
+    });
+    findRosterCardCheckbox(container, 'bobby').click();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+
+    // User edits textarea while checkbox verification is in flight
+    rosterInput.value = 'alice\nbobby\nmanual_edit';
+    rosterInput.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(container.textContent).toContain('左侧名单有未解析的改动'));
+
+    // Release late verification response: must NOT overwrite manual_edit or uncheck bobby or clear dirty
+    pending[0]!.resolve(
+      Response.json({
+        code: 'OK',
+        data: buildBackendResolveResponse(pending[0]!.body, [
+          aliceWithSafeNo,
+          bobby,
+          offContestCarol,
+        ]),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(rosterInput.value).toBe('alice\nbobby\nmanual_edit');
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    expect(container.textContent).toContain('左侧名单有未解析的改动');
+  }
+});
+
+it('serializes rapid clean checkbox toggles under delayed verification and snaps DOM back on failure, reset, or superseding resolve', async () => {
+  const alice: RosterUserFixture = {
+    user_id: 1,
+    username: 'alice',
+    nickname: '爱丽丝',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+  const bobby: RosterUserFixture = {
+    user_id: 2,
+    username: 'bobby',
+    nickname: '鲍比',
+    student_no: null,
+    is_disabled: false,
+    is_expired: false,
+  };
+
+  type DeferredResolve = {
+    body: { usernames?: string[]; student_nos?: string[] };
+    resolve: (res: Response) => void;
+    reject: (err: Error) => void;
+  };
+
+  // Subcase A: Consecutive uncheck of alice then bobby while first verification is delayed -> BOTH removed consistently & saved
+  {
+    const pending: DeferredResolve[] = [];
+    const { container, rosterInput, writes } = await mountRosterContest({
+      path: '/4',
+      baseline: [alice, bobby],
+      directory: [alice, bobby],
+      onResolve: (body) =>
+        new Promise<Response>((resolve, reject) => {
+          pending.push({ body, resolve, reject });
+        }),
+    });
+
+    findRosterCardCheckbox(container, 'alice').click();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    // Click bobby before alice verification settles
+    findRosterCardCheckbox(container, 'bobby').click();
+    // Serialized queue reuses the first verification batch (no redundant parallel duplicate request!)
+    expect(pending).toHaveLength(1);
+
+    pending[0]!.resolve(
+      Response.json({
+        code: 'OK',
+        data: buildBackendResolveResponse(pending[0]!.body, [alice, bobby]),
+      }),
+    );
+
+    await vi.waitFor(() => expect(container.textContent).toContain('-将移除 2'));
+    expect(container.textContent).toContain('目标 0 人');
+    expect(rosterInput.value).toBe('');
+    expect(findRosterCardCheckbox(container, 'alice').checked).toBe(false);
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(false);
+    expect(container.textContent).not.toContain('左侧名单有未解析的改动');
+
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+    await vi.waitFor(() =>
+      expect(
+        writes
+          .filter((w) => w.method === 'DELETE')
+          .map((w) => w.pathname)
+          .sort(),
+      ).toEqual(['/api/admin/contests/4/participants/1', '/api/admin/contests/4/participants/2']),
+    );
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase B: Rapid reverse toggle on the SAME user (alice: false -> true) under delayed verification -> both stay selected with 0 diff
+  {
+    const pending: DeferredResolve[] = [];
+    const { container, rosterInput, writes } = await mountRosterContest({
+      path: '/4',
+      baseline: [alice, bobby],
+      directory: [alice, bobby],
+      onResolve: (body) =>
+        new Promise<Response>((resolve, reject) => {
+          pending.push({ body, resolve, reject });
+        }),
+    });
+
+    findRosterCardCheckbox(container, 'alice').click();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    findRosterCardCheckbox(container, 'alice').click();
+
+    pending[0]!.resolve(
+      Response.json({
+        code: 'OK',
+        data: buildBackendResolveResponse(pending[0]!.body, [alice, bobby]),
+      }),
+    );
+
+    await vi.waitFor(() => {
+      const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+        (btn) => btn.textContent?.trim() === '保存',
+      )!;
+      expect(saveBtn.disabled).toBe(false);
+    });
+    expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    expect(rosterInput.value.split('\n').sort()).toEqual(['alice', 'bobby']);
+    expect(container.textContent).toContain('目标 2 人');
+    expect(container.textContent).toContain('（无变更）');
+
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(writes).toHaveLength(0);
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase C: Consecutive uncheck of alice then bobby, first request FAILS -> BOTH DOM checkboxes snap back to checked & state unchanged
+  {
+    const pending: DeferredResolve[] = [];
+    const { container, rosterInput, notice } = await mountRosterContest({
+      path: '/4',
+      baseline: [alice, bobby],
+      directory: [alice, bobby],
+      onResolve: (body) =>
+        new Promise<Response>((resolve, reject) => {
+          pending.push({ body, resolve, reject });
+        }),
+    });
+
+    notice.mockClear();
+    findRosterCardCheckbox(container, 'alice').click();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    findRosterCardCheckbox(container, 'bobby').click();
+
+    pending[0]!.reject(new Error('temporary outage'));
+    await vi.waitFor(() =>
+      expect(notice).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' })),
+    );
+    await vi.waitFor(() => {
+      expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+      expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    });
+    expect(rosterInput.value).toBe('alice\nbobby');
+    expect(container.textContent).toContain('（无变更）');
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase D: Reset during delayed consecutive unchecks snaps both checkboxes back and discards late response
+  {
+    const pending: DeferredResolve[] = [];
+    const { container, rosterInput } = await mountRosterContest({
+      path: '/4',
+      baseline: [alice, bobby],
+      directory: [alice, bobby],
+      onResolve: (body) =>
+        new Promise<Response>((resolve, reject) => {
+          pending.push({ body, resolve, reject });
+        }),
+    });
+
+    findRosterCardCheckbox(container, 'alice').click();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    findRosterCardCheckbox(container, 'bobby').click();
+
+    container.querySelector<HTMLButtonElement>('button[aria-label="重置名单"]')?.click();
+    await vi.waitFor(() => {
+      expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+      expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    });
+
+    // Late response must not mutate reset state
+    pending[0]!.resolve(
+      Response.json({
+        code: 'OK',
+        data: buildBackendResolveResponse(pending[0]!.body, [alice, bobby]),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    expect(rosterInput.value).toBe('alice\nbobby');
+    expect(container.textContent).toContain('（无变更）');
+    app?.unmount();
+    root?.remove();
+  }
+
+  // Subcase E: Starting a new resolve while checkbox verification is in flight snaps checkbox back and late checkbox response cannot clear new resolve's busy state
+  {
+    const pending: DeferredResolve[] = [];
+    const { container, rosterInput } = await mountRosterContest({
+      path: '/4',
+      baseline: [alice, bobby],
+      directory: [alice, bobby],
+      onResolve: (body) =>
+        new Promise<Response>((resolve, reject) => {
+          pending.push({ body, resolve, reject });
+        }),
+    });
+
+    findRosterCardCheckbox(container, 'alice').click();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+
+    // User clicks Resolve (e.g. after editing to 'bobby') while checkbox verify is still pending
+    rosterInput.value = 'bobby';
+    rosterInput.dispatchEvent(new Event('input'));
+    const resolveBtn = container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')!;
+    resolveBtn.click();
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    // Uncommitted alice checkbox snapped back while new resolve is busy
+    expect(findRosterCardCheckbox(container, 'alice').checked).toBe(true);
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    expect(saveBtn.disabled).toBe(true);
+
+    // Release stale checkbox verification first: must NOT clear new resolve's busy state!
+    pending[0]!.resolve(
+      Response.json({
+        code: 'OK',
+        data: buildBackendResolveResponse(pending[0]!.body, [alice, bobby]),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(saveBtn.disabled).toBe(true);
+
+    // Release new resolve for 'bobby' -> commits cleanly
+    pending[1]!.resolve(
+      Response.json({
+        code: 'OK',
+        data: buildBackendResolveResponse(pending[1]!.body, [alice, bobby]),
+      }),
+    );
+    await vi.waitFor(() => expect(saveBtn.disabled).toBe(false));
+    expect(findRosterCardCheckbox(container, 'alice').checked).toBe(false);
+    expect(findRosterCardCheckbox(container, 'bobby').checked).toBe(true);
+    expect(rosterInput.value).toBe('bobby');
+    expect(container.textContent).toContain('-将移除 1');
+  }
 });
