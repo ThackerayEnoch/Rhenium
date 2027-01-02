@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { positiveId } from '@/features/submissions/progress';
 import { getContest, getContestProblem, getLineup } from './api';
+import { isContestContentOpen } from './contest';
 import { sequence, useContestResource } from './resource';
 
 export function useContestProblem() {
@@ -22,6 +23,7 @@ export function useContestProblem() {
   });
   const lineup = useContestResource(id, () => (id.value ? getLineup(id.value, client) : undefined));
   const counts = computed(() => lineup.data.value?.find((row) => row.display_seq === seq.value));
+  const openContent = computed(() => isContestContentOpen(contest.data.value));
   const canSubmit = computed(() => {
     const state = contest.data.value;
     return (
@@ -30,5 +32,14 @@ export function useContestProblem() {
         (state.phase === 'upcoming' && state.can_manage))
     );
   });
-  return { id, seq, problem, counts, canSubmit, refreshCounts: () => lineup.reload() };
+  return {
+    id,
+    seq,
+    contest: contest.data,
+    openContent,
+    problem,
+    counts,
+    canSubmit,
+    refreshCounts: () => lineup.reload(),
+  };
 }

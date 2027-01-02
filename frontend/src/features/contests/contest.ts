@@ -4,8 +4,17 @@ import { useRoute, useRouter } from 'vue-router';
 import { ApiError, isAuthHandled } from '@/api/errors';
 import { useAuthSession } from '@/features/auth/injection';
 import { positiveId } from '@/features/submissions/progress';
-import { getContest, joinContest } from './api';
+import { getContest, joinContest, type Contest } from './api';
 import { contestError, useContestResource } from './resource';
+
+export function isContestContentOpen(contest: Contest | undefined): boolean {
+  return (
+    !!contest &&
+    (contest.can_manage ||
+      (contest.phase !== 'upcoming' &&
+        (contest.is_registered || (contest.phase === 'ended' && contest.access_mode === 'public'))))
+  );
+}
 
 export function useContest() {
   const client = useApiClient();
@@ -24,16 +33,7 @@ export function useContest() {
     () => overview.data.value?.can_join && !overview.data.value.can_manage,
   );
   const phase = computed(() => overview.data.value?.phase);
-  const openContent = computed(() => {
-    const current = overview.data.value;
-    return (
-      !!current &&
-      (current.can_manage ||
-        (current.phase !== 'upcoming' &&
-          (current.is_registered ||
-            (current.phase === 'ended' && current.access_mode === 'public'))))
-    );
-  });
+  const openContent = computed(() => isContestContentOpen(overview.data.value));
 
   function login() {
     void router.push({ name: 'Login', query: { redirect: route.fullPath } });

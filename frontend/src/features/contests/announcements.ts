@@ -10,6 +10,7 @@ export function useContestAnnouncements(contestId: () => number) {
     computed(contestId),
     () => getAnnouncements(contestId(), client),
     15000,
+    { pauseWhenHidden: true, foregroundMinGapMs: 3000 },
   );
   const authors = shallowRef(new Map<number, string>());
   const ids = computed(() => [...new Set(result.data.value?.map(({ author_id }) => author_id))]);

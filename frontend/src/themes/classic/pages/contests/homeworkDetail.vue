@@ -4,11 +4,11 @@ import { RouterLink, useRoute } from 'vue-router';
 import Badge from 'primevue/badge';
 import Button from 'primevue/button';
 import ProgressSpinner from 'primevue/progressspinner';
-import { useApiClient } from '@/api/client';
 import { useNotify } from '@/shared/notify';
-import { listClarifications, type ContestLineupEntry } from '@/features/contests/api';
+import { type ContestLineupEntry } from '@/features/contests/api';
+import { useContestAlerts } from '@/features/contests/alerts';
 import { useContest } from '@/features/contests/contest';
-import { useContestResource } from '@/features/contests/resource';
+import { positiveId } from '@/features/submissions/progress';
 import { useContestStatistics } from '@/features/problems/statistics';
 import AccessDenied from '../../components/AccessDenied.vue';
 import VerdictStatisticsCard from '../../components/VerdictStatisticsCard.vue';
@@ -24,7 +24,6 @@ import { accessLabel, formatContestTime, sequenceLabel } from './presentation';
 
 const route = useRoute();
 const notify = useNotify();
-const client = useApiClient();
 const {
   data: homework,
   id,
@@ -50,26 +49,31 @@ const tabForPage = {
   Clarification: 'clarifications',
 } as const;
 const selectedTab = computed(
-  () => tabForPage[route.meta.pageId as keyof typeof tabForPage] ?? 'intro',
+  () =>
+    tabForPage[
+      (typeof route.meta.pageId === 'string'
+        ? route.meta.pageId
+        : typeof route.name === 'string'
+          ? route.name
+          : '') as keyof typeof tabForPage
+    ] ?? 'intro',
 );
 const statisticsContestId = computed(() =>
   selectedTab.value === 'problems' && openContent.value && !offerJoin.value ? id.value : undefined,
 );
-const unreadClarificationKey = computed(() =>
-  homework.value?.can_manage && openContent.value ? homework.value.id : undefined,
+const activeClarificationThreadId = computed(() =>
+  route.meta.pageId === 'Clarification' || route.name === 'Clarification'
+    ? positiveId(route.params.threadId)
+    : undefined,
 );
-const staffClarifications = useContestResource(
-  unreadClarificationKey,
-  () => {
-    const contestId = unreadClarificationKey.value;
-    if (contestId === undefined) return undefined;
-    return listClarifications(contestId, {}, client);
-  },
-  30000,
-);
-const adminUnreadClarifications = computed(() =>
-  (staffClarifications.data.value ?? []).reduce((sum, item) => sum + item.admin_unread_count, 0),
-);
+const contestAlerts = useContestAlerts({
+  contest: () => homework.value,
+  openContent: () => openContent.value,
+  offerJoin: () => Boolean(offerJoin.value),
+  viewingAnnouncements: () => selectedTab.value === 'notifications',
+  activeClarificationThreadId: () => activeClarificationThreadId.value,
+});
+const { unreadAnnouncements, unreadClarifications } = contestAlerts;
 const inspectedProblem = ref<ContestLineupEntry>();
 watch(statisticsContestId, () => (inspectedProblem.value = undefined), { flush: 'sync' });
 const problemStatistics = useContestStatistics(() => statisticsContestId.value);
@@ -261,7 +265,7 @@ async function handleJoin() {
           <RouterLink
             :to="{ name: 'ContestAnnouncements', params: { contestId: homework.id } }"
             :class="{ 'text-blue-500 border-b-2 border-blue-500': selectedTab === 'notifications' }"
-            class="hover:border-b-2 hover:border-blue-500 hover:text-blue-500"
+            class="inline-flex items-center gap-1.5 hover:border-b-2 hover:border-blue-500 hover:text-blue-500"
           >
             <svg
               class="w-5 h-5 inline-block"
@@ -277,7 +281,13 @@ async function handleJoin() {
                 d="M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 1 1 0-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 0 1-1.44-4.282m3.102.069a18.03 18.03 0 0 1-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 0 1 8.835 2.535M10.34 6.66a23.847 23.847 0 0 0 8.835-2.535m0 0A23.74 23.74 0 0 0 18.795 3m.38 1.125a23.91 23.91 0 0 1 1.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 0 0 1.014-5.395m0-3.46c.495.43.816 1.035.816 1.73 0 .695-.32 1.3-.816 1.73"
               />
             </svg>
-            公告
+            <span>公告</span>
+            <Badge
+              v-if="openContent && unreadAnnouncements > 0"
+              :value="unreadAnnouncements"
+              severity="warn"
+              size="small"
+            />
           </RouterLink>
           <RouterLink
             v-if="openContent"
@@ -303,8 +313,8 @@ async function handleJoin() {
             </svg>
             <span>答疑</span>
             <Badge
-              v-if="homework.can_manage && adminUnreadClarifications > 0"
-              :value="adminUnreadClarifications"
+              v-if="unreadClarifications > 0"
+              :value="unreadClarifications"
               severity="warn"
               size="small"
             />
@@ -380,12 +390,13 @@ async function handleJoin() {
               :key="homework.id"
               :contest-id="homework.id"
               :can-manage="homework.can_manage"
+              @loaded="contestAlerts.syncAnnouncements(homework.id, $event, { viewingPage: true })"
             />
             <ClarificationsComponent
               v-else-if="selectedTab === 'clarifications'"
               :key="homework.id"
               :contest="homework"
-              @activity="staffClarifications.reload()"
+              @activity="contestAlerts.notifyClarificationActivity()"
             />
           </template>
           <p v-else role="status">

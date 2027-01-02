@@ -2,12 +2,19 @@
 import { computed } from 'vue';
 import Button from 'primevue/button';
 import ProgressSpinner from 'primevue/progressspinner';
+import { useContestAlerts } from '@/features/contests/alerts';
 import { useContestProblem } from '@/features/contests/problem';
 import AccessDenied from '../../components/AccessDenied.vue';
 import ProblemStatement from '../problems/ProblemStatement.vue';
 import { sequenceLabel } from './presentation';
 
-const { id, problem, counts, canSubmit, refreshCounts } = useContestProblem();
+const { id, contest, openContent, problem, counts, canSubmit, refreshCounts } = useContestProblem();
+useContestAlerts({
+  contest: () => contest.value,
+  openContent: () => openContent.value,
+  viewingAnnouncements: () => false,
+  activeClarificationThreadId: () => undefined,
+});
 const { data, loading, failure, reload } = problem;
 const returnTo = computed(() =>
   id.value === undefined ? '/contests' : `/contests/${id.value}/problems`,

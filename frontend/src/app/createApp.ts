@@ -2,6 +2,7 @@ import { createApp } from 'vue';
 import PrimeVue from 'primevue/config';
 import ConfirmationService from 'primevue/confirmationservice';
 import ToastService from 'primevue/toastservice';
+import { useToast } from 'primevue/usetoast';
 import NProgress from 'nprogress';
 import Aura from '@primeuix/themes/aura';
 import type { RouterHistory } from 'vue-router';
@@ -16,6 +17,7 @@ import { authSessionKey } from '@/features/auth/injection';
 import { attachAuthGuardMiddleware } from '@/features/auth/authGuardMiddleware';
 import { createKeepalive } from '@/features/auth/keepalive';
 import { toastGroupKey, useNotify } from '@/shared/notify';
+import { contestAlertsKey, createContestAlertsController } from '@/features/contests/alerts';
 import {
   createSubmissionWorkspace,
   submissionWorkspaceKey,
@@ -30,9 +32,10 @@ export function createRheniumApp(history?: RouterHistory, api?: AuthApi) {
   const auth = createAuthSession(api ?? createAuthApi(client));
   const router = createAppRouter(auth, history);
 
+  const toastGroup = `rhenium-${++appCount}`;
   app.provide(apiClientKey, client);
   app.provide(authSessionKey, auth);
-  app.provide(toastGroupKey, `rhenium-${++appCount}`);
+  app.provide(toastGroupKey, toastGroup);
   const submissions = createSubmissionWorkspace(auth, client);
   app.provide(submissionWorkspaceKey, submissions);
   app.onUnmount(submissions.dispose);
@@ -64,12 +67,21 @@ export function createRheniumApp(history?: RouterHistory, api?: AuthApi) {
   const stopKeepalive = createKeepalive(auth, client);
   const notify = app.runWithContext(useNotify);
   attachAuthGuardMiddleware(client, { auth, router, notify, isAlive: () => alive });
+  app.use(router);
+  const contestAlerts = createContestAlertsController({
+    auth,
+    client,
+    router,
+    toast: app.runWithContext(useToast),
+    toastGroup,
+  });
+  app.provide(contestAlertsKey, contestAlerts);
   app.onUnmount(() => {
     alive = false;
+    contestAlerts.dispose();
     stopKeepalive();
     auth.dispose();
   });
-  app.use(router);
 
   return { app, router, auth, client };
 }

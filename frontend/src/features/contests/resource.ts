@@ -25,30 +25,76 @@ export function contestError(reason: unknown) {
   }
 }
 
+export interface ContestResourceOptions {
+  pauseWhenHidden?: boolean;
+  foregroundMinGapMs?: number;
+}
+
+function isDocumentHidden() {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 export function useContestResource<T>(
   key: Readonly<Ref<unknown>>,
   load: () => Promise<T> | undefined,
   refreshMs?: number,
+  options: ContestResourceOptions = {},
 ) {
   const auth = useAuthSession();
   const notify = useNotify();
   const data = shallowRef<T>();
   const loading = ref(false);
   const failure = shallowRef<{ status?: number; message: string }>();
+  const pauseWhenHidden = options.pauseWhenHidden === true;
+  const foregroundMinGapMs = Math.max(0, options.foregroundMinGapMs ?? 0);
   let revision = 0;
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastCompletedAt = 0;
+  let deferredLoad: { preserve: boolean } | undefined;
+
+  function clearTimer() {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  }
+
+  function scheduleRefresh(delayMs: number) {
+    clearTimer();
+    if (disposed || !refreshMs || failure.value || data.value === undefined) return;
+    if (pauseWhenHidden && isDocumentHidden()) return;
+    timer = setTimeout(() => void reload(true), Math.max(0, delayMs));
+  }
 
   async function reload(preserve = true) {
     if (disposed) return;
+    clearTimer();
+    if (pauseWhenHidden && isDocumentHidden()) {
+      if (!preserve) {
+        revision += 1;
+        data.value = undefined;
+        failure.value = undefined;
+        loading.value = false;
+        lastCompletedAt = 0;
+      }
+      deferredLoad = { preserve: deferredLoad ? deferredLoad.preserve && preserve : preserve };
+      return;
+    }
+    deferredLoad = undefined;
     const request = ++revision;
-    clearTimeout(timer);
-    if (!preserve) data.value = undefined;
+    if (!preserve) {
+      data.value = undefined;
+      lastCompletedAt = 0;
+    }
     loading.value = true;
     failure.value = undefined;
     try {
       const result = await load();
-      if (request === revision) data.value = result;
+      if (request === revision) {
+        data.value = result;
+        if (result !== undefined) lastCompletedAt = Date.now();
+      }
     } catch (error) {
       if (request !== revision || isAuthHandled(error)) return;
       failure.value = {
@@ -61,10 +107,36 @@ export function useContestResource<T>(
       if (request === revision && !disposed) {
         loading.value = false;
         if (refreshMs && !failure.value && data.value !== undefined) {
-          timer = setTimeout(() => void reload(), refreshMs);
+          scheduleRefresh(refreshMs);
         }
       }
     }
+  }
+
+  function handleVisibilityChange() {
+    if (disposed || !pauseWhenHidden) return;
+    if (isDocumentHidden()) {
+      clearTimer();
+      return;
+    }
+    if (deferredLoad) {
+      const { preserve } = deferredLoad;
+      deferredLoad = undefined;
+      void reload(preserve);
+      return;
+    }
+    if (refreshMs && !loading.value && !failure.value && data.value !== undefined) {
+      const elapsed = lastCompletedAt > 0 ? Date.now() - lastCompletedAt : Infinity;
+      if (elapsed >= refreshMs || elapsed >= foregroundMinGapMs) {
+        void reload(true);
+      } else {
+        scheduleRefresh(refreshMs - elapsed);
+      }
+    }
+  }
+
+  if (pauseWhenHidden && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
   }
 
   watch([key, () => auth.state.status, () => auth.state.user?.id], () => void reload(false), {
@@ -74,7 +146,11 @@ export function useContestResource<T>(
   onScopeDispose(() => {
     disposed = true;
     revision += 1;
-    clearTimeout(timer);
+    deferredLoad = undefined;
+    clearTimer();
+    if (pauseWhenHidden && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
   });
   return { data, loading, failure, reload };
 }

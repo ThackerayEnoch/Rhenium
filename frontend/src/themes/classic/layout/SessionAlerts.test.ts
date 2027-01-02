@@ -5,6 +5,7 @@ import { createRheniumApp } from '@/app/createApp';
 import type { AuthApi } from '@/features/auth/session';
 import { useAdminAction, useAdminQuery } from '@/features/admin/requests';
 import { unwrap } from '@/api/errors';
+import { contestAlertsKey } from '@/features/contests/alerts';
 import { useNotify } from '@/shared/notify';
 
 let mounted: ReturnType<typeof createRheniumApp> | undefined;
@@ -57,11 +58,21 @@ async function start(api: Partial<AuthApi>, component: Component) {
 
 function stack() {
   const containers = document.querySelectorAll('.p-toast');
-  expect(containers).toHaveLength(1);
-  const [toast] = containers;
+  expect(containers).toHaveLength(2);
+  const topCenter = document.querySelectorAll('.p-toast.rhenium-toast-root');
+  const bottomRight = document.querySelectorAll('.p-toast.rhenium-contest-alert-toast');
+  expect(topCenter).toHaveLength(1);
+  expect(bottomRight).toHaveLength(1);
+  const [toast] = topCenter;
   expect(toast?.classList.contains('p-toast-top-center')).toBe(true);
-  expect(toast?.classList.contains('rhenium-toast-root')).toBe(true);
+  expect(bottomRight[0]?.classList.contains('p-toast-bottom-right')).toBe(true);
   if (!toast) throw new Error('Toast did not mount');
+  return toast;
+}
+
+function contestStack() {
+  const toast = document.querySelector('.p-toast.rhenium-contest-alert-toast');
+  if (!toast) throw new Error('Contest alert Toast did not mount');
   return toast;
 }
 
@@ -126,6 +137,50 @@ it('stacks restore, logout and operation alerts in one container and clears each
   expect(remove).toHaveBeenCalledTimes(2);
   expect(remove).not.toHaveBeenCalledWith(expect.objectContaining({ summary: '请求失败' }));
   expect(removeGroup).not.toHaveBeenCalled();
+  expect(contestStack().querySelectorAll('[role="alert"]')).toHaveLength(0);
+});
+
+it('keeps the dedicated bottom-right contest alert stack strictly isolated from TopCenter operation and session toasts', async () => {
+  const { app } = await start({}, { render: () => h('div', '页面') });
+  await vi.waitFor(() => expect(matchingToast('无法确认登录状态')).toHaveLength(1));
+  app.runWithContext(useNotify).error('普通操作失败');
+  await vi.waitFor(() => expect(matchingToast('普通操作失败')).toHaveLength(1));
+
+  const alerts = app._context.provides[contestAlertsKey as symbol] as
+    | { toastGroup: string; openAlertTarget: (msg: unknown) => void }
+    | undefined;
+  expect(alerts?.toastGroup).toBeTruthy();
+
+  const contestMsg = {
+    group: alerts!.toastGroup,
+    severity: 'warn' as const,
+    summary: '新比赛公告',
+    detail: '「B 题样例说明更新」已发布，请注意查看。',
+    closable: true,
+    data: {
+      kind: 'contest-announcement',
+      contestId: 7,
+      actionLabel: '查看公告',
+      target: '/notification-test',
+      targetKey: 'ann:7:1',
+    },
+  };
+  app.config.globalProperties.$toast.add(contestMsg);
+
+  await vi.waitFor(() => {
+    const contestItems = contestStack().querySelectorAll('[role="alert"]');
+    expect(contestItems).toHaveLength(1);
+    expect(contestItems[0]?.textContent).toContain('新比赛公告');
+    expect(contestItems[0]?.textContent).toContain('查看公告');
+  });
+  expect(matchingToast('新比赛公告')).toHaveLength(0);
+  expect(contestStack().textContent).not.toContain('无法确认登录状态');
+  expect(contestStack().textContent).not.toContain('普通操作失败');
+
+  click('查看公告', contestStack());
+  await vi.waitFor(() => expect(contestStack().querySelectorAll('[role="alert"]')).toHaveLength(0));
+  expect(matchingToast('无法确认登录状态')).toHaveLength(1);
+  expect(matchingToast('普通操作失败')).toHaveLength(1);
 });
 
 it('lets the admin request owner emit once, exposes safe reasons and supports contextual error ownership', async () => {

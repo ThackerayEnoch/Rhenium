@@ -77,6 +77,8 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
     Boolean(account.value && (isStaff.value || contest().is_registered)),
   );
 
+  const visibilityOptions = { pauseWhenHidden: true, foregroundMinGapMs: 3000 } as const;
+
   const list = useContestResource<EnrichedClarificationThread[]>(
     computed(() =>
       canLoad.value
@@ -99,7 +101,11 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
       return rows.filter((row) => row.user_id === user && row.contest_id === id);
     },
     15000,
+    visibilityOptions,
   );
+
+  let notifiedDetailKey: string | undefined;
+  let lastDetailSignature: string | undefined;
 
   const detail = useContestResource<EnrichedClarificationDetail>(
     computed(() =>
@@ -108,18 +114,23 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
         : undefined,
     ),
     async () => {
+      const contestId = contest().id;
       const id = threadId.value;
       const user = account.value;
-      if (!id || !user || (!isStaff.value && !contest().is_registered)) return undefined;
-      const result = await getClarification(contest().id, id, client);
-      if (!isStaff.value && result.thread.user_id !== user) return undefined;
+      const staff = isStaff.value;
+      if (!id || !user || (!staff && !contest().is_registered)) return undefined;
+      const detailKey = `${contestId}:${staff ? 'staff' : 'user'}:${id}`;
+      const result = await getClarification(contestId, id, client);
+      if (disposed || account.value !== user || contest().id !== contestId) return undefined;
+      if (!staff && result.thread.user_id !== user) return undefined;
       // Opening a thread marks unread messages as read on the backend; sync local list unread count.
+      let hadUnread = false;
       const rows = list.data.value;
       if (rows) {
         const idx = rows.findIndex((row) => row.id === id);
         const target = idx >= 0 ? rows[idx] : undefined;
-        const hadUnread = target
-          ? isStaff.value
+        hadUnread = target
+          ? staff
             ? target.admin_unread_count > 0
             : target.user_unread_count > 0
           : false;
@@ -131,12 +142,25 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
             user_unread_count: result.thread.user_unread_count,
           };
           list.data.value = updated;
-          options.onActivity?.();
         }
+      }
+      const detailSignature = `${result.messages.length}:${result.messages.at(-1)?.id ?? ''}:${result.thread.last_message_at}`;
+      const sameThreadStillActive =
+        threadId.value === id &&
+        `${contest().id}:${isStaff.value ? 'staff' : 'user'}:${id}` === detailKey;
+      const isFirstReadForThread = notifiedDetailKey !== detailKey;
+      const detailChanged = !isFirstReadForThread && lastDetailSignature !== detailSignature;
+      if (sameThreadStillActive) {
+        notifiedDetailKey = detailKey;
+        lastDetailSignature = detailSignature;
+      }
+      if (isFirstReadForThread || hadUnread || detailChanged) {
+        options.onActivity?.();
       }
       return result;
     },
     10000,
+    visibilityOptions,
   );
 
   const lineup = useContestResource(
@@ -284,6 +308,14 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
     sendError.value = '';
   }
 
+  watch(
+    [() => contest().id, isStaff, account, threadId],
+    () => {
+      notifiedDetailKey = undefined;
+      lastDetailSignature = undefined;
+    },
+    { flush: 'sync' },
+  );
   watch([account, threadId, creating], resetComposer, { flush: 'sync' });
   watch(
     () => contest().id,
@@ -343,6 +375,9 @@ export function useClarifications(contest: () => Contest, options: UseClarificat
             },
             messages: [...current.messages, message],
           };
+          const detailKey = `${id}:${isStaff.value ? 'staff' : 'user'}:${existing}`;
+          notifiedDetailKey = detailKey;
+          lastDetailSignature = `${detail.data.value.messages.length}:${message.id}:${message.created_at}`;
         }
         if (content.value === draft.value) {
           content.value = '';

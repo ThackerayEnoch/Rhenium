@@ -228,6 +228,7 @@ it('shows clarifications tab for managers and lets staff view, reply, and close 
   fetchResponse.mockImplementation(async (request) => {
     const { pathname } = new URL(request.url, 'http://localhost');
     if (pathname === '/api/contests/7') return ok(contest);
+    if (pathname === '/api/contests/7/announcements') return ok([]);
     if (pathname === '/api/contests/7/problems') {
       return ok([{ problem_id: 201, display_seq: 0, title: '热身题' }]);
     }

@@ -6,6 +6,10 @@ const duplicateWindow = 500;
 const recentByService = new WeakMap<ReturnType<typeof useToast>, Map<string, number>>();
 export const toastGroupKey: InjectionKey<string> = Symbol('rhenium-toast-group');
 
+export function contestAlertToastGroup(baseGroup?: string) {
+  return baseGroup ? `${baseGroup}-contest-alert` : 'rhenium-contest-alert';
+}
+
 export function useToastGroup() {
   return inject(toastGroupKey, undefined);
 }

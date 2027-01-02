@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { MdEditor, MdPreview } from 'md-editor-v3';
 import 'md-editor-v3/lib/style.css';
 import 'md-editor-v3/lib/preview.css';
@@ -33,6 +33,7 @@ const { contestId, canManage = false } = defineProps<{
   contestId: number;
   canManage?: boolean;
 }>();
+const emit = defineEmits<{ loaded: [rows: ContestAnnouncement[]] }>();
 
 const client = useApiClient();
 const auth = useAuthSession();
@@ -47,15 +48,36 @@ const {
   authors,
 } = useContestAnnouncements(() => contestId);
 
+let disposed = false;
+
+function syncVisibleAnnouncements() {
+  if (disposed || failure.value || notifications.value === undefined) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  emit('loaded', notifications.value);
+}
+
+watch([notifications, failure], () => syncVisibleAnnouncements(), { immediate: true });
+
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    syncVisibleAnnouncements();
+  }
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+}
+
 registerIndexedMarkdownPreview('contest-announcement', renderContestMarkdown);
 const unregisterEditor = registerMarkdownPreview(
   'contest-announcement-editor',
   renderContestMarkdown,
 );
-let disposed = false;
 onScopeDispose(() => {
   disposed = true;
   unregisterEditor();
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }
 });
 
 const canPublish = computed(() => {
