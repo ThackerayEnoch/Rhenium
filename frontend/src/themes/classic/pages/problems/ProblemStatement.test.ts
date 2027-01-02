@@ -116,6 +116,15 @@ it('preserves ordered tag colors, renders the creator, and shows six bars withou
   expect(card?.parentElement?.classList.contains('fixed')).toBe(false);
   expect(page.firstElementChild?.classList.contains('max-w-[1440px]')).toBe(true);
   expect(page.firstElementChild?.classList.contains('mx-auto')).toBe(true);
+  expect(page.firstElementChild?.classList.contains('lg:grid-cols-[minmax(0,1fr)_23rem]')).toBe(
+    true,
+  );
+  expect(page.firstElementChild?.classList.contains('xl:grid-cols-[minmax(0,1fr)_26rem]')).toBe(
+    true,
+  );
+  expect(page.firstElementChild?.classList.contains('2xl:grid-cols-[minmax(0,1fr)_28rem]')).toBe(
+    true,
+  );
   expect(page.firstElementChild?.firstElementChild?.classList.contains('rounded-none')).toBe(true);
   expect(card?.classList.contains('!rounded-none')).toBe(true);
   await vi.waitFor(() => {
