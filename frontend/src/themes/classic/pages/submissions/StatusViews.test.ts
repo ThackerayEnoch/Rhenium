@@ -37,7 +37,12 @@ const submission: Submission = {
 let app: App | undefined;
 let root: HTMLElement | undefined;
 
-async function mountStatus(path: string, responses: Record<string, unknown>, contestId?: number) {
+async function mountStatus(
+  path: string,
+  responses: Record<string, unknown>,
+  contestId?: number,
+  options?: { contestTitle?: string; canExportSubmissions?: boolean },
+) {
   fetchResponse.mockImplementation(async (request) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (!(pathname in responses)) throw new Error(`Unexpected request: ${pathname}`);
@@ -72,7 +77,11 @@ async function mountStatus(path: string, responses: Record<string, unknown>, con
     render: () => [
       h(Toast, { position: 'top-center' }),
       path === '/submissions' || path.startsWith('/submissions?') || contestId !== undefined
-        ? h(StatusIndex, { contestId })
+        ? h(StatusIndex, {
+            contestId,
+            contestTitle: options?.contestTitle,
+            canExportSubmissions: options?.canExportSubmissions,
+          })
         : h(StatusDetail),
     ],
   })
@@ -450,4 +459,111 @@ it('retains problem_id and resets cursor when toggling mine on and off from page
     expect(router.currentRoute.value.query).toEqual({ problem_id: '2521' });
     expect(queries.at(-1)).toEqual({ problemId: '2521', cursor: null, mine: null });
   });
+});
+
+it('shows contest submission export buttons only when contestId and canExportSubmissions are set, and downloads with in-flight lock', async () => {
+  const globalPage = await mountStatus(
+    '/submissions',
+    {
+      '/api/submissions': { items: [], has_more: false },
+      '/api/languages': [],
+    },
+    undefined,
+    { canExportSubmissions: true },
+  );
+  await vi.waitFor(() => expect(globalPage.textContent).toContain('评测状态'));
+  expect(globalPage.textContent).not.toContain('导出所有 AC 提交');
+  expect(globalPage.textContent).not.toContain('导出全部提交');
+  app?.unmount();
+  root?.remove();
+
+  const hiddenContestPage = await mountStatus(
+    '/contests/2/submissions',
+    {
+      '/api/contests/2/problems': [],
+      '/api/submissions': { items: [], has_more: false },
+      '/api/languages': [],
+    },
+    2,
+    { contestTitle: '校赛', canExportSubmissions: false },
+  );
+  await vi.waitFor(() => expect(hiddenContestPage.textContent).toContain('评测状态'));
+  expect(hiddenContestPage.textContent).not.toContain('导出所有 AC 提交');
+  app?.unmount();
+  root?.remove();
+
+  let resolveExport!: (response: Response) => void;
+  const exportRequests: string[] = [];
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:status-export');
+  const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const downloads: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    downloads.push(this.download);
+  });
+
+  const page = await mountStatus(
+    '/contests/2/submissions',
+    {
+      '/api/contests/2/problems': [],
+      '/api/submissions': { items: [], has_more: false },
+      '/api/languages': [],
+    },
+    2,
+    { contestTitle: '校赛热身', canExportSubmissions: true },
+  );
+  fetchResponse.mockImplementation(async (request) => {
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/api/admin/contests/2/submissions/export') {
+      exportRequests.push(url.search);
+      return new Promise<Response>((resolve) => {
+        resolveExport = resolve;
+      });
+    }
+    if (url.pathname === '/api/contests/2/problems' || url.pathname === '/api/languages') {
+      return Response.json({ code: 'OK', message: 'success', trace_id: 'test', data: [] });
+    }
+    if (url.pathname === '/api/submissions') {
+      return Response.json({
+        code: 'OK',
+        message: 'success',
+        trace_id: 'test',
+        data: { items: [], has_more: false },
+      });
+    }
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  });
+
+  await vi.waitFor(() => expect(page.textContent).toContain('导出所有 AC 提交'));
+  const acBtn = [...page.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '导出所有 AC 提交',
+  );
+  const allBtn = [...page.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === '导出全部提交',
+  );
+  if (!acBtn || !allBtn) throw new Error('Missing export buttons');
+
+  acBtn.click();
+  await vi.waitFor(() => {
+    expect(acBtn.disabled).toBe(true);
+    expect(allBtn.disabled).toBe(true);
+  });
+  allBtn.click();
+  expect(exportRequests).toEqual(['?scope=ac']);
+
+  resolveExport(
+    new Response(new Blob(['zip-bytes'], { type: 'application/zip' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/zip' },
+    }),
+  );
+  await vi.waitFor(() => {
+    expect(acBtn.disabled).toBe(false);
+    expect(allBtn.disabled).toBe(false);
+  });
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  expect(downloads).toEqual(['比赛提交_校赛热身_仅AC.zip']);
+  await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:status-export'));
+  vi.restoreAllMocks();
 });

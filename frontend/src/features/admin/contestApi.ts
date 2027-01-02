@@ -9,6 +9,7 @@ export type AdminContestDetail = Schemas['AdminContestDetailDto'];
 export type ContestWrite = Schemas['SaveContestRequest'];
 export type ContestCreate = Schemas['CreateContestRequest'];
 export type ContestRosterUser = Schemas['ContestUserDto'];
+export type ContestSubmissionExportScope = Schemas['ContestSubmissionExportScope'];
 
 function required<T>(data: T | null | undefined): T {
   if (data == null) throw new Error('API response did not include data');
@@ -121,6 +122,25 @@ export async function getContestStudentStatistics(
       }),
     ),
   );
+}
+
+export async function exportContestSubmissions(
+  id: number,
+  scope: ContestSubmissionExportScope,
+  options: { signal?: AbortSignal; client?: ApiClient } = {},
+): Promise<Blob> {
+  const client = options.client ?? apiClient;
+  const result = await client.GET('/api/admin/contests/{id}/submissions/export', {
+    params: { path: { id }, query: { scope } },
+    parseAs: 'blob',
+    cache: 'no-store',
+    signal: options.signal,
+  });
+  if (!result.response.ok) {
+    unwrap({ response: result.response, error: result.error });
+  }
+  if (result.data instanceof Blob) return result.data;
+  throw new Error('Missing contest submissions archive');
 }
 
 export async function uploadContestImage(file: File, client: ApiClient = apiClient) {

@@ -12,13 +12,19 @@ import ProgressSpinner from 'primevue/progressspinner';
 import Tag from 'primevue/tag';
 import { useApiClient } from '@/api/client';
 import { useAdminContestStatistics } from '@/features/admin/contestStatistics';
+import { useAuthSession } from '@/features/auth/injection';
 import { getContest, type Contest } from '@/features/contests/api';
+import {
+  canExportContestSubmissions,
+  useContestSubmissionExport,
+} from '@/features/contests/submissionExport';
 import { positiveId } from '@/features/submissions/progress';
 import { layoutConfig } from '@/themes/classic/layout/layout';
 import { formatDate, sequenceLabel } from '@/themes/classic/pages/contests/presentation';
 
 const route = useRoute();
 const client = useApiClient();
+const auth = useAuthSession();
 const contestId = computed(() => positiveId(route.params.contestId));
 const { statistics, students, canViewStudents, page, pageSize, setStudentPage } =
   useAdminContestStatistics(contestId);
@@ -49,6 +55,13 @@ const data = computed(() => statistics.data.value);
 const studentPage = computed(() => students.data.value);
 const trend = computed(() => data.value?.trend ?? []);
 const showVerdictBreakdown = ref(false);
+const canExportSubmissions = computed(() =>
+  canExportContestSubmissions(auth.state.user, canViewStudents.value),
+);
+const { exporting, exportingScope, exportScope } = useContestSubmissionExport(
+  () => contestId.value,
+  () => contestMeta.value?.title,
+);
 
 const problems = computed(() =>
   (data.value?.problems ?? []).map((problem) => ({
@@ -348,6 +361,30 @@ function refreshAll() {
           <i class="pi pi-pencil text-xs" aria-hidden="true" />
           <span>编辑比赛</span>
         </RouterLink>
+        <Button
+          v-if="contestId !== undefined && canExportSubmissions"
+          type="button"
+          label="导出所有 AC 提交"
+          icon="pi pi-download"
+          severity="secondary"
+          outlined
+          size="small"
+          :loading="exportingScope === 'ac'"
+          :disabled="exporting"
+          @click="exportScope('ac')"
+        />
+        <Button
+          v-if="contestId !== undefined && canExportSubmissions"
+          type="button"
+          label="导出全部提交"
+          icon="pi pi-download"
+          severity="secondary"
+          outlined
+          size="small"
+          :loading="exportingScope === 'all'"
+          :disabled="exporting"
+          @click="exportScope('all')"
+        />
         <Button
           type="button"
           label="刷新统计"

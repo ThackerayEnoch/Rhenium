@@ -1,6 +1,30 @@
 use rhenium_core::{PageData, ProblemId, SubmissionId, UserId, UtcDateTime};
 use serde::{Deserialize, Serialize};
+use utoipa::IntoParams;
 use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ContestSubmissionExportScope {
+    Ac,
+    All,
+}
+
+impl ContestSubmissionExportScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ac => "ac",
+            Self::All => "all",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct ContestSubmissionExportQuery {
+    pub scope: ContestSubmissionExportScope,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, sqlx::FromRow)]
 pub struct RankProblemDto {

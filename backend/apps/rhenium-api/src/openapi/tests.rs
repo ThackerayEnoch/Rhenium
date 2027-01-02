@@ -28,7 +28,7 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
             }
         }
     }
-    assert_eq!(operation_counts.values().sum::<usize>(), 124);
+    assert_eq!(operation_counts.values().sum::<usize>(), 125);
     assert_eq!(monitor_ids.len(), 8);
     for id in monitor_ids {
         assert_eq!(operation_counts[id], 1, "monitor operationId {id} collides");
@@ -50,6 +50,27 @@ fn operation_ids_are_unique_and_protected_operations_keep_their_ids() {
         assert_eq!(operation["security"], protected, "POST {path}");
         assert_eq!(operation_counts[id], 1, "operationId {id} collides");
     }
+    let export = &document["paths"]["/api/admin/contests/{id}/submissions/export"]["get"];
+    assert_eq!(export["operationId"], "export_contest_submissions");
+    assert_eq!(export["security"], protected);
+    assert!(export["parameters"].as_array().is_some_and(|parameters| {
+        parameters
+            .iter()
+            .any(|parameter| parameter["name"] == "scope")
+    }));
+    assert!(export["responses"]["200"]["content"]["application/zip"].is_object());
+    for header in [
+        "Content-Disposition",
+        "Cache-Control",
+        "X-Content-Type-Options",
+    ] {
+        assert!(export["responses"]["200"]["headers"][header].is_object());
+    }
+    assert!(export["responses"]["400"].is_object());
+    assert!(export["responses"]["401"].is_object());
+    assert!(export["responses"]["403"].is_object());
+    assert!(export["responses"]["404"].is_object());
+    assert!(export["responses"]["429"].is_object());
 }
 
 #[test]
@@ -115,8 +136,8 @@ fn security_schemes_and_operation_requirements_are_declared() {
         .values()
         .map(|path| path.as_object().unwrap().len())
         .sum();
-    assert_eq!(paths.len(), 103);
-    assert_eq!(operation_count, 124);
+    assert_eq!(paths.len(), 104);
+    assert_eq!(operation_count, 125);
     let list = &paths["/api/admin/ip-strategies"]["get"];
     assert_eq!(list["security"], protected);
     assert_eq!(list["operationId"], "list_ip_strategies");

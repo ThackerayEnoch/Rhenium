@@ -5,9 +5,11 @@ import Badge from 'primevue/badge';
 import Button from 'primevue/button';
 import ProgressSpinner from 'primevue/progressspinner';
 import { useNotify } from '@/shared/notify';
+import { useAuthSession } from '@/features/auth/injection';
 import { type ContestLineupEntry } from '@/features/contests/api';
 import { useContestAlerts } from '@/features/contests/alerts';
 import { useContest } from '@/features/contests/contest';
+import { canExportContestSubmissions } from '@/features/contests/submissionExport';
 import { positiveId } from '@/features/submissions/progress';
 import { useContestStatistics } from '@/features/problems/statistics';
 import AccessDenied from '../../components/AccessDenied.vue';
@@ -24,6 +26,7 @@ import { accessLabel, formatContestTime, sequenceLabel } from './presentation';
 
 const route = useRoute();
 const notify = useNotify();
+const auth = useAuthSession();
 const {
   data: homework,
   id,
@@ -79,6 +82,9 @@ watch(statisticsContestId, () => (inspectedProblem.value = undefined), { flush: 
 const problemStatistics = useContestStatistics(() => statisticsContestId.value);
 const inspectedStatistics = computed(() =>
   problemStatistics.value?.find((row) => row.problem_id === inspectedProblem.value?.problem_id),
+);
+const canExportSubmissions = computed(() =>
+  canExportContestSubmissions(auth.state.user, homework.value?.can_manage),
 );
 async function handleJoin() {
   if (await join()) notify.success('提示', '加入比赛成功');
@@ -384,6 +390,8 @@ async function handleJoin() {
               v-else-if="selectedTab === 'submissions'"
               :key="homework.id"
               :contest-id="homework.id"
+              :contest-title="homework.title"
+              :can-export-submissions="canExportSubmissions"
             />
             <NotificationComponent
               v-else-if="selectedTab === 'notifications'"

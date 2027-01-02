@@ -20,6 +20,8 @@ time.workspace = true
 uuid.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+zip.workspace = true
+futures-lite.workspace = true
 
 [dev-dependencies]
 tower.workspace = true

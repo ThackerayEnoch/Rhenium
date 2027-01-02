@@ -11,6 +11,7 @@ import Paginator from 'primevue/paginator';
 import Tag from 'primevue/tag';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { useNotify } from '@/shared/notify';
+import { useContestSubmissionExport } from '@/features/contests/submissionExport';
 import { useSubmissionCatalog, useSubmissionLanguages } from '@/features/submissions/catalog';
 import type { Submission } from '@/features/submissions/api';
 import { formatLanguageName } from '@/features/submissions/languageDisplay';
@@ -24,8 +25,16 @@ import {
   statusMap,
 } from './presentation';
 
-const { contestId } = defineProps<{ contestId?: number }>();
+const { contestId, contestTitle, canExportSubmissions } = defineProps<{
+  contestId?: number;
+  contestTitle?: string;
+  canExportSubmissions?: boolean;
+}>();
 const notify = useNotify();
+const { exporting, exportingScope, exportScope } = useContestSubmissionExport(
+  () => contestId,
+  () => contestTitle,
+);
 
 const {
   rows,
@@ -196,6 +205,30 @@ const pageReport = computed(() => {
                   @update:model-value="setMine"
                 />
               </div>
+              <Button
+                v-if="contestId !== undefined && canExportSubmissions"
+                type="button"
+                label="导出所有 AC 提交"
+                icon="pi pi-download"
+                severity="secondary"
+                outlined
+                size="small"
+                :loading="exportingScope === 'ac'"
+                :disabled="exporting"
+                @click="exportScope('ac')"
+              />
+              <Button
+                v-if="contestId !== undefined && canExportSubmissions"
+                type="button"
+                label="导出全部提交"
+                icon="pi pi-download"
+                severity="secondary"
+                outlined
+                size="small"
+                :loading="exportingScope === 'all'"
+                :disabled="exporting"
+                @click="exportScope('all')"
+              />
               <Button
                 icon="pi pi-refresh"
                 severity="secondary"

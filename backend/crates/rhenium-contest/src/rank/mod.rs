@@ -1,4 +1,5 @@
 mod dto;
+pub mod export;
 mod scoreboard;
 mod service;
 mod statistics;
@@ -38,6 +39,10 @@ where
             .route(
                 "/contests/{id}/statistics/students",
                 get(student_statistics),
+            )
+            .route(
+                "/contests/{id}/submissions/export",
+                get(export::export_submissions),
             ),
     )
 }

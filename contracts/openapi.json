@@ -808,6 +808,91 @@
         ]
       }
     },
+    "/api/admin/contests/{id}/submissions/export": {
+      "get": {
+        "tags": [
+          "contest"
+        ],
+        "operationId": "export_contest_submissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestId"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContestSubmissionExportScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ZIP archive",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "private, no-store"
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "nosniff"
+              }
+            },
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scope or export exceeds limits"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Contest management permission required"
+          },
+          "404": {
+            "description": "Contest not found"
+          },
+          "429": {
+            "description": "Export capacity is full"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          },
+          {
+            "cookie_auth": []
+          }
+        ]
+      }
+    },
     "/api/admin/ip-strategies": {
       "get": {
         "tags": [
@@ -13882,6 +13967,13 @@
               }
             }
           }
+        ]
+      },
+      "ContestSubmissionExportScope": {
+        "type": "string",
+        "enum": [
+          "ac",
+          "all"
         ]
       },
       "ContestTrendBucketDto": {

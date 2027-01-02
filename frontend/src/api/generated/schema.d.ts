@@ -196,6 +196,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/admin/contests/{id}/submissions/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['export_contest_submissions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/admin/ip-strategies': {
     parameters: {
       query?: never;
@@ -3486,6 +3502,8 @@ export interface components {
       /** Format: int64 */
       problem_count: number;
     };
+    /** @enum {string} */
+    ContestSubmissionExportScope: 'ac' | 'all';
     ContestTrendBucketDto: {
       /** @description Exclusive except for the final bucket, which includes the contest end. */
       end_at: components['schemas']['UtcDateTime'];
@@ -5138,6 +5156,70 @@ export interface operations {
       };
       /** @description Contest not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  export_contest_submissions: {
+    parameters: {
+      query: {
+        scope: components['schemas']['ContestSubmissionExportScope'];
+      };
+      header?: never;
+      path: {
+        id: components['schemas']['ContestId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description ZIP archive */
+      200: {
+        headers: {
+          /** @description private, no-store */
+          'Cache-Control'?: string;
+          'Content-Disposition'?: string;
+          /** @description nosniff */
+          'X-Content-Type-Options'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': number[];
+        };
+      };
+      /** @description Invalid scope or export exceeds limits */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest management permission required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Contest not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Export capacity is full */
+      429: {
         headers: {
           [name: string]: unknown;
         };
