@@ -6,14 +6,15 @@ use axum::{
     Extension, Json, Router, ServiceExt,
 };
 use rhenium_auth::{
-    perm, AuthSession, LoginGuard, LoginGuardConfig, PasswordPolicyConfig, SessionStore,
+    perm, verify_password, AuthSession, LoginGuard, LoginGuardConfig, PasswordPolicyConfig,
+    SessionStore, VerifyOutcome,
 };
 use rhenium_core::{InternalErrorDiagnostic, RequestContext, UserId};
 use rhenium_infra::cache::CacheClient;
 use rhenium_user::admin::{self, dto::BatchImportUsersRequest, import::FixedInitialPassword};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -231,7 +232,7 @@ async fn parallel_import_hashes_have_distinct_salts_and_authenticate_each_row(
             .map(|index| {
                 let username = format!("{}_{}", mode.to_ascii_lowercase(), index);
                 let password = if mode == "MANUAL_PER_ROW" {
-                    format!("ManualPass{index}")
+                    ["weak", "123456", " 密码 123 ", "123456"][index].to_owned()
                 } else {
                     random_fixture()
                 };
@@ -259,14 +260,17 @@ async fn parallel_import_hashes_have_distinct_salts_and_authenticate_each_row(
             assert!(item["generated_password"].is_null());
         }
     }
-    let hashes: Vec<String> =
-        sqlx::query_scalar("SELECT password_hash FROM user_account WHERE id <> $1")
-            .bind(actor.user_id)
-            .fetch_all(&pool)
-            .await?;
+    let hashes: HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
+        "SELECT username, password_hash FROM user_account WHERE id <> $1",
+    )
+    .bind(actor.user_id)
+    .fetch_all(&pool)
+    .await?
+    .into_iter()
+    .collect();
     let mut salts = HashSet::new();
     assert_eq!(hashes.len(), logins.len());
-    for hash in &hashes {
+    for hash in hashes.values() {
         assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
         assert!(salts.insert(hash.split('$').nth(4).ok_or("missing salt")?));
     }
@@ -277,6 +281,11 @@ async fn parallel_import_hashes_have_distinct_salts_and_authenticate_each_row(
         ..Default::default()
     })?;
     for (username, password, restricted) in logins {
+        let hash = hashes.get(&username).ok_or("missing password hash")?;
+        assert!(matches!(
+            verify_password(password.clone(), hash.clone()).await?,
+            VerifyOutcome::Verified
+        ));
         let response = rhenium_user::auth::login(
             AxumState(pool.clone()),
             AxumState(sessions.clone()),
@@ -303,6 +312,51 @@ async fn parallel_import_hashes_have_distinct_salts_and_authenticate_each_row(
                 .unwrap_or(false),
             restricted
         );
+    }
+    Ok(())
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+#[ignore = "requires disposable PostgreSQL via DATABASE_URL"]
+async fn invalid_manual_password_rejects_all_rows_without_side_effects(pool: PgPool) -> TestResult {
+    let (router, actor) = fixture(pool.clone(), FixedInitialPassword::default()).await?;
+    let before = effects(&pool).await?;
+    let oversized = "密".repeat(129);
+    for (password, batch_password) in [
+        (None, None),
+        (Some("   "), None),
+        (Some("invalid\nvalue"), None),
+        (Some(oversized.as_str()), None),
+        (Some("reset"), None),
+        (Some(" reset "), None),
+        (Some("weak"), Some("fixtureBatch23")),
+    ] {
+        let mut data = json!({
+            "initial_password_mode": "MANUAL_PER_ROW",
+            "items": [
+                {"username": "manual_valid", "password": "密码123"},
+                {"username": "manual_invalid", "password": password},
+            ],
+        });
+        if let Some(batch_password) = batch_password {
+            data["initial_password"] = json!(batch_password);
+        }
+        let (status, body) = submit(router.clone(), &actor, data).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "VALIDATION_FAILED");
+        let body = body.to_string();
+        for secret in [
+            "密码123",
+            "weak",
+            "fixtureBatch23",
+            "invalid\nvalue",
+            &oversized,
+        ] {
+            let encoded = json!(secret).to_string();
+            assert!(!body.contains(&encoded[1..encoded.len() - 1]));
+        }
+        assert!(!body.contains("\"password_hash\""));
+        assert_eq!(effects(&pool).await?, before);
     }
     Ok(())
 }
@@ -515,6 +569,19 @@ async fn validation_concurrency_and_permission_loss_are_atomic(pool: PgPool) -> 
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], code);
     }
+    let before = effects(&pool).await?;
+    for data in [
+        json!({"initial_password_mode":"CUSTOM_UNIFORM","initial_password":"weak","items":[{"username":"fixture_one"}]}),
+        json!({"initial_password_mode":"RANDOM_ALPHANUMERIC_10","items":[{"username":"fixture_one","password":"AbCdEfGhJK"}]}),
+        json!({"items":[{"username":"fixture_one","password":"weak"}]}),
+    ] {
+        let (status, body) = submit(router.clone(), &actor, data).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "VALIDATION_FAILED");
+        assert!(!body.to_string().contains("weak"));
+        assert!(!body.to_string().contains("AbCdEfGhJK"));
+    }
+    assert_eq!(effects(&pool).await?, before);
     let five_hundred: Vec<_> = (0..500).map(|index| json!({
         "username": format!("fixture_{index:03}"),"email":"duplicate@example.invalid","password":random_fixture(),
     })).collect();

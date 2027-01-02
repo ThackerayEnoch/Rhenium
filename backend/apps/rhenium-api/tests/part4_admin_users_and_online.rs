@@ -21,8 +21,8 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const FIXED: &str = "FixtureOwner83";
 const ORIGINAL: &str = "FixtureOriginal26!";
 const CHANGED: &str = "FixtureChanged52!";
-const MANUAL_A: &str = "FixtureManualA47!";
-const MANUAL_B: &str = "FixtureManualB68!";
+const MANUAL_A: &str = "weak";
+const MANUAL_B: &str = " 密码 123 ";
 const ONLINE: &str = "/api/admin/online-users";
 const IMPORT: &str = "/api/admin/users/import";
 const DEFAULT_PASSWORD: &str = "/api/admin/users/default-password";
@@ -118,9 +118,10 @@ async fn request(
 
 fn assert_no_credentials(response: &Value, passwords: &[&str]) {
     let response = response.to_string();
-    assert!(passwords
-        .iter()
-        .all(|password| !response.contains(password)));
+    for password in passwords {
+        let encoded = json!(password).to_string();
+        assert!(!response.contains(&encoded[1..encoded.len() - 1]));
+    }
     assert!(!response.contains("\"password_hash\""));
 }
 
@@ -327,19 +328,33 @@ async fn verify_reset(
 }
 
 async fn verify_manual_import(state: &State, router: &Router, owner: &str) -> TestResult {
-    for invalid in [
-        json!({"username": "part4_manual_b"}),
-        json!({"username": "part4_manual_b", "password": "   "}),
-        json!({"username": "part4_manual_b", "password": "weak"}),
-        json!({"username": "part4_manual_b", "password": "reset"}),
-        json!({"username": "part4_manual_b", "password": MANUAL_B}),
+    let oversized = "密".repeat(129);
+    let control = "fixture\tinvalid";
+    let reserved_message = "密码不能使用保留值 reset";
+    for (password, batch_password, message) in [
+        (None, None, "手动初始密码缺失"),
+        (Some("   "), None, "手动初始密码缺失"),
+        (Some(control), None, "手动初始密码不能包含控制字符"),
+        (
+            Some(oversized.as_str()),
+            None,
+            "手动初始密码长度不能超过 128 个字符",
+        ),
+        (Some("reset"), None, reserved_message),
+        (Some("RESET"), None, reserved_message),
+        (Some(" reset "), None, reserved_message),
+        (Some(MANUAL_B), Some(FIXED), "初始化方式和密码字段不匹配"),
     ] {
+        let mut row = json!({"username": "part4_manual_b"});
+        if let Some(password) = password {
+            row["password"] = json!(password);
+        }
         let mut data = json!({
             "initial_password_mode": "MANUAL_PER_ROW",
-            "items": [{"username": "part4_manual_a", "password": MANUAL_A}, invalid],
+            "items": [{"username": "part4_manual_a", "password": MANUAL_A}, row],
         });
-        if data["items"][1]["password"] == MANUAL_B {
-            data["initial_password"] = json!(FIXED);
+        if let Some(batch_password) = batch_password {
+            data["initial_password"] = json!(batch_password);
         }
         let (response, _) = request(
             router,
@@ -351,7 +366,13 @@ async fn verify_manual_import(state: &State, router: &Router, owner: &str) -> Te
         )
         .await?;
         assert_eq!(response["code"], json!(ErrorCode::ValidationFailed));
-        assert_no_credentials(&response, &[MANUAL_A, MANUAL_B, FIXED, "weak", "reset"]);
+        assert_eq!(response["message"], message);
+        assert_no_credentials(
+            &response,
+            &[
+                MANUAL_A, MANUAL_B, FIXED, control, &oversized, "   ", "RESET", " reset ",
+            ],
+        );
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM user_account WHERE username IN ('part4_manual_a', 'part4_manual_b')",
         ).fetch_one(&state.pool).await?;
@@ -365,7 +386,7 @@ async fn verify_manual_import(state: &State, router: &Router, owner: &str) -> Te
         json!({
             "initial_password_mode": "MANUAL_PER_ROW",
             "items": [
-                {"username": "part4_manual_a", "password": MANUAL_A},
+                {"username": "part4_manual_a", "password": MANUAL_A, "need_change_password": true},
                 {"username": "part4_manual_b", "password": MANUAL_B, "need_change_password": false},
             ]
         }),
@@ -402,6 +423,36 @@ async fn verify_manual_import(state: &State, router: &Router, owner: &str) -> Te
             .fetch_one(&state.pool)
             .await?;
     assert_no_credentials(&audit, &[MANUAL_A, MANUAL_B]);
+
+    let (manual, manual_cookie) = login(router, "part4_manual_a", MANUAL_A).await?;
+    assert_eq!(manual["username"], "part4_manual_a");
+    assert_ne!(manual["first_password_required"], true);
+    let (initialized, _) = login(router, "part4_manual_b", MANUAL_B).await?;
+    assert_eq!(initialized["username"], "part4_manual_b");
+    assert_ne!(initialized["first_password_required"], true);
+
+    let (rejected, _) = request(
+        router,
+        Method::PUT,
+        FIRST_CHANGE,
+        Some(&manual_cookie),
+        json!({"new_password": MANUAL_B}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await?;
+    assert_eq!(rejected["code"], json!(ErrorCode::ValidationFailed));
+    assert_no_credentials(&rejected, &[MANUAL_A, MANUAL_B]);
+    let (changed, _) = request(
+        router,
+        Method::PUT,
+        FIRST_CHANGE,
+        Some(&manual_cookie),
+        json!({"new_password": CHANGED}),
+        StatusCode::OK,
+    )
+    .await?;
+    assert_no_credentials(&changed, &[MANUAL_A, MANUAL_B, CHANGED]);
+    login(router, "part4_manual_a", CHANGED).await?;
     Ok(())
 }
 
@@ -505,6 +556,6 @@ async fn part4_admin_users_and_online() -> TestResult {
     let (_, owner) = login(&router, "part4_owner", ORIGINAL).await?;
     let (_, admin) = login(&router, "part4_admin", ORIGINAL).await?;
     let ordinary = verify_reset(&state, &router, &owner, &admin, owner_id).await?;
-    verify_manual_import(&state, &router, &owner).await?;
-    verify_online(&state, &router, &owner, &ordinary).await
+    verify_online(&state, &router, &owner, &ordinary).await?;
+    verify_manual_import(&state, &router, &owner).await
 }

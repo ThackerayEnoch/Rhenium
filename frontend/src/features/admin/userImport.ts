@@ -12,11 +12,12 @@ import {
   useBulkUserResult,
 } from './bulkUserResult';
 import { randomInitialPassword, type BulkMode } from './bulkUserSettings';
-import { useAdminAction, useAdminActor } from './requests';
+import { useAdminAction, useAdminActor, useAdminError } from './requests';
 
 export const spreadsheetLimit = 5 * 1024 * 1024;
 export const maxBatchUsers = 2000;
 export const importChunkSize = 100;
+export const maxManualPasswordChars = 128;
 
 export type DraftUser = Omit<UserImport['items'][number], 'password'>;
 export type PreviewUser = DraftUser & { id: number };
@@ -212,6 +213,29 @@ export async function parseUserWorkbook(file: File): Promise<DraftUser[]> {
   });
 }
 
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
+}
+
+/**
+ * Matches backend `validate_manual_password`: trimmed non-empty, <= 128 Unicode scalar values,
+ * no C0/DEL/C1 control characters, and excluding case-insensitive trimmed reserved value `reset`.
+ * Never echoes the submitted password in returned messages.
+ */
+export function validateManualPassword(password: string): string | null {
+  if (!password.trim()) return '缺少密码';
+  if (hasControlCharacter(password)) return '密码不能包含控制字符';
+  if (Array.from(password).length > maxManualPasswordChars) {
+    return `密码长度不能超过 ${maxManualPasswordChars} 个字符`;
+  }
+  if (password.trim().toLowerCase() === 'reset') return '密码不能使用保留值 reset';
+  return null;
+}
+
 function splitGeneratorColumn(value: string) {
   return value.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n');
 }
@@ -236,7 +260,10 @@ export function parseGeneratorLines(
       if (nickname || password.trim()) throw new Error(`第 ${id} 行缺少用户名。`);
       continue;
     }
-    if (passwords !== undefined && !password.trim()) throw new Error(`第 ${id} 行缺少密码。`);
+    if (passwords !== undefined) {
+      const passwordError = validateManualPassword(password);
+      if (passwordError) throw new Error(`第 ${id} 行${passwordError}。`);
+    }
     if (rows.length === maxBatchUsers)
       throw new Error(`第 ${id} 行超过每批 ${maxBatchUsers} 个账号的上限。`);
     rows.push({ id, username, nickname });
@@ -273,8 +300,25 @@ export function useUserImport() {
   const runState = ref<ChunkRunState>(emptyRunState());
 
   const notify = useNotify();
+  const formatAdminError = useAdminError();
   const { busy, error, run } = useAdminAction({ notifyError: false });
   const { user, permits } = useAdminActor();
+
+  function describeImportError(reason: unknown, fallback: string): string {
+    if (isAuthHandled(reason)) return '';
+    if (reason instanceof ApiError) {
+      if (reason.status === 401) return formatAdminError(reason);
+      if (reason.status >= 400 && reason.status < 500) {
+        if (reason.serverMessage) return reason.serverMessage;
+        if (reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE') {
+          return '固定初始密码模式不可用，请选择其他方式。';
+        }
+        return formatAdminError(reason) || `HTTP ${reason.status}`;
+      }
+      return reason.message || fallback;
+    }
+    return fallback;
+  }
 
   let revision = 0;
   let activeRunRevision = 0;
@@ -1065,8 +1109,8 @@ export function useUserImport() {
       return true;
     } catch (reason) {
       if (isAuthHandled(reason)) return false;
-      if (isCheckAlive()) {
-        const msg = reason instanceof Error ? reason.message : '冲突预检失败，请稍后重试。';
+      const msg = describeImportError(reason, '冲突预检失败，请稍后重试。');
+      if (isCheckAlive() && msg) {
         error.value = msg;
         notify.error(msg);
       }
@@ -1358,7 +1402,11 @@ export function useUserImport() {
               completedChunks: chunkIndex + 1,
             };
           } catch (chunkReason) {
-            if (!isRunAlive()) return;
+            if (!isRunAlive() || isAuthHandled(chunkReason)) return;
+            if (chunkReason instanceof ApiError && chunkReason.status === 401) {
+              formatAdminError(chunkReason);
+              return;
+            }
             if (
               chunkReason instanceof ApiError &&
               chunkReason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE'
@@ -1376,7 +1424,7 @@ export function useUserImport() {
               if (end < frozenRows.length) markRange(end, frozenRows.length, 'unsubmitted');
               recountStatuses();
               halted = true;
-              const detail = chunkReason.message || `HTTP ${chunkReason.status}`;
+              const detail = describeImportError(chunkReason, `HTTP ${chunkReason.status}`);
               runState.value = {
                 ...runState.value,
                 active: false,
@@ -1434,15 +1482,6 @@ export function useUserImport() {
         }
         if (reason instanceof ApiError && reason.code === 'INITIAL_PASSWORD_MODE_UNAVAILABLE') {
           unavailable.value = true;
-        }
-        if (reason instanceof ApiError) {
-          throw new ApiError(
-            reason.status,
-            reason.code,
-            reason.traceId,
-            reason.message,
-            reason.authHandled,
-          );
         }
         throw reason;
       } finally {
@@ -1509,8 +1548,11 @@ export function useUserImport() {
     for (let index = 0; index < targets.length; index += 1) {
       const target = targets[index];
       const password = lines[index] ?? '';
-      if (!target || !password.trim()) {
-        notify.error(`第 ${index + 1} 行（${target?.username ?? ''}）缺少密码。`);
+      const passwordError = validateManualPassword(password);
+      if (!target || passwordError) {
+        notify.error(
+          `第 ${index + 1} 行（${target?.username ?? ''}）${passwordError ?? '缺少密码'}。`,
+        );
         return false;
       }
       bound.set(target.id, password);

@@ -366,7 +366,7 @@ function submitManualRetry() {
           正在分片导入：第 {{ runState.currentChunk }} / {{ runState.totalChunks }} 片 · 已创建
           {{ runState.createdCount }} / {{ runState.totalRows }} 人
         </span>
-        <span v-else class="font-medium text-red-700 dark:text-red-300">
+        <span v-else role="alert" class="font-medium text-red-700 dark:text-red-300">
           {{ runState.haltReason }}
         </span>
         <div class="flex flex-wrap items-center gap-2 text-xs">

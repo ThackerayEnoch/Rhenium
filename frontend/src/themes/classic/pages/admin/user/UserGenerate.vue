@@ -179,7 +179,8 @@ function handleApplyPaste() {
       <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
         <span class="text-xs text-muted-color">
           <template v-if="mode === 'MANUAL_PER_ROW'">
-            按 1 开始的原始行号严格对齐用户名与密码；载入预览后密码输入框会自动清空。
+            按 1 开始的原始行号严格对齐用户名与密码；手动密码不校验强密码复杂度（仅要求非空、不超过
+            128 字符、不含控制字符且不可为 reset），载入预览后密码输入框会自动清空。
           </template>
           <template v-else>
             粘贴或修改昵称时保留已有行的随机密码；点击「应用到预览表」可校验空行与对齐错误。

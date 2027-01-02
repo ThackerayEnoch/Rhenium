@@ -62,8 +62,9 @@ async function mountImport() {
     .use(PrimeVue)
     .use(ToastService)
     .provide(authSessionKey, auth);
+  const notice = vi.spyOn(app.config.globalProperties.$toast, 'add');
   app.mount(root);
-  return { page: root, router, auth };
+  return { page: root, router, auth, notice };
 }
 
 function button(label: string, container: ParentNode = document) {
@@ -432,4 +433,48 @@ it('flags cross-workbook internal duplicates blocking export, and invalidates pr
   expect(page.querySelectorAll('tbody tr')).toHaveLength(0);
   expect(button('确认导入', page).disabled).toBe(true);
   expect(fetchResponse).not.toHaveBeenCalled();
+});
+
+it('surfaces backend 4xx validation message (e.g. CUSTOM_UNIFORM password policy) in toast and halted alert banner', async () => {
+  fetchResponse.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/admin/users/import/check') return emptyPreflight();
+    if (path === '/api/admin/users/import') {
+      return Response.json(
+        {
+          code: 'VALIDATION_FAILED',
+          message: '密码长度需为 8 至 64 位，且包含字母和数字',
+        },
+        { status: 400 },
+      );
+    }
+    throw new Error(`Unexpected path ${path}`);
+  });
+
+  const { page, notice } = await mountImport();
+  await choose('自定义统一密码');
+  await vi.waitFor(() => expect(page.querySelector('#import-uniform-password')).toBeTruthy());
+  fill('#import-uniform-password', 'weak1');
+  selectWorkbook(page, workbook('weak.xlsx', ['stu_wb_01']));
+  await expectPreview(page, ['stu_wb_01']);
+
+  notice.mockClear();
+  button('确认导入', page).click();
+  await vi.waitFor(() =>
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      '密码长度需为 8 至 64 位，且包含字母和数字',
+    ),
+  );
+  expect(page.querySelector('[role="alert"]')?.textContent).not.toContain('请求失败，请稍后重试');
+  expect(
+    notice.mock.calls.some(([payload]) => {
+      const toast = payload as { severity?: string; summary?: string; detail?: string };
+      return (
+        toast.severity === 'error' &&
+        `${toast.summary ?? ''}${toast.detail ?? ''}`.includes(
+          '密码长度需为 8 至 64 位，且包含字母和数字',
+        )
+      );
+    }),
+  ).toBe(true);
 });

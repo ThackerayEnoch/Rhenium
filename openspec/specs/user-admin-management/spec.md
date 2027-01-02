@@ -84,7 +84,7 @@ Define Rhenium's administrative user listing, provisioning, atomic batch import,
 - **THEN** the update rejects the conflicting input and the public profile preserves its existing fields and permissions
 
 ### Requirement: Batch initialization supports explicit uniform and random modes
-Authorized callers MUST be able to select a server-configured fixed value, a custom uniform value, a browser-generated 10-character random alphanumeric value per row, or an explicit per-row manual password (`MANUAL_PER_ROW`). The API MUST independently validate combinations and the effective password policy, and explicit modes MUST exclude credential values from responses. `ADMIN_BATCH_FIXED_INITIAL_PASSWORD` MUST pass the standard password policy.
+Authorized callers MUST be able to select a server-configured fixed value, custom uniform value, browser-generated 10-character random value per row, or per-row manual password (`MANUAL_PER_ROW`). Non-manual modes and `ADMIN_BATCH_FIXED_INITIAL_PASSWORD` MUST satisfy the strong password policy; `MANUAL_PER_ROW` MUST satisfy technical guardrails only. Explicit modes MUST exclude credentials from responses.
 
 #### Scenario: Custom uniform initialization passes validation
 - **WHEN** an authorized caller submits the custom mode with a valid batch value and no per-row password
@@ -102,13 +102,14 @@ Authorized callers MUST be able to select a server-configured fixed value, a cus
 - **AND** the API returns the confirmed account identities without returning any submitted value
 
 #### Scenario: Per-row manual initialization validates every password without returning credentials
-- **WHEN** an authorized caller submits `MANUAL_PER_ROW` with no batch `initial_password` and an explicit strong password on every row
-- **THEN** each account stores an Argon2id hash of its row password, honors effective `need_change_password`, and returns `generated_password = null`
-- **AND** if any row omits a password, supplies a weak or reserved value, or sets batch `initial_password`, the API rejects the entire batch with HTTP 400 `ValidationFailed` without creating accounts or echoing credentials
+- **WHEN** an authorized caller submits `MANUAL_PER_ROW` with no batch `initial_password` and a per-row password that is non-empty after trimming whitespace, at most 128 Unicode characters, contains no control characters, and is not the case-insensitive trimmed reserved value `reset` (including short, numeric-only, letter-only, space-containing, or non-ASCII values that do not satisfy the strong password policy)
+- **THEN** each account stores an Argon2id hash of the exact submitted row password, honors effective `need_change_password` without forcing server-restricted first-change mode, allows subsequent login with that password, and returns `generated_password = null`
+- **AND** if `need_change_password` is enabled for a created account, its first-login password change still enforces the configured strong password policy
+- **AND** if any row omits a password, supplies a blank/whitespace-only password, contains any control character, exceeds 128 Unicode characters, matches case-insensitive trimmed `reset`, or sets batch `initial_password`, the API rejects the entire batch with HTTP 400 `ValidationFailed` and a safe non-empty error message without creating accounts or echoing credentials
 
 #### Scenario: A credential mode or format violates a restriction
-- **WHEN** a custom value is missing, an incompatible field is supplied, fixed mode opts out of first change, or random or custom input violates a format or policy requirement
-- **THEN** the API rejects the batch before creating any account with a safe error and without echoing any credential
+- **WHEN** a custom value is missing, an incompatible field is supplied, fixed mode opts out of first change, random or custom input violates a format or strong-policy requirement, or manual per-row input violates its technical guardrails
+- **THEN** the API rejects the batch before creating any account with a safe descriptive error message and without echoing any credential
 
 #### Scenario: Restricted fixed configuration is unavailable
 - **WHEN** fixed mode is requested and its server configuration is absent or fails the effective policy

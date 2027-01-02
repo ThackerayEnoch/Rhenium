@@ -86,10 +86,8 @@ impl BatchPasswords {
                     let value = item
                         .password
                         .as_deref()
-                        .filter(|value| !value.trim().is_empty())
                         .ok_or_else(|| validation_error("手动初始密码缺失"))?;
-                    validate_password(value, policy)
-                        .map_err(|_| validation_error("手动初始密码不符合密码策略"))?;
+                    validate_manual_password(value)?;
                 }
                 Ok(Self::Manual)
             }
@@ -122,6 +120,22 @@ impl BatchPasswords {
             (Self::Manual, None) => Err(validation_error("手动初始密码缺失")),
         }
     }
+}
+
+const MAX_MANUAL_PASSWORD_CHARS: usize = 128;
+
+fn validate_manual_password(value: &str) -> AppResult<()> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(validation_error("手动初始密码缺失"));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(validation_error("手动初始密码不能包含控制字符"));
+    }
+    if value.chars().count() > MAX_MANUAL_PASSWORD_CHARS {
+        return Err(validation_error("手动初始密码长度不能超过 128 个字符"));
+    }
+    reject_reserved_password(trimmed)
 }
 
 fn validate_password(value: &str, policy: PasswordPolicyConfig) -> AppResult<()> {
@@ -173,6 +187,71 @@ pub fn duplicate_username(usernames: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn manual_request(password: Option<&str>) -> BatchImportUsersRequest {
+        serde_json::from_value(serde_json::json!({
+            "initial_password_mode": "MANUAL_PER_ROW",
+            "items": [{"username": "manual_fixture", "password": password}],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn manual_passwords_accept_weak_values_and_preserve_the_submitted_text() {
+        let policy = PasswordPolicyConfig::default();
+        let boundary = "密".repeat(128);
+        for value in ["1", "123456", "weak", "pass word", " 密码123 ", &boundary] {
+            let mode = BatchPasswords::validate(
+                &manual_request(Some(value)),
+                FixedInitialPassword::default(),
+                policy,
+            )
+            .unwrap();
+            assert!(!mode.restricted());
+            let (password, generated) = mode.for_row(Some(value.to_owned()), policy).unwrap();
+            assert_eq!(password, value);
+            assert!(generated.is_none());
+        }
+    }
+
+    #[test]
+    fn manual_passwords_reject_invalid_values_with_fixed_messages() {
+        let oversized = "密".repeat(129);
+        for (value, expected) in [
+            (None, "手动初始密码缺失"),
+            (Some(""), "手动初始密码缺失"),
+            (Some("   "), "手动初始密码缺失"),
+            (Some("invalid\0value"), "手动初始密码不能包含控制字符"),
+            (Some("invalid\tvalue"), "手动初始密码不能包含控制字符"),
+            (Some("invalid\nvalue"), "手动初始密码不能包含控制字符"),
+            (Some("invalid\u{7f}value"), "手动初始密码不能包含控制字符"),
+            (Some("invalid\u{85}value"), "手动初始密码不能包含控制字符"),
+            (
+                Some(oversized.as_str()),
+                "手动初始密码长度不能超过 128 个字符",
+            ),
+            (Some("reset"), "密码不能使用保留值 reset"),
+            (Some("RESET"), "密码不能使用保留值 reset"),
+            (Some(" reset "), "密码不能使用保留值 reset"),
+        ] {
+            let result = BatchPasswords::validate(
+                &manual_request(value),
+                FixedInitialPassword::default(),
+                PasswordPolicyConfig::default(),
+            );
+            assert!(
+                matches!(
+                    result,
+                    Err(AppError::Business {
+                        code: ErrorCode::ValidationFailed,
+                        message,
+                        ..
+                    }) if message == expected
+                ),
+                "expected {expected}"
+            );
+        }
+    }
 
     #[test]
     fn fixed_initial_password_accepts_alphanumeric_values() {

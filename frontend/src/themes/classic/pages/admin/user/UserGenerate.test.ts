@@ -1325,3 +1325,228 @@ it('warns clearly on DB conflicts without showing unconfirmed-network error when
   expect(importCalls[0]?.items[0]?.username).toBe('direct_002');
   expect(importCalls[0]?.items[0]?.password).toBe(firstCleanPassword);
 });
+
+it('allows simple MANUAL_PER_ROW passwords, enforces non-echoing guardrails on load and retry, and displays relaxed guidance', async () => {
+  const bodies: ImportRequest[] = [];
+  let attempt = 0;
+  fetchResponse.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/admin/users/import/check') return emptyPreflight();
+    if (path === '/api/admin/users/import') {
+      attempt += 1;
+      const body = (await request.json()) as ImportRequest;
+      bodies.push(body);
+      if (attempt === 1) {
+        return Response.json(
+          { code: 'VALIDATION_FAILED', message: '昵称须为 2 至 32 个字符且不含控制字符' },
+          { status: 400 },
+        );
+      }
+      return created({
+        created_count: body.items.length,
+        items: body.items.map((item, idx) => ({
+          user: {
+            id: idx + 900,
+            username: item.username,
+            nickname: item.nickname ?? item.username,
+            password_initialized: true,
+          },
+        })),
+      });
+    }
+    throw new Error(`Unexpected path ${path}`);
+  });
+
+  const { page, notice } = await mountGenerator();
+  await chooseMode('手动输入');
+  await vi.waitFor(() => expect(page.textContent).toContain('手动密码不校验强密码复杂度'));
+
+  // Reject reserved reset and control chars on load without sending requests or echoing plaintext
+  fill('#generate-usernames', 'weak_u1\nweak_u2');
+  fill(passwordField, '123456\n ReSeT ');
+  button('载入预览列表', page).click();
+  await vi.waitFor(() => expect(page.textContent).toContain('第 2 行密码不能使用保留值 reset。'));
+  expect(bodies).toHaveLength(0);
+
+  fill(passwordField, '123456\nsecret\tbad');
+  button('载入预览列表', page).click();
+  await vi.waitFor(() => expect(page.textContent).toContain('第 2 行密码不能包含控制字符。'));
+  expect(page.textContent).not.toContain('secret\tbad');
+  expect(bodies).toHaveLength(0);
+
+  // Accept simple manual passwords (numeric + non-ASCII with space) and surface backend 400 serverMessage
+  fill(passwordField, '123456\n密码 123');
+  button('载入预览列表', page).click();
+  await vi.waitFor(() => expect(page.textContent).toContain('共 2 个'));
+  expect(page.textContent).not.toContain('123456');
+  expect(page.textContent).not.toContain('密码 123');
+
+  notice.mockClear();
+  button('确认导入', page).click();
+  await vi.waitFor(() =>
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      '昵称须为 2 至 32 个字符且不含控制字符',
+    ),
+  );
+  expect(bodies[0]?.items).toEqual([
+    { username: 'weak_u1', password: '123456' },
+    { username: 'weak_u2', password: '密码 123' },
+  ]);
+  const errorToasts = notice.mock.calls.map(
+    ([payload]) => payload as { severity?: string; summary?: string; detail?: string },
+  );
+  expect(
+    errorToasts.some(
+      (item) =>
+        item.severity === 'error' &&
+        `${item.summary ?? ''}${item.detail ?? ''}`.includes(
+          '昵称须为 2 至 32 个字符且不含控制字符',
+        ),
+    ),
+  ).toBe(true);
+
+  // Guardrail check also applies on halted MANUAL_PER_ROW retry without echoing secret
+  const retryField = 'textarea[aria-label="重试逐行密码"]';
+  notice.mockClear();
+  fill(retryField, `${'z'.repeat(129)}\n123456`);
+  await nextTick();
+  button('绑定重试密码并重新导入（2 人）', page).click();
+  await vi.waitFor(() => expect(notice).toHaveBeenCalled());
+  const retryPayload = notice.mock.calls[0]?.[0] as
+    | { summary?: string; detail?: string }
+    | undefined;
+  const retryErrText = `${retryPayload?.summary ?? ''}${retryPayload?.detail ?? ''}`;
+  expect(retryErrText).toContain('128 个字符');
+  expect(retryErrText).not.toContain('zzzzz');
+  expect(bodies).toHaveLength(1);
+
+  fill(retryField, '654321\nweak');
+  await nextTick();
+  button('绑定重试密码并重新导入（2 人）', page).click();
+  await vi.waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1]?.items).toEqual([
+    { username: 'weak_u1', password: '654321' },
+    { username: 'weak_u2', password: 'weak' },
+  ]);
+});
+
+it('surfaces backend 4xx serverMessage (with safe fallback) across chunk and preflight failures while keeping 5xx sanitized', async () => {
+  let mode: 'preflight-400' | 'submit-preflight-400' | 'chunk-400-empty' | 'chunk-500' =
+    'preflight-400';
+
+  fetchResponse.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/admin/users/import/check') {
+      if (mode === 'preflight-400') {
+        return Response.json(
+          { code: 'VALIDATION_FAILED', message: '导入冲突检查参数无效' },
+          { status: 400 },
+        );
+      }
+      if (mode === 'submit-preflight-400') {
+        return Response.json(
+          { code: 'VALIDATION_FAILED', message: '用户名格式未通过服务端校验' },
+          { status: 400 },
+        );
+      }
+      return emptyPreflight();
+    }
+    if (path === '/api/admin/users/import') {
+      if (mode === 'chunk-400-empty') {
+        return Response.json({ code: 'VALIDATION_FAILED' }, { status: 400 });
+      }
+      return Response.json(
+        { code: 'INTERNAL_ERROR', message: 'postgres secret detail' },
+        { status: 500 },
+      );
+    }
+    throw new Error(`Unexpected path ${path}`);
+  });
+
+  const { page, notice } = await mountGenerator();
+  fill('#generate-usernames', 'err_user_01');
+  await vi.waitFor(() => expect(page.textContent).toContain('共 1 个'));
+
+  // 1. Manual preflight 400 surfaces exact serverMessage
+  notice.mockClear();
+  button('检测冲突', page).click();
+  await vi.waitFor(() =>
+    expect(
+      notice.mock.calls.some(([payload]) => {
+        const toast = payload as { severity?: string; summary?: string; detail?: string };
+        return (
+          toast.severity === 'error' &&
+          `${toast.summary ?? ''}${toast.detail ?? ''}` === '导入冲突检查参数无效'
+        );
+      }),
+    ).toBe(true),
+  );
+
+  // 2. Submit-time preflight 400 preserves serverMessage through outer catch
+  mode = 'submit-preflight-400';
+  notice.mockClear();
+  button('确认导入', page).click();
+  await vi.waitFor(() =>
+    expect(
+      notice.mock.calls.some(([payload]) => {
+        const toast = payload as { severity?: string; summary?: string; detail?: string };
+        return (
+          toast.severity === 'error' &&
+          `${toast.summary ?? ''}${toast.detail ?? ''}` === '用户名格式未通过服务端校验'
+        );
+      }),
+    ).toBe(true),
+  );
+
+  // 3. Chunk 400 without message falls back to safe VALIDATION_FAILED text (not generic retry)
+  mode = 'chunk-400-empty';
+  notice.mockClear();
+  button('确认导入', page).click();
+  await vi.waitFor(() =>
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      '输入未通过服务端校验，请检查内容后重试。',
+    ),
+  );
+  expect(page.querySelector('[role="alert"]')?.textContent).not.toContain('请求失败，请稍后重试');
+
+  // 4. Chunk 500 never leaks backend internal message
+  mode = 'chunk-500';
+  button('清空列表', page).click();
+  await nextTick();
+  fill('#generate-usernames', 'err_user_02');
+  await vi.waitFor(() => expect(page.textContent).toContain('共 1 个'));
+  notice.mockClear();
+  button('确认导入', page).click();
+  await vi.waitFor(() =>
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('响应超时或服务端异常'),
+  );
+  expect(page.textContent).not.toContain('postgres secret detail');
+  expect(
+    notice.mock.calls.some(([payload]) => {
+      const toast = payload as { summary?: string; detail?: string };
+      return `${toast.summary ?? ''}${toast.detail ?? ''}`.includes('postgres secret detail');
+    }),
+  ).toBe(false);
+});
+
+it('invalidates session and clears draft cleanly when a chunk fails with unhandled HTTP 401', async () => {
+  fetchResponse.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/admin/users/import/check') return emptyPreflight();
+    if (path === '/api/admin/users/import') {
+      return Response.json({ code: 'AUTH_TOKEN_EXPIRED', message: '登录已过期' }, { status: 401 });
+    }
+    throw new Error(`Unexpected path ${path}`);
+  });
+
+  const { page, auth } = await mountGenerator();
+  fill('#generate-usernames', 'auth_401_01');
+  await vi.waitFor(() => expect(page.textContent).toContain('共 1 个'));
+  const beforePwd = tableRowPasswords(page).auth_401_01;
+  expect(beforePwd).toMatch(/^[A-HJ-NP-Za-km-np-z2-9]{10}$/);
+
+  button('确认导入', page).click();
+  await vi.waitFor(() => expect(auth.state.status).toBe('anonymous'));
+  expect(page.textContent).not.toContain('片导入失败');
+  expect(page.textContent).not.toContain(beforePwd);
+});

@@ -4,10 +4,12 @@ import {
   findInternalDuplicates,
   isValidUsername,
   maxBatchUsers,
+  maxManualPasswordChars,
   normalizeUsername,
   parseGeneratorLines,
   parseUserWorkbook,
   spreadsheetLimit,
+  validateManualPassword,
 } from './userImport';
 
 for (const bookType of ['xls', 'xlsx'] as const) {
@@ -161,4 +163,64 @@ it('validates usernames strictly as ASCII before lowercasing (matching backend s
   expect(isValidUsername('\u212aabc')).toBe(false);
   expect(normalizeUsername('\u212aabc')).toBe('\u212aabc');
   expect(isValidUsername('İabc')).toBe(false);
+});
+
+it('validates MANUAL_PER_ROW passwords with technical guardrails only and never echoes values', () => {
+  expect(maxManualPasswordChars).toBe(128);
+  for (const valid of [
+    '1',
+    '123456',
+    'weak',
+    'pass word',
+    ' 123456 ',
+    '密码123',
+    'reset1',
+    'a'.repeat(128),
+    '😀'.repeat(128),
+  ]) {
+    expect(validateManualPassword(valid)).toBeNull();
+  }
+
+  for (const [value, expected] of [
+    ['', '缺少密码'],
+    ['   ', '缺少密码'],
+    ['secret\tline', '控制字符'],
+    ['secret\u0000null', '控制字符'],
+    ['secret\u007fdel', '控制字符'],
+    ['secret\u0085c1', '控制字符'],
+    ['x'.repeat(129), '128'],
+    ['😀'.repeat(129), '128'],
+    ['reset', '保留值 reset'],
+    ['RESET', '保留值 reset'],
+    [' ReSeT ', '保留值 reset'],
+  ] as const) {
+    const err = validateManualPassword(value);
+    expect(err).toContain(expected);
+    if (value.trim() && value.trim().toLowerCase() !== 'reset') {
+      expect(err).not.toContain(value);
+    }
+  }
+
+  const remembered = new Map<number, string>();
+  const rows = parseGeneratorLines('stu_01\nstu_02', '', '123456\n 密码 1 ', (id, pwd) =>
+    remembered.set(id, pwd),
+  );
+  expect(rows).toEqual([
+    { id: 1, username: 'stu_01', nickname: undefined },
+    { id: 2, username: 'stu_02', nickname: undefined },
+  ]);
+  expect([...remembered]).toEqual([
+    [1, '123456'],
+    [2, ' 密码 1 '],
+  ]);
+
+  expect(() => parseGeneratorLines('stu_01\nstu_02', '', '123456\n ReSeT ')).toThrow(
+    '第 2 行密码不能使用保留值 reset。',
+  );
+  expect(() => parseGeneratorLines('stu_01', '', 'bad\tsecret')).toThrow(
+    '第 1 行密码不能包含控制字符。',
+  );
+  expect(() => parseGeneratorLines('stu_01', '', 'p'.repeat(129))).toThrow(
+    '第 1 行密码长度不能超过 128 个字符。',
+  );
 });

@@ -42,7 +42,8 @@ The interface MUST support authorized listing, creation, lifecycle/role actions 
 
 #### Scenario: Per-row manual password mode validates rows without exposing credentials in preview
 - **WHEN** a permitted operator chooses `MANUAL_PER_ROW` in the batch generator (never exposed on spreadsheet import)
-- **THEN** the parser pairs columns strictly by original 1-based line number (handling CRLF, trailing newline, and middle blank lines while rejecting orphan/missing passwords and >2,000 rows with zero requests), stores manual passwords in an isolated transient map outside non-secret metadata exports, masks manual password cells in preview, forbids username renaming while bound to manual rows, and clears credentials on submit completion, mode switch, route leave, session change, or `pagehide`
+- **THEN** the parser pairs columns strictly by original 1-based line number (handling CRLF, trailing newline, and middle blank lines while rejecting orphan/missing passwords, >2,000 rows, control characters, passwords exceeding 128 Unicode characters, and case-insensitive trimmed `reset` with zero requests and without echoing any password text)
+- **AND** the generator clearly indicates that manual passwords do not require strong password complexity, accepts simple non-empty passwords (such as short numeric or letter-only values), stores manual passwords in an isolated transient map outside non-secret metadata exports, masks manual password cells in preview, forbids username renaming while bound to manual rows, and clears credentials on submit completion, mode switch, route leave, session change, or `pagehide`
 
 #### Scenario: Admin selects server fixed initial password for confirmation during password reset
 - **WHEN** an authorized admin clicks「设置为初始密码」in the reset-password dialog
@@ -108,7 +109,7 @@ Spreadsheet import and account generation MUST use PrimeVue `DatePicker` without
 
 ### Requirement: Bulk results are transient and distinguish known outcomes
 
-Before creation, the client MUST flag full-batch internal duplicates (`username`, `email`, `student_no`) separately from `POST /api/admin/users/import/check` DB conflicts without an idle multi-chunk disclaimer. Up to 2,000 valid rows MUST run in locked 100-item chunks, separating confirmed, failed, unsubmitted, and unknown outcomes. Post-import exports MUST cover confirmed rows only, clearing credentials on download, TTL, or exit.
+Before creation, the client MUST flag full-batch internal duplicates (`username`, `email`, `student_no`) separately from DB preflight conflicts without an idle multi-chunk disclaimer. Up to 2,000 valid rows MUST run in locked 100-item chunks, surfacing backend 4xx error messages cleanly without leaking 5xx details, and separating confirmed, failed, unsubmitted, and unknown outcomes. Post-import exports MUST cover confirmed rows only.
 
 #### Scenario: Full-batch internal duplicates and database conflicts block creation before any account is written
 - **WHEN** a merged batch (including rows across workbooks or spanning chunk boundaries such as row 1 and row 101) contains duplicate normalized usernames, lowercased emails, or trimmed case-sensitive student numbers (ignoring empty optional values), or `POST /api/admin/users/import/check` reports existing database identifiers
@@ -121,9 +122,14 @@ Before creation, the client MUST flag full-batch internal duplicates (`username`
 - **AND** only identity-matched 201 responses promote chunk rows to confirmed created status with live progress updates
 
 #### Scenario: A submission fails or the browser loses its response
-- **WHEN** chunk `k` fails with a definite error (409/400/403), an ambiguous error (5xx/408/network/mismatched 201), or the session is revoked, switched, or unloaded mid-flight
+- **WHEN** chunk `k` fails with a definite 4xx error (400/403/409/etc., excluding 408), an ambiguous error (5xx/408/network/mismatched 201), or the session is revoked, switched, or unloaded mid-flight
 - **THEN** the client halts remaining chunks `k+1..M`, suppresses late responses on session invalidation or unload without claiming an in-flight chunk rolled back, and explicitly distinguishes confirmed rows (`1..k-1`), failed or unknown chunk `k`, and unsubmitted rows (`k+1..M`)
+- **AND** for definite 4xx rejections on both `/admin/users/import?mode=generate` and `/admin/users/import`, the client displays the backend's 4xx error message (falling back to a safe error-code message when the response omits `message`) in both the toast notification and the halted alert banner instead of a generic retry message, while 5xx responses remain sanitized
 - **AND** retry selects only definite failed and unsubmitted rows with a fresh full preflight check, never resending confirmed or unknown-outcome rows and never inferring ownership from preflight
+
+#### Scenario: Preflight conflict check fails with a backend 4xx validation error
+- **WHEN** `POST /api/admin/users/import/check` fails with a 4xx business/validation error either during manual conflict detection or during the preflight step of submission on `/admin/users/import?mode=generate` or `/admin/users/import`
+- **THEN** the client surfaces the backend's 4xx error message (or safe error-code fallback when absent) in the toast notification without overwriting it with a generic retry message, while keeping 5xx errors sanitized and creating zero accounts
 
 #### Scenario: The operator copies or downloads a successful result
 - **WHEN** the operator invokes metadata Excel or JSON output from the confirmed result
