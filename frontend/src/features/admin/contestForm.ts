@@ -237,6 +237,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     }
   });
   const hideAdmin = ref(true);
+  const openCaseResult = ref(false);
   const languageIds = ref<number[]>([]);
   const collaboratorIds = ref<number[]>([]);
   const collaboratorOptions = ref<ContestRosterUser[]>([]);
@@ -748,6 +749,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         changingPassword.value = false;
         visible.value = current.is_visible;
         hideAdmin.value = current.hide_admin_in_rank;
+        openCaseResult.value = current.open_case_result;
         languageIds.value = [...current.language_ids];
         lineup.hydrate(current.problems);
         void lineup.loadTitles();
@@ -1013,7 +1015,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
           hide_admin_in_rank: hideAdmin.value,
           is_visible: visible.value,
           language_ids: [...languageIds.value],
-          open_case_result: detail.value?.open_case_result ?? false,
+          open_case_result: openCaseResult.value,
           password: passwordInputVisible.value && password.value ? password.value : undefined,
           problems: lineup.problems.value.map((problem) => ({ ...problem })),
           start_time: start.toISOString(),
@@ -1034,23 +1036,29 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
         if (body.password || withoutPassword !== savedCore) {
           const latest = await getAdminContest(targetContestId, client);
           if (!latest.can_edit_core) throw new ApiError(403, 'PERM_RESOURCE_OWNERSHIP_REQUIRED');
-          await updateAdminContest(
-            targetContestId,
-            {
-              ...body,
-              code_share: latest.code_share,
-              open_case_result: latest.open_case_result,
-            },
-            client,
-          );
-          savedCore = withoutPassword;
+          const openCaseResultChanged =
+            openCaseResult.value !== (detail.value?.open_case_result ?? false);
+          const sentCore: ContestWrite = {
+            ...body,
+            code_share: latest.code_share,
+            open_case_result: openCaseResultChanged
+              ? body.open_case_result
+              : latest.open_case_result,
+          };
+          await updateAdminContest(targetContestId, sentCore, client);
+          openCaseResult.value = sentCore.open_case_result;
+          savedCore = JSON.stringify({ ...sentCore, password: undefined });
           if (detail.value) {
             detail.value = {
               ...detail.value,
-              access_mode: body.access_mode,
+              access_mode: sentCore.access_mode,
+              code_share: sentCore.code_share,
+              hide_admin_in_rank: sentCore.hide_admin_in_rank,
+              is_visible: sentCore.is_visible,
+              open_case_result: sentCore.open_case_result,
               has_password:
-                body.access_mode === 'protected'
-                  ? Boolean(body.password || latest.has_password)
+                sentCore.access_mode === 'protected'
+                  ? Boolean(sentCore.password || latest.has_password)
                   : false,
             };
           }
@@ -1285,6 +1293,7 @@ export function useAdminContestForm(contestId?: number, copyFrom?: number) {
     cancelPasswordChange,
     visible,
     hideAdmin,
+    openCaseResult,
     languageIds,
     lineup,
     collaboratorIds,

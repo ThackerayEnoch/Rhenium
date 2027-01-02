@@ -2325,3 +2325,626 @@ it('reports honest request coverage for partial overlap, concurrent removal, and
   ]);
   expect([...serverRoster.keys()]).toEqual([3]);
 });
+
+async function pickFirstProblemInDialog(container: HTMLElement) {
+  container.querySelector<HTMLButtonElement>('#contest-lineup')?.click();
+  const addButton = await vi.waitFor(() => {
+    const btn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+    ).find((item) => item.textContent?.includes('+ 添加题目'));
+    if (!btn) throw new Error('Missing add problem button');
+    return btn;
+  });
+  addButton.click();
+  const pickerRow = await vi.waitFor(() => {
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+    const picker = dialogs.find((el) => el.textContent?.includes('题目列表'));
+    const row = Array.from(picker?.querySelectorAll('tbody tr') ?? []).find((el) =>
+      el.textContent?.includes('A+B'),
+    );
+    if (!row) throw new Error('Missing problem picker row');
+    return { picker: picker!, row };
+  });
+  pickerRow.row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  const confirmPicker = Array.from(
+    pickerRow.picker.querySelectorAll<HTMLButtonElement>('button'),
+  ).find((btn) => btn.textContent?.trim() === '保存');
+  if (!confirmPicker) throw new Error('Missing picker save');
+  confirmPicker.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('A+B'),
+  );
+  const saveLineup = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ).find((btn) => btn.textContent?.trim() === '保存');
+  if (!saveLineup) throw new Error('Missing lineup save');
+  saveLineup.click();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+}
+
+function toggleAdvanced(container: HTMLElement) {
+  const advBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+    b.textContent?.includes('高级设置'),
+  );
+  if (!advBtn) throw new Error('Missing advanced settings toggle button');
+  advBtn.click();
+  return advBtn;
+}
+
+it.each([false, true])(
+  'defaults open_case_result to false on fresh create and preserves toggle across collapse (enable=%s)',
+  async (enable) => {
+    const creates: Array<Record<string, unknown>> = [];
+    const { container, router } = await mountForm('/', [optimized]);
+    fetchResponse.mockImplementation(async (request) => {
+      const { pathname } = new URL(request.url, 'http://localhost');
+      if (pathname === '/api/languages') return Response.json({ code: 'OK', data: [optimized] });
+      if (pathname === '/api/tags') return Response.json({ code: 'OK', data: [] });
+      if (pathname === '/api/problems' || pathname === '/api/admin/problems') {
+        return Response.json({
+          code: 'OK',
+          data: {
+            items: [{ id: 101, title: 'A+B', tags: [], submission_count: 10, ac_count: 5 }],
+            total: 1,
+          },
+        });
+      }
+      if (pathname === '/api/admin/contests' && request.method === 'POST') {
+        creates.push((await request.json()) as Record<string, unknown>);
+        return Response.json({ code: 'OK', data: { id: 88 } });
+      }
+      throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+    });
+
+    const titleInput = await vi.waitFor(() => {
+      const input = container.querySelector<HTMLInputElement>('#contest-title');
+      if (!input) throw new Error('Missing contest title');
+      return input;
+    });
+    titleInput.value = '新生热身赛';
+    titleInput.dispatchEvent(new Event('input'));
+
+    const advBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent?.includes('高级设置'),
+    );
+    expect(advBtn?.getAttribute('aria-expanded')).toBe('false');
+    const toggle = container.querySelector<HTMLInputElement>('#contest-open-case-result');
+    expect(toggle?.checked).toBe(false);
+
+    if (enable) {
+      toggleAdvanced(container);
+      await vi.waitFor(() => expect(advBtn?.getAttribute('aria-expanded')).toBe('true'));
+      toggle?.click();
+      await vi.waitFor(() => expect(toggle?.checked).toBe(true));
+      toggleAdvanced(container);
+      await vi.waitFor(() => expect(advBtn?.getAttribute('aria-expanded')).toBe('false'));
+      expect(toggle?.checked).toBe(true);
+    }
+
+    await pickFirstProblemInDialog(container);
+    const submitBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    submitBtn.click();
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('AdminContests'));
+    expect(creates).toHaveLength(1);
+    expect(creates[0]?.open_case_result).toBe(enable);
+    expect(creates[0]?.code_share).toBe(false);
+  },
+);
+
+it.each([
+  { loaded: true, latest: false },
+  { loaded: false, latest: true },
+])(
+  'preserves concurrent server open_case_result flip ($loaded -> $latest) when editing only title while collapsed, syncs UI, and skips redundant second PUT',
+  async ({ loaded, latest }) => {
+    let getCount = 0;
+    let currentTitle = '并发保护赛';
+    const puts: Array<Record<string, unknown>> = [];
+    fetchResponse.mockImplementation(async (request) => {
+      const { pathname } = new URL(request.url, 'http://localhost');
+      if (pathname === '/api/languages') return Response.json({ code: 'OK', data: [optimized] });
+      if (pathname === '/api/admin/contests/4' && request.method === 'GET') {
+        getCount += 1;
+        return Response.json({
+          code: 'OK',
+          data: {
+            id: 4,
+            title: currentTitle,
+            start_time: '2026-12-22T12:00:00Z',
+            end_time: '2026-12-22T14:00:00Z',
+            access_mode: 'public',
+            has_password: false,
+            is_visible: true,
+            hide_admin_in_rank: true,
+            open_case_result: getCount === 1 ? loaded : latest,
+            code_share: getCount === 1 ? false : true,
+            language_ids: [17],
+            problems: [{ problem_id: 101, display_seq: 0 }],
+            collaborators: [],
+            can_edit_core: true,
+            can_manage: false,
+          },
+        });
+      }
+      if (pathname === '/api/contests/4/problems') {
+        return Response.json({
+          code: 'OK',
+          data: [{ problem_id: 101, display_seq: 0, title: 'A+B' }],
+        });
+      }
+      if (pathname === '/api/admin/contests/4' && request.method === 'PUT') {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        currentTitle = String(body.title);
+        return Response.json({ code: 'OK', data: null });
+      }
+      throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:contestId?', component: ContestForm }],
+    });
+    await router.push('/4');
+    const auth = createAuthSession(authApi);
+    auth.state.status = 'authenticated';
+    auth.state.user = {
+      id: 8,
+      username: 'editor',
+      nickname: 'Editor',
+      password_initialized: true,
+      roles: [],
+      perms: ['contest:update:all'],
+    };
+    const container = document.createElement('div');
+    root = container;
+    document.body.append(container);
+    app = createApp(ContestForm)
+      .use(router)
+      .use(ToastService)
+      .use(PrimeVue)
+      .provide(authSessionKey, auth);
+    const notice = vi.spyOn(app.config.globalProperties.$toast, 'add');
+    app.mount(container);
+
+    const getTitleInput = () =>
+      vi.waitFor(() => {
+        const input = container.querySelector<HTMLInputElement>('#contest-title');
+        if (!input) throw new Error('Contest not loaded');
+        return input;
+      });
+    const getSaveBtn = () =>
+      [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+        (btn) => btn.textContent?.trim() === '保存',
+      )!;
+
+    const titleInput = await getTitleInput();
+    expect(titleInput.value).toBe('并发保护赛');
+    expect(
+      [...container.querySelectorAll<HTMLButtonElement>('button')]
+        .find((b) => b.textContent?.includes('高级设置'))
+        ?.getAttribute('aria-expanded'),
+    ).toBe('false');
+
+    // Edit ONLY title while advanced settings stays collapsed
+    titleInput.value = '并发保护赛（改标题）';
+    titleInput.dispatchEvent(new Event('input'));
+    getSaveBtn().click();
+    await vi.waitFor(() =>
+      expect(notice).toHaveBeenCalledWith(
+        expect.objectContaining({ severity: 'success', summary: '比赛设置已保存。' }),
+      ),
+    );
+    await vi.waitFor(() => expect(getCount).toBe(3));
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.open_case_result).toBe(latest);
+    expect(puts[0]?.code_share).toBe(true);
+
+    // Expanding advanced settings displays the server-confirmed latest value
+    await getTitleInput();
+    const advBtn = toggleAdvanced(container);
+    await vi.waitFor(() => expect(advBtn.getAttribute('aria-expanded')).toBe('true'));
+    const toggle = container.querySelector<HTMLInputElement>('#contest-open-case-result');
+    expect(toggle?.checked).toBe(latest);
+
+    // Saving a second time without new edits sends NO redundant PUT
+    getSaveBtn().click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(puts).toHaveLength(1);
+  },
+);
+
+it('submits explicit open_case_result toggle, syncs in-place without reload on partial failure, treats toggle-then-revert as unchanged, retains draft on failure, and skips PUT on untouched roster-only save', async () => {
+  let getCount = 0;
+  let serverOpenCase = false;
+  let serverCodeShare = true;
+  let serverTitle = '开关行为赛';
+  let failNextPut = false;
+  let failNextParticipants = false;
+  const puts: Array<Record<string, unknown>> = [];
+  const participantAdds: unknown[] = [];
+  const userA = makeUsers(1, 1, 'alice')[0]!;
+  const userB = makeUsers(2, 1, 'bobby')[0]!;
+  const serverParticipants: RosterUserFixture[] = [];
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/languages') return Response.json({ code: 'OK', data: [optimized] });
+    if (pathname === '/api/admin/contests/4' && request.method === 'GET') {
+      getCount += 1;
+      return Response.json({
+        code: 'OK',
+        data: {
+          id: 4,
+          title: serverTitle,
+          start_time: '2026-12-22T12:00:00Z',
+          end_time: '2026-12-22T14:00:00Z',
+          access_mode: 'private',
+          has_password: false,
+          is_visible: true,
+          hide_admin_in_rank: true,
+          open_case_result: serverOpenCase,
+          code_share: serverCodeShare,
+          language_ids: [17],
+          problems: [{ problem_id: 101, display_seq: 0 }],
+          collaborators: [],
+          can_edit_core: true,
+          can_manage: true,
+        },
+      });
+    }
+    if (pathname === '/api/contests/4/problems') {
+      return Response.json({
+        code: 'OK',
+        data: [{ problem_id: 101, display_seq: 0, title: 'A+B' }],
+      });
+    }
+    if (pathname === '/api/admin/contests/4/participants' && request.method === 'GET') {
+      return Response.json({ code: 'OK', data: [...serverParticipants] });
+    }
+    if (pathname === '/api/admin/contests/users/resolve' && request.method === 'POST') {
+      const body = (await request.json()) as { usernames?: string[]; student_nos?: string[] };
+      return Response.json({
+        code: 'OK',
+        data: buildBackendResolveResponse(body, [userA, userB]),
+      });
+    }
+    if (pathname === '/api/admin/contests/4/participants' && request.method === 'POST') {
+      const body = (await request.json()) as { user_ids: number[] };
+      participantAdds.push(body);
+      if (failNextParticipants) {
+        failNextParticipants = false;
+        return Response.json(
+          { code: 'BAD_REQUEST', message: '名单写入失败', trace_id: 'err-p' },
+          { status: 400 },
+        );
+      }
+      for (const id of body.user_ids) {
+        const found = [userA, userB].find((u) => u.user_id === id);
+        if (found && !serverParticipants.some((u) => u.user_id === id)) {
+          serverParticipants.push(found);
+        }
+      }
+      return Response.json({ code: 'OK', data: null });
+    }
+    if (pathname === '/api/admin/contests/4' && request.method === 'PUT') {
+      const body = (await request.json()) as Record<string, unknown>;
+      puts.push(body);
+      if (failNextPut) {
+        failNextPut = false;
+        return Response.json(
+          { code: 'INTERNAL_ERROR', message: '保存失败', trace_id: 'err' },
+          { status: 500 },
+        );
+      }
+      serverOpenCase = Boolean(body.open_case_result);
+      serverTitle = String(body.title);
+      return Response.json({ code: 'OK', data: null });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:contestId?', component: ContestForm }],
+  });
+  await router.push('/4');
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 8,
+    username: 'editor',
+    nickname: 'Editor',
+    password_initialized: true,
+    roles: [],
+    perms: ['contest:update:all'],
+  };
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp(ContestForm)
+    .use(router)
+    .use(ToastService)
+    .use(PrimeVue)
+    .provide(authSessionKey, auth);
+  const notice = vi.spyOn(app.config.globalProperties.$toast, 'add');
+  app.mount(container);
+
+  const waitFormReady = () =>
+    vi.waitFor(() => {
+      const input = container.querySelector<HTMLInputElement>('#contest-title');
+      if (!input) throw new Error('Contest form not ready');
+      return {
+        titleInput: input,
+        rosterInput: container.querySelector<HTMLTextAreaElement>('#contest-roster')!,
+        saveBtn: [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+          (btn) => btn.textContent?.trim() === '保存',
+        )!,
+      };
+    });
+
+  // 1) Roster-only save with untouched core fields sends NO core PUT
+  let ui = await waitFormReady();
+  expect(ui.titleInput.value).toBe('开关行为赛');
+  ui.rosterInput.value = userA.username;
+  ui.rosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('+新增 1'));
+  notice.mockClear();
+  const getsBeforeStep1 = getCount;
+  ui.saveBtn.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' })),
+  );
+  await vi.waitFor(() => expect(getCount).toBe(getsBeforeStep1 + 1));
+  expect(participantAdds).toHaveLength(1);
+  expect(puts).toHaveLength(0);
+
+  // 2) Explicitly toggle open_case_result alone -> failure retains draft -> retry succeeds & preserves latest.code_share
+  ui = await waitFormReady();
+  toggleAdvanced(container);
+  let toggle = container.querySelector<HTMLInputElement>('#contest-open-case-result')!;
+  expect(toggle.checked).toBe(false);
+  failNextPut = true;
+  toggle.click();
+  await vi.waitFor(() => expect(toggle.checked).toBe(true));
+  notice.mockClear();
+  ui.saveBtn.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' })),
+  );
+  await vi.waitFor(() => expect(ui.saveBtn.disabled).toBe(false));
+  expect(puts).toHaveLength(1);
+  expect(puts[0]?.open_case_result).toBe(true);
+  expect(puts[0]?.code_share).toBe(true);
+  // Draft stays true after failure and retry submits PUT again
+  expect(toggle.checked).toBe(true);
+  notice.mockClear();
+  const getsBeforeStep2Retry = getCount;
+  ui.saveBtn.click();
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'success', summary: '比赛设置已保存。' }),
+    ),
+  );
+  // 1 pre-update GET + 1 post-save load() GET
+  await vi.waitFor(() => expect(getCount).toBe(getsBeforeStep2Retry + 2));
+  expect(puts).toHaveLength(2);
+  expect(puts[1]?.open_case_result).toBe(true);
+  expect(puts[1]?.code_share).toBe(true);
+
+  // 3) Toggle true -> false -> true (net unchanged) + title edit + failing roster write (no reload!)
+  // while server concurrently flipped open_case_result to false:
+  // core PUT preserves latest false, in-place sync updates toggle to false, and retry skips redundant core PUT.
+  ui = await waitFormReady();
+  toggle = container.querySelector<HTMLInputElement>('#contest-open-case-result')!;
+  expect(toggle.checked).toBe(true);
+  serverOpenCase = false;
+  failNextParticipants = true;
+  toggle.click();
+  await vi.waitFor(() => expect(toggle.checked).toBe(false));
+  toggle.click();
+  await vi.waitFor(() => expect(toggle.checked).toBe(true));
+  ui.titleInput.value = '开关行为赛 v2';
+  ui.titleInput.dispatchEvent(new Event('input'));
+  ui.rosterInput.value = `${userA.username}\n${userB.username}`;
+  ui.rosterInput.dispatchEvent(new Event('input'));
+  container.querySelector<HTMLButtonElement>('button[aria-label="解析名单"]')?.click();
+  await vi.waitFor(() => expect(container.textContent).toContain('+新增 1'));
+  notice.mockClear();
+  ui.saveBtn.click();
+  await vi.waitFor(() => expect(puts).toHaveLength(3));
+  await vi.waitFor(() => expect(container.textContent).toContain('名单写入失败'));
+  await vi.waitFor(() =>
+    expect(notice).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' })),
+  );
+  await vi.waitFor(() => expect(ui.saveBtn.getAttribute('data-p-loading')).not.toBe('true'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(puts[2]?.open_case_result).toBe(false);
+  // In-place sync without load(): toggle reflects confirmed server false immediately
+  expect(toggle.checked).toBe(false);
+  // Retry Save: core PUT is NOT resent (remains 3), only pending roster add is retried and succeeds
+  const getsBeforeRetry = getCount;
+  ui.saveBtn.click();
+  await vi.waitFor(() => expect(participantAdds).toHaveLength(3));
+  await vi.waitFor(() => expect(getCount).toBe(getsBeforeRetry + 1));
+  expect(puts).toHaveLength(3);
+  expect(serverParticipants.map((u) => u.user_id)).toEqual([userA.user_id, userB.user_id]);
+});
+
+it.each([
+  { overrideToFalse: false, expected: true },
+  { overrideToFalse: true, expected: false },
+])(
+  'hydrates source open_case_result on copy and submits hydrated or overridden value (override=%s)',
+  async ({ overrideToFalse, expected }) => {
+    const creates: Array<Record<string, unknown>> = [];
+    fetchResponse.mockImplementation(async (request) => {
+      const { pathname } = new URL(request.url, 'http://localhost');
+      if (pathname === '/api/languages') return Response.json({ code: 'OK', data: [optimized] });
+      if (pathname === '/api/admin/contests/4' && request.method === 'GET') {
+        return Response.json({
+          code: 'OK',
+          data: {
+            id: 4,
+            title: '模板赛',
+            start_time: '2026-12-22T12:00:00Z',
+            end_time: '2026-12-22T14:00:00Z',
+            access_mode: 'public',
+            has_password: false,
+            is_visible: true,
+            hide_admin_in_rank: true,
+            open_case_result: true,
+            code_share: true,
+            language_ids: [17],
+            problems: [{ problem_id: 101, display_seq: 0 }],
+            collaborators: [],
+            can_edit_core: true,
+            can_manage: false,
+          },
+        });
+      }
+      if (pathname === '/api/contests/4/problems') {
+        return Response.json({
+          code: 'OK',
+          data: [{ problem_id: 101, display_seq: 0, title: 'A+B' }],
+        });
+      }
+      if (pathname === '/api/admin/contests' && request.method === 'POST') {
+        creates.push((await request.json()) as Record<string, unknown>);
+        return Response.json({ code: 'OK', data: { id: 91 } });
+      }
+      throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/admin/contests',
+          name: 'AdminContests',
+          component: { template: '<div>list</div>' },
+        },
+        { path: '/:contestId?', component: ContestForm },
+      ],
+    });
+    await router.push('/?copy=4');
+    const auth = createAuthSession(authApi);
+    auth.state.status = 'authenticated';
+    auth.state.user = {
+      id: 8,
+      username: 'editor',
+      nickname: 'Editor',
+      password_initialized: true,
+      roles: [],
+      perms: ['contest:create'],
+    };
+    const container = document.createElement('div');
+    root = container;
+    document.body.append(container);
+    app = createApp(ContestForm)
+      .use(router)
+      .use(ToastService)
+      .use(PrimeVue)
+      .provide(authSessionKey, auth);
+    app.mount(container);
+
+    await vi.waitFor(() => {
+      const input = container.querySelector<HTMLInputElement>('#contest-title');
+      if (!input || input.value !== '模板赛') throw new Error('Copy source not loaded');
+    });
+    const advBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent?.includes('高级设置'),
+    );
+    expect(advBtn?.getAttribute('aria-expanded')).toBe('false');
+    const toggle = container.querySelector<HTMLInputElement>('#contest-open-case-result')!;
+    expect(toggle.checked).toBe(true);
+
+    if (overrideToFalse) {
+      toggleAdvanced(container);
+      toggle.click();
+      await vi.waitFor(() => expect(toggle.checked).toBe(false));
+    }
+
+    const saveBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '保存',
+    )!;
+    saveBtn.click();
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('AdminContests'));
+    expect(creates).toHaveLength(1);
+    expect(creates[0]?.open_case_result).toBe(expected);
+    expect(creates[0]?.code_share).toBe(true);
+  },
+);
+
+it('hides advanced settings and open_case_result from roster-only collaborators', async () => {
+  fetchResponse.mockImplementation(async (request) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname === '/api/languages') return Response.json({ code: 'OK', data: [optimized] });
+    if (pathname === '/api/admin/contests/4' && request.method === 'GET') {
+      return Response.json({
+        code: 'OK',
+        data: {
+          id: 4,
+          title: '协作者只读核心赛',
+          start_time: '2026-12-22T12:00:00Z',
+          end_time: '2026-12-22T14:00:00Z',
+          access_mode: 'private',
+          has_password: false,
+          is_visible: true,
+          hide_admin_in_rank: true,
+          open_case_result: true,
+          code_share: false,
+          language_ids: [17],
+          problems: [{ problem_id: 101, display_seq: 0 }],
+          collaborators: [],
+          can_edit_core: false,
+          can_manage: true,
+        },
+      });
+    }
+    if (pathname === '/api/contests/4/problems') {
+      return Response.json({
+        code: 'OK',
+        data: [{ problem_id: 101, display_seq: 0, title: 'A+B' }],
+      });
+    }
+    if (pathname === '/api/admin/contests/4/participants' && request.method === 'GET') {
+      return Response.json({ code: 'OK', data: [] });
+    }
+    throw new Error(`Unexpected request: ${request.method} ${pathname}`);
+  });
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:contestId?', component: ContestForm }],
+  });
+  await router.push('/4');
+  const auth = createAuthSession(authApi);
+  auth.state.status = 'authenticated';
+  auth.state.user = {
+    id: 9,
+    username: 'helper',
+    nickname: 'Helper',
+    password_initialized: true,
+    roles: [],
+    perms: ['contest:update'],
+  };
+  const container = document.createElement('div');
+  root = container;
+  document.body.append(container);
+  app = createApp(ContestForm)
+    .use(router)
+    .use(ToastService)
+    .use(PrimeVue)
+    .provide(authSessionKey, auth);
+  app.mount(container);
+
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain('当前账号可管理参赛名单，但没有修改比赛设置的权限。'),
+  );
+  expect(container.querySelector('#contest-open-case-result')).toBeNull();
+  expect(container.textContent).not.toContain('高级设置');
+  expect(container.textContent).not.toContain('是否开放测试点判题详情');
+});

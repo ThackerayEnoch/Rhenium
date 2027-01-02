@@ -218,6 +218,26 @@
             >
             <ToggleSwitch v-model="hideAdmin" input-id="contest-hide-admin" class="mt-2" />
           </div>
+          <div class="flex flex-col mt-4">
+            <label for="contest-open-case-result" class="text-gray-500">
+              是否开放测试点判题详情
+              <i
+                class="ml-1 fa-regular fa-circle-question text-blue-500 cursor-pointer"
+                v-tooltip.top="
+                  '关闭时普通用户仅可见总体判题结果；开启后允许普通用户查看逐个测试点状态与耗时内存，覆盖题目自身设置。'
+                "
+              ></i>
+            </label>
+            <ToggleSwitch
+              v-model="openCaseResult"
+              input-id="contest-open-case-result"
+              :disabled="!canEditCore || action.busy.value"
+              class="mt-2"
+            />
+            <small class="mt-1 text-xs text-muted-color">
+              默认关闭；开启后普通参赛者可查看逐个测试点判题状态与耗时内存（覆盖题目自身设置）。
+            </small>
+          </div>
           <div class="flex flex-col space-y-2 mt-4">
             <label class="text-gray-500">
               协助用户(可为空)
@@ -550,6 +570,7 @@ const {
   cancelPasswordChange,
   visible,
   hideAdmin,
+  openCaseResult,
   languageIds,
   lineup,
   collaboratorIds,
